@@ -80,3 +80,47 @@ describe.each(BODY_TYPES.map((b) => [b.id]))('real body %s', (type) => {
     }
   });
 });
+
+describe('installed fixtures become removable parts', () => {
+  it('one slot per category, aero pieces on breakable node boxes, settles and survives a drop', async () => {
+    const { FIXTURE_TYPES } = await import('../src/parts');
+    const { defaultsOf } = await import('../src/core/params');
+    const d = createDefaultDesign('coupe');
+    const inst = (id: string, type: string, u: number, v: number, mirror: boolean) => ({
+      id,
+      type,
+      values: defaultsOf(FIXTURE_TYPES.find((t) => t.id === type)!.paramDefs),
+      anchor: { u, v },
+      offset: 0,
+      rotation: 0,
+      scale: [1, 1, 1] as [number, number, number],
+      mirror
+    });
+    d.fixtures = [inst('wing1', 'spoiler', 0.93, 0.5, false), inst('hl', 'headlight', 0.04, 0.32, true), inst('skirt', 'side_skirt', 0.5, 0.13, true), inst('badge1', 'badge', 0.98, 0.5, false)];
+    const car = buildCar(d);
+    const v = car.vehicle;
+    expect(errorsOf(car)).toEqual([]);
+    const vid = d.meta.vehicleId;
+    const main = JSON.parse(v.files[`${vid}.jbeam`])[vid];
+    const slots = (main.slots as unknown[][]).map((r) => String(r[0]));
+    for (const c of ['spoiler', 'headlight', 'side_skirt', 'badge']) expect(slots).toContain(`${vid}_fx_${c}`);
+    const fxMeshes = car.meshes.filter((m) => m.name.startsWith('fx_'));
+    expect(fxMeshes.length).toBeGreaterThan(0);
+    for (const m of fxMeshes) {
+      const g = v.flexbodies[m.name];
+      if (m.name.startsWith('fx_wing1_') || m.name.startsWith('fx_skirt_')) expect(g, m.name).toMatch(new RegExp(`^${vid}_fx_`));
+      else expect(g, m.name).toBe(`${vid}_body`);
+    }
+    const lv = loadVehicle(v.files, 'default.pc');
+    expect(lv.beams.some((b) => b.breakGroups.some((g) => /fx_spoiler.*_mount$/.test(g)))).toBe(true);
+    // removing the spoiler in a config still loads cleanly
+    const pc = JSON.parse(v.files['default.pc']);
+    pc.parts[`${vid}_fx_spoiler`] = '';
+    const files = { ...v.files, 'nospoiler.pc': JSON.stringify(pc) };
+    expect(loadVehicle(files, 'nospoiler.pc').errors).toEqual([]);
+    expect(settleTest(v, 2).stable).toBe(true);
+    const p = dropTest(v, 0.5);
+    expect(p.brokenBeams).toBe(0);
+    expect(p.maxSpeed, p.notes.join('; ')).toBeLessThan(0.6);
+  });
+});

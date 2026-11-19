@@ -11,6 +11,7 @@ them. Format details and sources are in [beamng-format.md](beamng-format.md).
 | `<id>.jbeam` | main part: slots, controllers, `$brakebias`/`$brakestrength`, glowMap (lights), cameras |
 | `<id>_body.jbeam` | body structure, collision shell, refNodes, driver camera, body/glass/interior/aero/steer flexbodies |
 | `<id>_panels.jbeam` | one part per panel (hood, trunk, doors, bumpers, fenders, roof, custom cuts) |
+| `<id>_fixtures.jbeam` | one removable part per installed fixture category (slot `<id>_fx_<category>`) |
 | `<id>_suspension.jbeam` | front and rear suspension parts incl. steering, ARB, brakes, pressureWheels, wheel/hub flexbodies |
 | `<id>_engine.jbeam` | **one part per engine variant**, all in slot `<id>_engine` |
 | `<id>_drivetrain.jbeam` | transmission (gearbox, diffs, transfer case, shafts), fuel tank (one part per fuel type) |
@@ -184,6 +185,18 @@ The linter and simulator work only on this flattened result, so they test the fi
   beside the engine carries the transmission mass.
 - **Fuel tank**: a five-node fuel tank under the rear seat, with `$fuel` and the `fuel` engine group. If variants use
   different fuels there is one tank part per energy type, and each `.pc` picks the matching one.
+
+## Fixtures (`fixtures.ts`)
+
+Installed fixtures are grouped by `fixtureCategoryOf(instance)` (falling back to the fixture type). Each category
+becomes its own part in slot `<id>_fx_<category>`, with the installed fixtures as the default, so it can be removed
+in BeamNG's parts menu. Meshes are matched by name (`fx_<instanceId>_…`).
+
+- **Aero pieces** (`part: 'aero'`, or spoiler/splitter/canard/diffuser/skirt/flare/bars): each piece, and each mirrored
+  half, gets an 8-node box on its bounds. The box is mounted to the body with breakable `…_mount` beams (so it can be
+  knocked off) and has a drag/collision top face.
+- **Other fixtures** (lights, badges, grilles, mirrors, …) flex with the body group; only their flexbody rows live in
+  the fixture part.
 
 ## Flexbodies
 
