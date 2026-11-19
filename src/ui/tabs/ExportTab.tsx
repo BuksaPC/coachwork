@@ -101,7 +101,6 @@ export function ExportTab() {
     });
   const obj = () =>
     guard('OBJ export', async () => {
-      if (!writeObj) return;
       const built = buildCar(design);
       const { obj, mtl } = writeObj(built.meshes, design.paint, `${meta.vehicleId}.mtl`);
       downloadBlob(obj, `${meta.vehicleId}.obj`, 'text/plain');
@@ -162,11 +161,9 @@ export function ExportTab() {
         <button class="btn" disabled={!hasDirPicker || !idOk || !fresh || busy !== null} onClick={toFolder} title={hasDirPicker ? '' : 'Not supported in this browser'}>
           Write to BeamNG mods folder
         </button>
-        {writeObj && (
-          <button class="btn" disabled={!fresh || busy !== null} onClick={obj}>
-            Download OBJ for Blender
-          </button>
-        )}
+        <button class="btn" disabled={!fresh || busy !== null} onClick={obj}>
+          Download OBJ for Blender
+        </button>
       </div>
       {errors.length > 0 && <p class="muted">Fix the errors above before exporting.</p>}
       <p class="muted">
