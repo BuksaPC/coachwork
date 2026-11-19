@@ -180,6 +180,10 @@ export interface BeamNGVehicle {
   flexbodies: Record<string, string>;
   massKg: number;
   issues: Issue[];
+  /** Fraction of the static weight on the front axle (0..1), from the generated node masses. */
+  frontWeightFraction?: number;
+  /** Centre of gravity in body coordinates (m). */
+  centerOfGravity?: Vec3;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

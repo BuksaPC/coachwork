@@ -1,0 +1,207 @@
+/**
+ * Chassis and drivetrain sliders (ParamDefs). Hard limits are wide on purpose; softMin/softMax mark the realistic range.
+ * Stored units are SI-ish and documented per param (spring rates N/mm wheel rate, damping N·s/m wheel rate, etc.).
+ */
+import type { ParamDef } from '../core/params';
+import type { Values } from '../core/design';
+
+export const SUSPENSION_TYPES = ['macpherson', 'double_wishbone', 'multilink', 'torsion_beam', 'solid_axle_coil', 'solid_axle_leaf', 'pushrod'] as const;
+export type SuspensionType = (typeof SUSPENSION_TYPES)[number];
+export const DRIVE_TYPES = ['FWD', 'RWD', 'AWD'] as const;
+export type DriveType = (typeof DRIVE_TYPES)[number];
+export const GEARBOX_TYPES = ['manual', 'sequential', 'dct', 'automatic', 'cvt'] as const;
+export type GearboxType = (typeof GEARBOX_TYPES)[number];
+export const DIFF_TYPES = ['open', 'lsd', 'viscous', 'locked'] as const;
+export type DiffType = (typeof DIFF_TYPES)[number];
+export const MAX_GEARS = 10;
+
+const SUSP_LABELS: Record<SuspensionType, string> = {
+  macpherson: 'MacPherson strut',
+  double_wishbone: 'Double wishbone',
+  multilink: 'Multi-link',
+  torsion_beam: 'Torsion beam',
+  solid_axle_coil: 'Solid axle (coil springs)',
+  solid_axle_leaf: 'Solid axle (leaf springs)',
+  pushrod: 'Pushrod (inboard dampers)'
+};
+
+function axleDefs(axle: 'front' | 'rear'): ParamDef[] {
+  const A = axle === 'front' ? 'Front suspension' : 'Rear suspension';
+  const p = `${axle}.`;
+  const defs: ParamDef[] = [
+    {
+      kind: 'choice',
+      id: `${p}suspension`,
+      label: 'Type',
+      group: A,
+      options: SUSPENSION_TYPES.map((v) => ({ value: v, label: SUSP_LABELS[v] })),
+      default: axle === 'front' ? 'macpherson' : 'multilink'
+    },
+    { kind: 'number', id: `${p}springRate`, label: 'Spring rate (wheel)', group: A, min: 5, max: 400, step: 1, default: axle === 'front' ? 32 : 28, unit: 'N/mm', softMin: 12, softMax: 150, help: 'Wheel rate; converted to the spring beam rate through the motion ratio.' },
+    { kind: 'number', id: `${p}damperBump`, label: 'Bump damping (wheel)', group: A, min: 200, max: 20000, step: 50, default: 2600, unit: 'N·s/m', softMin: 800, softMax: 9000 },
+    { kind: 'number', id: `${p}damperRebound`, label: 'Rebound damping (wheel)', group: A, min: 200, max: 30000, step: 50, default: 4200, unit: 'N·s/m', softMin: 1200, softMax: 14000 },
+    { kind: 'number', id: `${p}antiRollBar`, label: 'Anti-roll bar', group: A, min: 0, max: 200, step: 1, default: axle === 'front' ? 18 : 10, unit: 'N/mm', softMax: 80, help: 'Equivalent wheel rate between the two wheels; 0 removes the bar.' },
+    { kind: 'number', id: `${p}camber`, label: 'Camber', group: A, min: -10, max: 5, step: 0.1, default: axle === 'front' ? -0.8 : -1.2, unit: '°', softMin: -4, softMax: 1 },
+    { kind: 'number', id: `${p}toe`, label: 'Toe-in', group: A, min: -3, max: 3, step: 0.05, default: axle === 'front' ? 0.05 : 0.15, unit: '°', softMin: -0.6, softMax: 0.8 },
+    { kind: 'number', id: `${p}travelBump`, label: 'Bump travel', group: A, min: 0.02, max: 0.4, step: 0.005, default: 0.075, unit: 'mm', displayScale: 1000, softMin: 0.04, softMax: 0.2 },
+    { kind: 'number', id: `${p}travelDroop`, label: 'Droop travel', group: A, min: 0.02, max: 0.4, step: 0.005, default: 0.09, unit: 'mm', displayScale: 1000, softMin: 0.04, softMax: 0.25 },
+    { kind: 'number', id: `${p}bumpStop`, label: 'Bump stop stiffness', group: A, min: 0.5, max: 20, step: 0.1, default: 4, unit: '× spring', advanced: true },
+    { kind: 'number', id: `${p}rideHeight`, label: 'Ride height offset', group: A, min: -0.1, max: 0.15, step: 0.005, default: 0, unit: 'mm', displayScale: 1000, softMin: -0.05, softMax: 0.08, help: 'Raises or lowers the spring seat (also a tuning variable in game).' }
+  ];
+  if (axle === 'front') defs.push({ kind: 'number', id: `${p}caster`, label: 'Caster', group: A, min: -2, max: 15, step: 0.1, default: 5, unit: '°', softMin: 2, softMax: 9 });
+  return defs;
+}
+
+export const chassisParamDefs: ParamDef[] = [
+  {
+    kind: 'choice',
+    id: 'structure.type',
+    label: 'Structure',
+    group: 'Structure',
+    options: [
+      { value: 'monocoque', label: 'Monocoque (unibody)' },
+      { value: 'ladder', label: 'Ladder frame + body' },
+      { value: 'spaceframe', label: 'Tube spaceframe' },
+      { value: 'tub', label: 'Composite tub' }
+    ],
+    default: 'monocoque'
+  },
+  {
+    kind: 'choice',
+    id: 'structure.material',
+    label: 'Material',
+    group: 'Structure',
+    options: [
+      { value: 'mild_steel', label: 'Mild steel' },
+      { value: 'hss', label: 'High-strength steel' },
+      { value: 'aluminium', label: 'Aluminium' },
+      { value: 'carbon', label: 'Carbon fibre' }
+    ],
+    default: 'hss'
+  },
+  { kind: 'number', id: 'structure.flexibility', label: 'Flexibility', group: 'Structure', min: 0.1, max: 10, step: 0.05, default: 1, unit: '×', softMin: 0.6, softMax: 1.8, help: 'Above 1 the body twists more; below 1 stiffer (limited by the 2000 Hz stability budget).' },
+  { kind: 'number', id: 'structure.crashStrength', label: 'Crash strength', group: 'Structure', min: 0.05, max: 20, step: 0.05, default: 1, unit: '×', softMin: 0.5, softMax: 2, help: 'Force needed to deform/break the structure. 20× is a tank, 0.1× is tin foil.' },
+  {
+    kind: 'choice',
+    id: 'mass.mode',
+    label: 'Mass',
+    group: 'Mass',
+    options: [
+      { value: 'auto', label: 'Automatic (from size and materials)' },
+      { value: 'manual', label: 'Manual target' }
+    ],
+    default: 'auto'
+  },
+  { kind: 'number', id: 'mass.targetKg', label: 'Target kerb mass', group: 'Mass', min: 300, max: 6000, step: 5, default: 1350, unit: 'kg', softMin: 600, softMax: 3000, visible: (v) => v['mass.mode'] === 'manual' },
+  { kind: 'number', id: 'mass.frontBias', label: 'Weight bias', group: 'Mass', min: -0.4, max: 0.4, step: 0.01, default: 0, unit: '', help: 'Moves structure mass forward (+) or rearward (−).' },
+  ...axleDefs('front'),
+  ...axleDefs('rear'),
+  { kind: 'number', id: 'brakes.torque', label: 'Total brake torque', group: 'Brakes', min: 500, max: 30000, step: 50, default: 5200, unit: 'Nm', softMin: 2000, softMax: 14000, help: 'Sum of all four wheels at full pedal.' },
+  { kind: 'number', id: 'brakes.discScale', label: 'Disc size', group: 'Brakes', min: 0.5, max: 1.6, step: 0.01, default: 1, unit: '×', help: 'Scales the disc radius from the wheel build (thermal capacity).' },
+  { kind: 'number', id: 'brakes.bias', label: 'Front brake bias', group: 'Brakes', min: 0.2, max: 0.9, step: 0.01, default: 0.66, unit: '', softMin: 0.5, softMax: 0.8 },
+  { kind: 'boolean', id: 'brakes.abs', label: 'ABS', group: 'Brakes', default: true },
+  { kind: 'number', id: 'brakes.handbrake', label: 'Handbrake torque (rear, per wheel)', group: 'Brakes', min: 0, max: 6000, step: 50, default: 1500, unit: 'Nm' },
+  { kind: 'number', id: 'steering.ratio', label: 'Steering ratio', group: 'Steering', min: 5, max: 30, step: 0.1, default: 14.5, unit: ':1', softMin: 10, softMax: 20 },
+  { kind: 'number', id: 'steering.lock', label: 'Wheel lock angle', group: 'Steering', min: 10, max: 60, step: 0.5, default: 34, unit: '°', softMin: 25, softMax: 45 },
+  { kind: 'boolean', id: 'steering.power', label: 'Power steering', group: 'Steering', default: true },
+  { kind: 'number', id: 'tires.loadSensitivity', label: 'Tyre load sensitivity', group: 'Tyres', min: 0, max: 3, step: 0.05, default: 1, unit: '×', advanced: true, help: 'Grip loss with load (BeamNG loadSensitivitySlope).' },
+  { kind: 'number', id: 'tires.softness', label: 'Tyre compound softness', group: 'Tyres', min: 0.2, max: 1.2, step: 0.01, default: 0.6, unit: '', advanced: true, help: 'BeamNG softnessCoef: higher = softer racing rubber.' },
+  { kind: 'number', id: 'tires.sidewall', label: 'Sidewall stiffness', group: 'Tyres', min: 0.3, max: 3, step: 0.05, default: 1, unit: '×', advanced: true },
+  { kind: 'number', id: 'fuel.tankLitres', label: 'Fuel tank', group: 'Fuel', min: 5, max: 200, step: 1, default: 55, unit: 'L', softMin: 20, softMax: 120 }
+];
+
+const GEAR_DEFAULTS = [3.6, 2.19, 1.52, 1.16, 0.94, 0.79, 0.68, 0.6, 0.54, 0.5];
+
+export const drivetrainParamDefs: ParamDef[] = [
+  {
+    kind: 'choice',
+    id: 'engine.orientation',
+    label: 'Engine orientation',
+    group: 'Layout',
+    options: [
+      { value: 'longitudinal', label: 'Longitudinal' },
+      { value: 'transverse', label: 'Transverse' }
+    ],
+    default: 'longitudinal'
+  },
+  { kind: 'choice', id: 'drive', label: 'Driven wheels', group: 'Layout', options: DRIVE_TYPES.map((v) => ({ value: v, label: v })), default: 'RWD' },
+  {
+    kind: 'choice',
+    id: 'gearbox.type',
+    label: 'Gearbox',
+    group: 'Gearbox',
+    options: [
+      { value: 'manual', label: 'Manual (H-pattern)' },
+      { value: 'sequential', label: 'Sequential' },
+      { value: 'dct', label: 'Dual-clutch' },
+      { value: 'automatic', label: 'Automatic (torque converter)' },
+      { value: 'cvt', label: 'CVT' }
+    ],
+    default: 'manual'
+  },
+  { kind: 'number', id: 'gearbox.gears', label: 'Forward gears', group: 'Gearbox', min: 1, max: MAX_GEARS, step: 1, default: 6, unit: '', visible: (v) => v['gearbox.type'] !== 'cvt' },
+  ...GEAR_DEFAULTS.map(
+    (ratio, i): ParamDef => ({
+      kind: 'number',
+      id: `gearbox.gear${i + 1}`,
+      label: `Gear ${i + 1}`,
+      group: 'Gearbox',
+      min: 0.2,
+      max: 8,
+      step: 0.01,
+      default: ratio,
+      unit: ':1',
+      visible: (v) => v['gearbox.type'] !== 'cvt' && typeof v['gearbox.gears'] === 'number' && (v['gearbox.gears'] as number) > i
+    })
+  ),
+  { kind: 'number', id: 'gearbox.reverse', label: 'Reverse', group: 'Gearbox', min: 0.5, max: 8, step: 0.01, default: 3.3, unit: ':1' },
+  { kind: 'number', id: 'gearbox.cvtLow', label: 'CVT lowest ratio', group: 'Gearbox', min: 1, max: 6, step: 0.01, default: 2.6, unit: ':1', visible: (v) => v['gearbox.type'] === 'cvt' },
+  { kind: 'number', id: 'gearbox.cvtHigh', label: 'CVT highest ratio', group: 'Gearbox', min: 0.2, max: 2, step: 0.01, default: 0.5, unit: ':1', visible: (v) => v['gearbox.type'] === 'cvt' },
+  { kind: 'number', id: 'gearbox.finalDrive', label: 'Final drive', group: 'Differentials', min: 1.5, max: 8, step: 0.01, default: 3.73, unit: ':1', softMin: 2.5, softMax: 5.5 },
+  ...(['front', 'rear', 'centre'] as const).flatMap((d): ParamDef[] => {
+    const vis = (v: Record<string, unknown>) =>
+      d === 'centre' ? v.drive === 'AWD' : d === 'front' ? v.drive !== 'RWD' : v.drive !== 'FWD';
+    const isLsd = (v: Record<string, unknown>) => vis(v) && v[`diff.${d}.type`] === 'lsd';
+    return [
+      {
+        kind: 'choice',
+        id: `diff.${d}.type`,
+        label: `${d[0].toUpperCase()}${d.slice(1)} differential`,
+        group: 'Differentials',
+        options: [
+          { value: 'open', label: 'Open' },
+          { value: 'lsd', label: 'Clutch LSD' },
+          { value: 'viscous', label: 'Viscous' },
+          { value: 'locked', label: 'Locked / spool' }
+        ],
+        default: d === 'centre' ? 'viscous' : d === 'rear' ? 'lsd' : 'open',
+        visible: vis
+      },
+      { kind: 'number', id: `diff.${d}.preload`, label: 'LSD preload', group: 'Differentials', min: 0, max: 1000, step: 5, default: 60, unit: 'Nm', visible: isLsd },
+      { kind: 'number', id: `diff.${d}.powerLock`, label: 'LSD power ramp (lock)', group: 'Differentials', min: 0, max: 1, step: 0.01, default: 0.15, unit: '', visible: isLsd },
+      { kind: 'number', id: `diff.${d}.coastLock`, label: 'LSD coast ramp (lock)', group: 'Differentials', min: 0, max: 1, step: 0.01, default: 0.05, unit: '', visible: isLsd },
+      { kind: 'number', id: `diff.${d}.viscous`, label: 'Viscous coupling', group: 'Differentials', min: 1, max: 100, step: 1, default: 10, unit: 'Nm·s', visible: (v) => vis(v) && v[`diff.${d}.type`] === 'viscous' }
+    ];
+  }),
+  { kind: 'number', id: 'awd.rearSplit', label: 'AWD torque to rear', group: 'Differentials', min: 0, max: 1, step: 0.01, default: 0.6, unit: '', visible: (v) => v.drive === 'AWD', displayScale: 100 }
+];
+
+/** Typed view of the chassis/drivetrain values (after resolveParams). */
+export function axleValues(v: Values, axle: 'front' | 'rear') {
+  const g = (k: string) => v[`${axle}.${k}`];
+  return {
+    type: g('suspension') as SuspensionType,
+    springNmm: g('springRate') as number,
+    bump: g('damperBump') as number,
+    rebound: g('damperRebound') as number,
+    arbNmm: g('antiRollBar') as number,
+    camber: g('camber') as number,
+    toe: g('toe') as number,
+    caster: (g('caster') as number | undefined) ?? 0,
+    travelBump: g('travelBump') as number,
+    travelDroop: g('travelDroop') as number,
+    bumpStop: g('bumpStop') as number,
+    rideHeight: g('rideHeight') as number
+  };
+}
+export type AxleValues = ReturnType<typeof axleValues>;
