@@ -36,6 +36,8 @@ export interface UiState {
   engineView: boolean;
   brush: { kind: BrushKind; radius: number; strength: number; symmetric: boolean; invert: boolean };
   placeMode: boolean;
+  hoverFixture: string | null;
+  fixtureCategory: string | null;
   sculptMode: 'brush' | 'cage';
   cageSel: number[];
   axis: 'x' | 'y' | 'z' | null;
@@ -55,6 +57,8 @@ export const ui = new Store<UiState>({
   engineView: false,
   brush: { kind: 'grab', radius: 0.35, strength: 0.5, symmetric: true, invert: false },
   placeMode: false,
+  hoverFixture: null,
+  fixtureCategory: null,
   sculptMode: 'brush',
   cageSel: [],
   axis: null,

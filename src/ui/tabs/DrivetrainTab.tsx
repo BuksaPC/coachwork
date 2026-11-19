@@ -10,7 +10,7 @@ export function findGears(values: Values): { gears: { label: string; ratio: numb
   const gears: { n: number; label: string; ratio: number }[] = [];
   let finalDrive = 1;
   for (const def of drivetrainParamDefs) {
-    if (def.kind !== 'number') continue;
+    if (def.kind !== 'number' || (def.visible && !def.visible(values))) continue;
     const v = values[def.id];
     if (typeof v !== 'number' || v <= 0) continue;
     const text = `${def.id} ${def.label}`;

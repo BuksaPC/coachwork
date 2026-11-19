@@ -58,13 +58,13 @@ export function Viewport() {
       grid: st.grid,
       engineView: st.engineView && st.tab === 'engine',
       highlightParts: sel?.kind === 'panel' ? [sel.id] : [],
-      highlightNames: sel?.kind === 'fixture' ? [sel.id] : [],
+      highlightNames: [...(sel?.kind === 'fixture' ? [sel.id] : []), ...(st.hoverFixture ? [st.hoverFixture] : [])],
       cageEdit: st.tab === 'sculpt' && st.sculptMode === 'cage',
       cageSelection: st.cageSel
     };
     void design;
     s.setOptions(opts);
-  }, [st.wireframe, st.cage, st.xray, st.wheels, st.grid, st.engineView, st.tab, st.selection, st.sculptMode, st.cageSel, car]);
+  }, [st.wireframe, st.cage, st.xray, st.wheels, st.grid, st.engineView, st.tab, st.selection, st.hoverFixture, st.sculptMode, st.cageSel, car]);
 
   useEffect(() => {
     sc.current?.setSculptNavigation(st.tab === 'sculpt');

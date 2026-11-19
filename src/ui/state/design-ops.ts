@@ -1,7 +1,5 @@
 /** Pure helpers that produce new designs. */
 import * as bodyMod from '../../body';
-import { optionalExport } from './optional';
-import * as partsMod from '../../parts';
 import type { CarDesign, FixtureInstance, PanelCut, Values } from '../../core/design';
 import { createDefaultDesign } from '../../core/pipeline';
 import { defaultsOf, type ParamValue } from '../../core/params';
@@ -100,4 +98,9 @@ export function withCut(design: CarDesign, id: string, patch: Partial<PanelCut>)
 
 export function validVehicleId(id: string): boolean {
   return /^[a-z][a-z0-9_]{2,31}$/.test(id);
+}
+
+/** Removes every fixture whose category matches (used before installing into an exclusive category). */
+export function removeFixturesWhere(design: CarDesign, pred: (f: FixtureInstance) => boolean): CarDesign {
+  return { ...design, fixtures: design.fixtures.filter((f) => !pred(f)) };
 }

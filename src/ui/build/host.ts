@@ -1,4 +1,5 @@
 /** Runs inside the worker (or on the main thread as a fallback): builds cars and answers queries about the last build. */
+import { installFixture } from '../../parts/catalog';
 import * as bodyMod from '../../body';
 import type { BrushStroke } from '../../body';
 import { settleTest } from '../../beamng';
@@ -80,6 +81,10 @@ export class BuildHost {
         if (!this.last) throw new Error('Nothing built yet');
         if (req.begin || !this.base) this.base = { design: req.design, car: this.last.car };
         return { result: this.moveCage(this.base, req), ms: performance.now() - t0, transfer: [] };
+      }
+      case 'install': {
+        if (!this.last) throw new Error('Nothing built yet');
+        return { result: installFixture(req.variantId, this.last.car.body.surface, req.existing), ms: 0, transfer: [] };
       }
       case 'project': {
         const s = this.last?.car.body.surface;

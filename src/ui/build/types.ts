@@ -1,5 +1,5 @@
 import type { BeamNGVehicle, Box3, CarLayout, EngineSpec, PanelInfo, SurfacePoint, TireSpec } from '../../core/contracts';
-import type { CarDesign, SculptLayer } from '../../core/design';
+import type { CarDesign, FixtureInstance, SculptLayer } from '../../core/design';
 import type { MeshData, Vec3 } from '../../core/mesh';
 import type { BrushStroke } from '../../body';
 import type { SettleResult } from '../../beamng';
@@ -21,6 +21,7 @@ export type Request =
   | { id: number; type: 'build'; design: CarDesign; rev: number }
   | { id: number; type: 'brush'; design: CarDesign; rev: number; stroke: BrushStroke; begin: boolean; useBase: boolean }
   | { id: number; type: 'cage'; design: CarDesign; rev: number; indices: number[]; delta: Vec3; symmetric: boolean; radius: number; begin: boolean }
+  | { id: number; type: 'install'; variantId: string; existing: FixtureInstance[] }
   | { id: number; type: 'project'; p: Vec3 }
   | { id: number; type: 'package'; design: CarDesign; rev: number }
   | { id: number; type: 'settle'; design: CarDesign; rev: number }
@@ -33,6 +34,7 @@ export interface BuildBackend {
   build(design: CarDesign, rev: number): Promise<{ car: BuiltLite; ms: number }>;
   brush(design: CarDesign, rev: number, stroke: BrushStroke, begin: boolean, useBase: boolean): Promise<SculptLayer>;
   cage(design: CarDesign, rev: number, indices: number[], delta: Vec3, symmetric: boolean, radius: number, begin: boolean): Promise<SculptLayer>;
+  install(variantId: string, existing: FixtureInstance[]): Promise<FixtureInstance[]>;
   project(p: Vec3): Promise<SurfacePoint | null>;
   packageMod(design: CarDesign, rev: number): Promise<Uint8Array>;
   settle(design: CarDesign, rev: number): Promise<SettleResult>;

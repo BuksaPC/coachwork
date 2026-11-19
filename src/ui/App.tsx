@@ -28,7 +28,7 @@ const TAB_VIEW: Record<TabId, () => preact.JSX.Element> = {
   paint: PaintTab,
   export: ExportTab
 };
-const WIDE: TabId[] = ['engine', 'drivetrain', 'export'];
+const WIDE: TabId[] = ['engine', 'drivetrain', 'export', 'fixtures'];
 
 export function App() {
   useEffect(() => {
