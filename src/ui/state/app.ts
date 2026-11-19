@@ -1,0 +1,183 @@
+/** App-wide singletons: design store, UI state, build state and the build controller. */
+import type { SurfacePoint } from '../../core/contracts';
+import type { CarDesign } from '../../core/design';
+import type { BrushKind } from '../../body';
+import { normalizeDesign } from '../../core/pipeline';
+import { BuildService } from '../build/service';
+import type { BuiltLite } from '../build/types';
+import { newCar } from './design-ops';
+import { DesignStore, Store } from './store';
+
+export const TABS = [
+  { id: 'body', label: 'Body', key: '1' },
+  { id: 'sculpt', label: 'Sculpt', key: '2' },
+  { id: 'panels', label: 'Panels', key: '3' },
+  { id: 'fixtures', label: 'Fixtures', key: '4' },
+  { id: 'wheels', label: 'Wheels', key: '5' },
+  { id: 'chassis', label: 'Chassis', key: '6' },
+  { id: 'engine', label: 'Engine', key: '7' },
+  { id: 'drivetrain', label: 'Drivetrain', key: '8' },
+  { id: 'interior', label: 'Interior', key: '9' },
+  { id: 'paint', label: 'Paint', key: '0' },
+  { id: 'export', label: 'Export', key: '-' }
+] as const;
+export type TabId = (typeof TABS)[number]['id'];
+
+export type Selection = { kind: 'panel'; id: string } | { kind: 'fixture'; id: string } | null;
+
+export interface UiState {
+  tab: TabId;
+  selection: Selection;
+  wireframe: boolean;
+  cage: boolean;
+  xray: boolean;
+  wheels: boolean;
+  grid: boolean;
+  engineView: boolean;
+  brush: { kind: BrushKind; radius: number; strength: number; symmetric: boolean; invert: boolean };
+  placeMode: boolean;
+  sculptMode: 'brush' | 'cage';
+  cageSel: number[];
+  axis: 'x' | 'y' | 'z' | null;
+  engineEditId: string | null;
+  notice: { text: string; kind: 'info' | 'error' } | null;
+  viewRequest: { preset: string; n: number } | null;
+}
+
+export const ui = new Store<UiState>({
+  tab: 'body',
+  selection: null,
+  wireframe: false,
+  cage: false,
+  xray: false,
+  wheels: true,
+  grid: true,
+  engineView: false,
+  brush: { kind: 'grab', radius: 0.35, strength: 0.5, symmetric: true, invert: false },
+  placeMode: false,
+  sculptMode: 'brush',
+  cageSel: [],
+  axis: null,
+  engineEditId: null,
+  notice: null,
+  viewRequest: null
+});
+
+export interface BuildState {
+  car: BuiltLite | null;
+  building: boolean;
+  error: string | null;
+  ms: number;
+  count: number;
+  mode: 'worker' | 'main' | null;
+  rev: number;
+}
+export const buildStore = new Store<BuildState>({ car: null, building: false, error: null, ms: 0, count: 0, mode: null, rev: -1 });
+
+const AUTOSAVE_KEY = 'coachwork.autosave.v1';
+
+function loadInitial(): CarDesign {
+  try {
+    const raw = localStorage.getItem(AUTOSAVE_KEY);
+    if (raw) return normalizeDesign(JSON.parse(raw));
+  } catch {
+    /* ignore: corrupt or unavailable storage */
+  }
+  return newCar('coupe');
+}
+
+export const designStore = new DesignStore(loadInitial());
+export const service = new BuildService();
+
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+export function notify(text: string, kind: 'info' | 'error' = 'info'): void {
+  ui.patch({ notice: { text, kind } });
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => ui.patch({ notice: null }), kind === 'error' ? 8000 : 3500);
+}
+
+export function setTab(tab: TabId): void {
+  ui.patch({ tab, placeMode: false });
+}
+export function requestView(preset: string): void {
+  ui.patch({ viewRequest: { preset, n: (ui.get().viewRequest?.n ?? 0) + 1 } });
+}
+
+/** Debounced, latest-wins rebuild of the car. */
+class BuildController {
+  private inFlight = false;
+  private pending: { design: CarDesign; rev: number } | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  busy(): boolean {
+    return this.inFlight || this.pending !== null;
+  }
+
+  schedule(design: CarDesign, rev: number, delay = 40): void {
+    this.pending = { design, rev };
+    clearTimeout(this.timer);
+    buildStore.patch({ building: true });
+    this.timer = setTimeout(() => this.pump(), delay);
+  }
+
+  private pump(): void {
+    if (this.inFlight || !this.pending) return;
+    const job = this.pending;
+    this.pending = null;
+    this.inFlight = true;
+    service
+      .build(job.design, job.rev)
+      .then(({ car, ms }) => {
+        buildStore.set((s) => ({ ...s, car, ms, error: null, count: s.count + 1, mode: service.mode, rev: job.rev }));
+      })
+      .catch((e: unknown) => {
+        const msg = e instanceof Error ? e.message : String(e);
+        buildStore.set((s) => ({ ...s, error: msg, count: s.count + 1, mode: service.mode }));
+      })
+      .finally(() => {
+        this.inFlight = false;
+        if (this.pending) this.pump();
+        else buildStore.patch({ building: false });
+      });
+  }
+}
+export const builder = new BuildController();
+
+let started = false;
+export function startApp(): void {
+  if (started) return;
+  started = true;
+  const s = designStore.state;
+  builder.schedule(s.get().design, s.get().rev, 0);
+  s.subscribe(() => builder.schedule(s.get().design, s.get().rev));
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  s.subscribe(() => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(designStore.design));
+      } catch {
+        /* storage unavailable */
+      }
+    }, 500);
+  });
+  window.addEventListener('beforeunload', (e) => {
+    if (designStore.state.get().dirty) e.preventDefault();
+  });
+  (window as unknown as { __coachwork: unknown }).__coachwork = { designStore, ui, buildStore, service };
+}
+
+export async function projectPoint(p: [number, number, number]): Promise<SurfacePoint | null> {
+  return service.project(p);
+}
+
+export function downloadBlob(data: BlobPart, filename: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
