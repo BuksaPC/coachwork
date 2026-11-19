@@ -105,26 +105,33 @@ export function nearest(list: NodeInfo[], p: Vec3, k: number, minDist = 0.02, ex
 }
 
 /**
- * Picks `k` attachment nodes that are well spread (not collinear/coplanar with p), so a node tied to them is fully
- * constrained. Greedy: nearest first, then prefer candidates that add a new direction.
+ * Picks `k` attachment nodes that fully constrain a node at p: the nearest node, then the nearest one in a clearly
+ * different direction, then the candidate most out of the plane of those two (a node tied only to coplanar nodes
+ * can move freely perpendicular to that plane, a mechanism that never settles). Remaining picks are nearest-first.
  */
 export function anchors(list: NodeInfo[], p: Vec3, k: number, exclude: Set<string> = new Set()): NodeInfo[] {
-  const cands = nearest(list, p, Math.max(14, k * 4), 0.04, exclude);
-  const out: NodeInfo[] = [];
-  const dirs: Vec3[] = [];
-  for (const c of cands) {
-    if (out.length >= k) break;
-    const d = v3.norm(v3.sub(c.pos, p));
-    if (dirs.some((e) => Math.abs(v3.dot(e, d)) > 0.94)) continue;
-    if (dirs.length === 2) {
-      const nrm = v3.norm(v3.cross(dirs[0], dirs[1]));
-      if (Math.abs(v3.dot(nrm, d)) < 0.12 && out.length === 2 && cands.length > 3) continue;
+  const cands = nearest(list, p, Math.max(30, k * 6), 0.04, exclude);
+  if (!cands.length) return [];
+  const out: NodeInfo[] = [cands[0]];
+  const dir = (n: NodeInfo) => v3.norm(v3.sub(n.pos, p));
+  const d0 = dir(cands[0]);
+  const second = cands.find((c) => !out.includes(c) && Math.abs(v3.dot(dir(c), d0)) < 0.85);
+  if (second) out.push(second);
+  if (out.length === 2 && k >= 3) {
+    const nrm = v3.norm(v3.cross(d0, dir(second!)));
+    const dMax = v3.dist(cands[0].pos, p) * 2.5 + 0.15;
+    let best: NodeInfo | null = null,
+      score = -1;
+    for (const c of cands) {
+      if (out.includes(c)) continue;
+      const off = Math.abs(v3.dot(nrm, dir(c)));
+      const sc = off - (v3.dist(c.pos, p) > dMax ? 0.5 : 0);
+      if (sc > score) (score = sc), (best = c);
     }
-    out.push(c);
-    dirs.push(d);
+    if (best) out.push(best);
   }
   for (const c of cands) if (out.length < k && !out.includes(c)) out.push(c);
-  return out;
+  return out.slice(0, k);
 }
 
 export const sideSign = (side: 'L' | 'R') => (side === 'L' ? 1 : -1);

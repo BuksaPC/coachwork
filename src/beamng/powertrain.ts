@@ -420,19 +420,20 @@ export function buildFuelTank(ctx: BuildCtx, spec: EngineSpec): FuelTankBuild {
   const z = layout.floorZ + 0.12;
   const tankKg = 8 + litres * 0.1;
   const ids: string[] = [];
-  for (const [i, dx, dy] of [
-    [1, 0.25, -0.15],
-    [2, -0.25, -0.15],
-    [3, 0.25, 0.15],
-    [4, -0.25, 0.15]
+  for (const [i, dx, dy, dz] of [
+    [1, 0.25, -0.15, 0],
+    [2, -0.25, -0.15, 0],
+    [3, 0.25, 0.15, 0],
+    [4, -0.25, 0.15, 0],
+    [5, 0, 0, 0.16]
   ] as const) {
     const id = `ft${i}`;
-    addNode(ctx, part, id, [dx, y + dy, z], tankKg / 4, { group: `${vid}_fueltank`, engineGroup: 'fuel', collision: true, selfCollision: false, frictionCoef: 0.5, nodeMaterial: '|NM_PLASTIC' });
+    addNode(ctx, part, id, [dx, y + dy, z + dz], tankKg / 5, { group: `${vid}_fueltank`, engineGroup: 'fuel', collision: true, selfCollision: false, frictionCoef: 0.5, nodeMaterial: '|NM_PLASTIC' });
     ids.push(id);
   }
   const rigid = { beamSpring: 801000, beamDamp: 80, beamDeform: 20000, beamStrength: FLT_MAX };
   for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) part.beam(ids[i], ids[j], i === 0 && j === 3 ? { ...rigid, name: 'fuelTank' } : rigid);
-  for (const id of ids) for (const a of anchors(ctx.bodyNodes, ctx.nodes.get(id)!.pos, 3)) part.beam(id, a.id, { beamSpring: 801000, beamDamp: 80, beamDeform: 40000, beamStrength: 120000 });
+  for (const id of ids) for (const a of anchors(ctx.bodyNodes, ctx.nodes.get(id)!.pos, 4)) part.beam(id, a.id, { beamSpring: 801000, beamDamp: 80, beamDeform: 40000, beamStrength: 120000 });
   return { part, fuelKg: litres * fuel.density, tankKg };
 }
 

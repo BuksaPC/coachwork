@@ -8,7 +8,7 @@
  * disc's lowest point, and a spin state with slip-based friction gives traction, rolling and braking.
  */
 import type { Vec3 } from '../core/mesh';
-import { DT, v3 } from './ctx';
+import { DT as DT0, v3 } from './ctx';
 import { FLT_MAX, generatedWheelMass, loadVehicle, type LoadedVehicle } from './jbeam';
 import { defaultConfig, fuelKgOf } from './lint';
 import type { BeamNGVehicle } from '../core/contracts';
@@ -26,6 +26,8 @@ export interface SimOptions {
   /** Hold the car with the brakes (settle). */
   brakes?: boolean;
   configPath?: string;
+  /** Integration step (default BeamNG's 1/2000 s). */
+  dt?: number;
 }
 
 export interface SimResult {
@@ -51,6 +53,7 @@ export function simulate(vehicle: BeamNGVehicle, opt: SimOptions): SimResult {
 }
 
 export function simulateLoaded(lv: LoadedVehicle, opt: SimOptions): SimResult {
+  const DT = opt.dt ?? DT0;
   const notes: string[] = [];
   const ids = [...lv.nodes.keys()];
   const index = new Map(ids.map((id, i) => [id, i]));
@@ -255,7 +258,7 @@ export function simulateLoaded(lv: LoadedVehicle, opt: SimOptions): SimResult {
       dihedralForces(x, f, t.n, t.k * d + t.c * w);
     }
     // wheels
-    for (const wh of wheels) wheelForces(wh, x, v, f, step >= driveFrom ? opt.driveTorque ?? 0 : 0, opt.brakes === true);
+    for (const wh of wheels) wheelForces(wh, x, v, f, step >= driveFrom ? opt.driveTorque ?? 0 : 0, opt.brakes === true, DT);
     // ground
     for (let i = 0; i < N; i++) {
       if (!col[i]) continue;
@@ -292,7 +295,15 @@ export function simulateLoaded(lv: LoadedVehicle, opt: SimOptions): SimResult {
       break;
     }
   let maxSpeed = 0;
-  for (let i = 0; i < N; i++) maxSpeed = Math.max(maxSpeed, Math.hypot(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]));
+  let fastest = '';
+  for (let i = 0; i < N; i++) {
+    const sp = Math.hypot(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]);
+    if (sp > maxSpeed) {
+      maxSpeed = sp;
+      fastest = ids[i];
+    }
+  }
+  if (maxSpeed > 0.2) notes.push(`fastest node ${fastest} (${lv.nodes.get(fastest)?.part}) at ${maxSpeed.toFixed(2)} m/s`);
   const c1 = centroid();
   let sag = 0;
   bodyIdx.forEach((i, j) => (sag += z0[j] - x[i * 3 + 2] - lift));
@@ -354,7 +365,7 @@ type Wheel = {
   driven: boolean;
 };
 
-function wheelForces(w: Wheel, x: Float64Array, v: Float64Array, f: Float64Array, drive: number, hold: boolean): void {
+function wheelForces(w: Wheel, x: Float64Array, v: Float64Array, f: Float64Array, drive: number, hold: boolean, dt: number): void {
   const a = w.i1 * 3,
     b = w.i2 * 3;
   const cx = (x[a] + x[b]) / 2,
@@ -402,10 +413,10 @@ function wheelForces(w: Wheel, x: Float64Array, v: Float64Array, f: Float64Array
     torque += w.r * (Fx * sx + Fy * sy);
   }
   if (hold) {
-    const lim = (Math.abs(w.omega) * w.I) / 0.0005;
+    const lim = (Math.abs(w.omega) * w.I) / dt;
     torque -= Math.sign(w.omega) * Math.min(Math.max(w.brake, 500), lim * 0.5);
   }
-  w.omega += (torque / w.I) * 0.0005;
+  w.omega += (torque / w.I) * dt;
   void cx;
   void cy;
 }
@@ -440,8 +451,10 @@ export function dihedralForces(x: Float64Array, f: Float64Array, n: [number, num
   const f4 = v3.scale(n1, (-g * lb) / nn);
   const s1 = v3.dot(b1, b2) / lb2,
     s3 = v3.dot(b3, b2) / lb2;
-  const f2 = v3.sub(v3.scale(f1, s1 - 1), v3.scale(f4, s3));
-  const f3 = v3.sub(v3.scale(f4, s3 - 1), v3.scale(f1, s1));
+  // force and moment balance: f2 = -f1 + t, f3 = -f4 - t with t = s3·f4 - s1·f1 (b1 = p2 - p1 convention)
+  const t = v3.sub(v3.scale(f4, s3), v3.scale(f1, s1));
+  const f2 = v3.add(v3.scale(f1, -1), t);
+  const f3 = v3.sub(v3.scale(f4, -1), t);
   const all = [f1, f2, f3, f4];
   n.forEach((i, j) => {
     f[i * 3] += all[j][0];

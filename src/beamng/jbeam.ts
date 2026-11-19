@@ -112,22 +112,22 @@ export class Part {
   }
 
   node(id: string, pos: Vec3, props: Props): JNode {
-    const n = { id, pos: [r5(pos[0]), r5(pos[1]), r5(pos[2])] as Vec3, props };
+    const n = { id, pos: [r5(pos[0]), r5(pos[1]), r5(pos[2])] as Vec3, props: { ...props } };
     this.nodes.push(n);
     return n;
   }
   beam(a: string, b: string, props: Props): JBeam {
-    const bm = { a, b, props };
+    const bm = { a, b, props: { ...props } }; // copied: the stability budget edits props per beam
     this.beams.push(bm);
     return bm;
   }
   hydro(a: string, b: string, props: Props): JBeam {
-    const h = { a, b, props };
+    const h = { a, b, props: { ...props } };
     this.hydros.push(h);
     return h;
   }
   tri(a: string, b: string, c: string, props: Props = {}): void {
-    this.triangles.push({ a, b, c, props });
+    this.triangles.push({ a, b, c, props: { ...props } });
   }
 
   toJSON(): Record<string, unknown> {
@@ -463,11 +463,9 @@ export function loadVehicle(files: Record<string, string>, configPath?: string):
   }
   const evErr: string[] = [];
   const ev = (v: unknown) => evalValue(v, variables, evErr);
-  const evProps = (p: Props): Props => {
-    const o: Props = {};
-    for (const [k, v] of Object.entries(p)) o[k] = ev(v);
-    return o;
-  };
+  const deep = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(deep) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Props).map(([k, x]) => [k, deep(x)])) : ev(v);
+  const evProps = (p: Props): Props => deep(p) as Props;
 
   // concatenate table sections across active parts (modifiers persist like in BeamNG)
   const concat = (key: string): { part: string; section: unknown[] } => {

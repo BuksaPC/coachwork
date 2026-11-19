@@ -117,7 +117,7 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       // rigid axles: bake static camber/toe into the geometry (no adjustable links)
       pts = Object.fromEntries(Object.entries(pts).map(([k, p]) => [k, rotateAbout(p, wc, -s * camberRad, s * toeRad)]));
     }
-    const masses = { n1: 4, n2: 4, low: 6 * brakeScale, up: 4.5, tie: 4, arm: 4 * brakeScale };
+    const masses = { n1: 4, n2: 4, low: 7.5 * brakeScale, up: 4.5, tie: 4, arm: 4 * brakeScale };
     const ids: Record<string, string> = {
       n1: id('w1') + x, // outer axle node, BeamNG style "fw1ll"
       n2: id('w1'),
@@ -350,7 +350,7 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       mr = pushrodRatio(ctx, c.k.low, `${P}bc1${x}`, `${P}bc2${x}`, `${P}bp1${x}`, `${P}bp2${x}`, topId);
       from = `${P}bc2${x}`;
     } else {
-      topId = mount(`${P}s1${x}`, t.top, 4);
+      topId = mount(`${P}s1${x}`, t.top, 8);
       const u = v3.norm(v3.sub(pos(topId), pos(from)));
       mr = Math.max(0.3, u[2]);
     }
@@ -474,7 +474,7 @@ function buildRocker(
   part.beam(c.k.low, bc1, { ...rig, name: `pushrod_${P}${x}` });
   // spring seat: horizontal, inboard of the upper crank node
   const top = ctx.nodes.get(bc2)!.pos;
-  mount(`${P}sp${x}`, [top[0] - s * 0.3, top[1], top[2]], 4);
+  mount(`${P}sp${x}`, [top[0] - s * 0.3, top[1], top[2]], 8);
   void zlow;
   return bc2;
 }

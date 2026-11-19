@@ -65,7 +65,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
     const own = new Map([...ctx.nodes].filter(([id]) => !before.has(id)));
     variantNodes.set(variant.id, own);
     engineBuilds.push(eb);
-    if (i !== activeIdx) for (const id of own.keys()) ctx.nodes.delete(id);
+    for (const id of own.keys()) ctx.nodes.delete(id);
   });
   void snapshot;
   const activeEngine = engineBuilds[activeIdx];
