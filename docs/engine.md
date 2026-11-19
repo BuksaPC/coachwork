@@ -2,7 +2,7 @@
 
 Public API (`src/engine/index.ts`): `engineParamDefs`, `ENGINE_PRESETS`, `simulateEngine(values) -> EngineSpec`,
 `buildEngineMeshes(values, spec) -> MeshData[]`, `createEngineSound(ctx, spec, values)` (sound.ts), plus helpers
-`engineDetails`, `engineMass`, `resolveCfg`, `buildFiringWaveform`.
+`engineDetails`, `engineMass`, `resolveCfg`, `syncBoreStroke`, `convertFuel`, `FUELS`, and `buildFiringWaveform`.
 
 Files: `params.ts` (sliders, with `visible()` rules), `config.ts` (typed config, layout rows, firing orders, fuels),
 `sim.ts` (performance model), `geo.ts` + `build.ts` (procedural 3D), `sound.ts`, `presets.ts`.
@@ -15,9 +15,35 @@ VR 5-8, inline 2-8); a warning says so. Rotary reports rotors as `cylinders`; `d
 The torque curve is **net brake torque** (what a dyno shows), 0 rpm to above `maxRPM` in 250 rpm steps. The friction
 fields describe coasting / engine braking only.
 
+## Sizing, fuel and induction controls
+
+Reciprocating engines can be sized either by total `bottom.displacement` (litres) plus `bottom.ratio` (bore/stroke), or
+by the advanced bore and stroke fields. `resolveCfg` derives bore and stroke in displacement mode. The exported
+`syncBoreStroke(values, mode?)` helper is intended for UI mode switches and advanced-field edits: it derives the other
+pair without changing displacement. Rotary engines retain chamber volume per rotor.
+
+Induction is a single explicit choice: naturally aspirated, single/twin/twin-scroll/sequential/compound/quad turbo,
+Roots/twin-screw/centrifugal supercharger, or twincharged. The shared boost control is gauge bar; compressor size,
+A/R, pulley ratio and intercooling controls appear only where relevant.
+
+Fuel choices are four gasoline octanes plus race gasoline, diesel, LPG, CNG, E85 and methanol. `convertFuel(values,
+fuel)` preserves geometry while choosing sensible compression, injection, cam, induction and redline baselines; the
+special `gasoline` destination means 95-octane pump gasoline. LPG/CNG use their gaseous stoichiometric ratios and
+octane resistance, while alcohol fuels include charge-cooling and flame-speed effects.
+
+## Production calibration
+
+Every preset carries an original, generic `reference` label and target peak kW/Nm. The same reference is returned as
+`EngineSpec.reference`; it never changes the simulation. The preset suite covers 20 production-comparable combustion
+engines (small gasoline, high-rev naturally aspirated, several turbo/supercharged layouts, rotary, W16, and four
+diesels) plus mild/full/plug-in hybrid examples. Tests require every preset's simulated ICE peaks to remain within
+10% of both targets. Calibration lives in the common VE, combustion, compressor, supercharger and loss models rather
+than a per-preset output multiplier.
+
 ## Performance model (0-D, evaluated per 250 rpm)
 
-1. **Volumetric efficiency**: `0.97 * cam * flow * resonance * intake/exhaust factors`. `cam` is a log-gaussian around a
+1. **Volumetric efficiency**: base `0.97 * cam * flow * resonance * intake/exhaust factors` (with physically motivated
+   tuned-runner and variable-lift head increments). `cam` is a log-gaussian around a
    cam-profile rpm (scaled by stroke) with a floor; VVT widens it, VVL takes the better of a mild and a wild cam. `flow` is
    a valve-Mach choke `1/(1+(Z/0.7)^6)` with `Z = Sp/c/(valve area ratio * Cd)` (valves, cam lift). `resonance` is a runner
    tuned to `rpm = 2040/(L+0.04)` plus a half-order bump, weighted by plenum size. Carb capacity, filter, header type,
@@ -47,10 +73,24 @@ fields describe coasting / engine braking only.
 8. **Firing order/intervals** per layout (sum 720 crank degrees; rotary lists two firings per rotor): inline, V (2/4/6/8/10/12 with
    odd-fire and cross-/flat-plane), flat, VR, W.
 
+## Hybrid systems
+
+`hybrid.kind` selects none, 48 V mild, full, or plug-in hybrid. Placement is crank/gearbox input (P2), front e-axle,
+or rear e-axle; mild systems are always crank-mounted. Motor power, torque and maximum rpm form a constant-torque then
+constant-power `motorTorqueCurve`. Battery capacity, voltage and chemistry determine pack mass; usable capacity gives
+EV range (zero for mild systems). Regen and assist/balanced/charge/EV strategies are retained, and combined output is
+reported as `systemPeakKw`/`systemPeakNm`. ICE `peakPower` and `peakTorque` stay combustion-only so BeamNG can combine
+the two devices without double-counting.
+
+Crank/P2 systems add a motor disc between block and bellhousing, an inverter with cooling fins, and amber/orange HV
+cabling to the actual mesh bounds. E-axle motors are packaged by the chassis rather than on the engine assembly.
+
 ## Meshes
 
-Engine-local: crank along Y, front (belt end) at -Y, bbox centred on x/y, bottom at z=0, `part: 'engine'`. Mesh names are
-`engine_<group>_<material>` (groups: block, head, cover, pan, drive, bell, intake, exhaust, turbo, charge, blower). Layouts:
+Engine-local: crank along Y, front/timing/belt end at -Y, bellhousing/gearbox end at +Y, bbox centred on x/y, bottom at
+z=0, `part: 'engine'`. `EngineSpec.size` is computed from these final mesh bounds, including P2 hardware. Mesh names are
+`engine_<group>_<material>` (groups: block, head, cover, pan, drive, bell, intake, exhaust, turbo, charge, blower,
+hybrid motor/inverter/cable). Layouts:
 inline/VR/single (one bank), V/W/flat (banks at the bank angle), rotary (epitrochoid housings). Heads/covers change with valvetrain
 (OHV, SOHC, DOHC, desmo, pneumatic), intake with throttle arrangement (plenum + runners, ITB stacks, carbs), headers per cylinder
 (cast log, short, long, 4-2-1 equal), turbo snails with downpipes, charge piping, front intercooler or top water-air core,

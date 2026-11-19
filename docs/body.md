@@ -1,7 +1,8 @@
 # Body module (src/body)
 
-A subdivision-surface car body driven by ~110 sliders plus freeform sculpt, split into panels with gaps, glass,
-recesses and dark trim. Pure TypeScript (no three.js, no DOM): runs in Node tests and in the UI's Web Worker.
+A subdivision-surface car body driven by ~155 sliders plus freeform sculpt, split into panels with gaps, glass,
+recesses, removable panels and user-cut openings. Pure TypeScript (no three.js, no DOM): runs in Node tests and
+in the UI's Web Worker.
 
 ```
 values ──► cage.ts (42 x 26 control cage + crease sharpness)
@@ -18,16 +19,19 @@ values ──► cage.ts (42 x 26 control cage + crease sharpness)
 | Export | Notes |
 |---|---|
 | `BODY_TYPES` | coupe (default, first), hatchback, sedan, wagon, convertible, pickup, van, suv, supercar, prototype, kei |
-| `bodyParamDefs` | 112 ParamDefs in groups Layout, Size, Nose, Cabin, Rear, Sides, Arches, Underbody, Details, Panels |
+| `bodyParamDefs` | ParamDefs in Layout, Size, Nose, Cabin, Pillars, Engine bay, Rear, Sides, Arches, Underbody, Details and Panels |
 | `bodyPreset(type)` | full value set for a type (defaults + the type's deltas) |
 | `buildBody(design, opts?)` | `opts.quality: 'preview' \| 'export'` (export = one more subdivision level, ~4x triangles) |
 | `applyBrush(design, body, stroke)` | returns a new `SculptLayer` |
 | `moveCagePoints(design, body, indices, delta, symmetric)` | drags control-cage points (indices into `body.cage.positions / 3`), returns a `SculptLayer` |
+| `pillarHandles(design, body)` | A/B/C top/base handles on both sides, plus D on wagon/van/SUV; ids such as `A_L_top` |
+| `movePillar(design, body, handleId, delta, symmetric)` | converts a 3D drag to clamped pillar/body values without rebuilding (well below 5 ms) |
+| `holeOutline(design, body, hole)` | primary world-space outline of a `BodyHole` for the editor overlay |
 | `defaultCuts(design)` | the default `PanelCut`s; `design.body.cuts`, when non-empty, replaces them |
 | `BrushKind`, `BrushStroke` | as in the stub |
 | `SCULPT_TOPOLOGY`, `TAIL_TYPES` | additions: the current sculpt topology id; the tail type ids |
 
-No contract changes were needed.
+`CarLayout.firewallY` is the one additive optional contract field used by this module.
 
 ## Coordinates and surface parameters
 
@@ -115,6 +119,10 @@ from the floor, so ride height lifts the whole body (wheels and arches stay with
 - **Details** (8): `cornerFront`, `cornerRear`, `creaseSharpness`, `panelGap`, `edgeTop`, `edgeTopRear`,
   `grilleDepth`, `flangeDepth`
 - **Panels** (6): `doorFront`, `doorRear`, `doorBottom`, `bumperLineFront`, `trunkFace`, `frameless`
+- **Pillars**: per A/B/C/D pillar fore/aft base and top/rake offsets and thickness adjustment. Advanced L/R trims
+  preserve one-sided handle edits; `bPillarless` closes the gap between adjoining panes for a hardtop treatment.
+- **Engine bay**: `hoodLength`, `hoodHeightCowl`, `hoodHeightFront`, `noseLength`, `frontOverhang`, `bulge`.
+  The cowl, windscreen, hood skin and reported package box move together.
 
 Over-constrained inputs are resolved, not rejected: roof length + rear window angle place the rear glass and
 `deckLength` acts as a minimum (the glass steepens); pins (cowl, header, roof end, deck start, tail top) are kept
@@ -161,6 +169,13 @@ ordered; a too-short length grows to wheelbase + minimal overhangs. Each case ad
 * Glass panes are the openings enlarged by 14 mm and inset 8 mm below the skin, so their edges hide under the seal
   flanges. Door windows belong to their door part; windscreen, rear window (unless inside the hatch/tailgate
   loop) and quarter windows are part `glass`.
+* `design.body.removedPanels` converts the matching panel cut into an open aperture. The panel and its attached
+  glass are omitted from meshes and `BodyResult.panels`; a named return flange and recessed inner structure keep
+  hood, door and tail openings readable rather than exposing the opposite outer skin.
+* `design.body.holes` accepts circle, rounded rectangle, slot and polygon outlines. Metric size and rotation are
+  converted to the local `(u,v)` scale, optional mirrors are cut in the same pass, and an opening may cross panel
+  seams. Each cut has a bare-metal rolled rim of `rim` depth and a recessed dark cavity backing. The cut and
+  `holeOutline` both follow later body-slider changes.
 * **Hinges** (`PanelInfo.hingeAxis`, points 2 cm inside the skin): doors at their front edge; `rear` at the rear
   edge (hood at the windscreen); `top` at the front edge of a lid; `bottom` along the lower edge (bed tailgate);
   `gullwing` along the roof centreline over the door; `scissor` a transverse axis at the door's front lower corner.
@@ -183,6 +198,9 @@ Normals are smooth with splits where adjacent faces meet at more than 32° (cris
   radius; floorZ = ride height; engine bay ahead of the firewall (front), behind the seats (mid) or behind the rear
   axle (rear); trunk accordingly (frunk for mid/rear); cabin box and seats sized to the greenhouse at shoulder and
   head height (driver on +x for LHD); driver eye under the roof; steering wheel ahead of the driver.
+  `firewallY` is the bay-facing firewall coordinate for every placement. Bay width is bounded by both wheel wells,
+  while height is sampled from the actual hood, rear deck or engine-cover skin. Transverse and longitudinal
+  engines use the same real package volume; the pipeline applies their orientation when placing the engine.
 * Seats: `layout.seatRows` rows are requested; a row is kept only where a person fits, checked with rays on the
   final surface: hip point + 0.9 m head envelope under the roof (`HEAD_ENVELOPE`), body sides at torso and head
   height, floor below (open tops: cockpit length and no deck overhead). The driver slides back toward the roof's

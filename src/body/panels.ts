@@ -152,6 +152,7 @@ function chamfer(loop: UV[], c: number): UV[] {
 interface DoorSpan {
   id: string;
   yFront: number;
+  yFrontTop: number;
   yRear: number;
   yRearTop: number;
 }
@@ -165,28 +166,32 @@ function sideLayout(info: CageInfo) {
   const doors = str(P, 'layout.doors');
   const open = info.open;
   // side window (DLO) span
-  const dloFront = pins.cowl;
-  const cpw = n('cabin.cPillarWidth');
-  const dloRearTop = open ? pins.roofEnd : Math.max(pins.header + 0.2, pins.roofEnd - cpw * 0.6);
-  const dloRearBottom = open ? pins.roofEnd : clamp(pins.roofEnd - cpw + 0.55 * (pins.deckStart - pins.roofEnd), dloRearTop - 0.25, pins.deckStart - cpw * 0.7);
+  const dloFront = pins.cowl + n('pillars.a.base');
+  const dloFrontTop = pins.header + n('pillars.a.top');
+  const cpw = Math.max(0.005, n('cabin.cPillarWidth') + n('pillars.c.thickness'));
+  const dloRearTop = (open ? pins.roofEnd : Math.max(pins.header + 0.2, pins.roofEnd - cpw * 0.6)) + n('pillars.c.top');
+  const dloRearBottom = (open ? pins.roofEnd : clamp(pins.roofEnd - cpw + 0.55 * (pins.deckStart - pins.roofEnd), dloRearTop - 0.25, pins.deckStart - cpw * 0.7)) + n('pillars.c.base');
   const yDF = Math.max(aF.y + aF.ra + 0.1, pins.cowl + 0.04) + n('panels.doorFront');
+  const yDFTop = yDF + n('pillars.a.top') - n('pillars.a.base');
   const archRearFront = aR.y - aR.ra - 0.07;
   const spans: DoorSpan[] = [];
-  const bpw = n('cabin.bPillarWidth');
+  const pillarless = bool(P, 'pillars.bPillarless');
+  const bpw = pillarless ? 0 : Math.max(0, n('cabin.bPillarWidth') + n('pillars.b.thickness'));
   let bPillar = 0;
   if (doors === '2') {
     const len = clamp(1.12 * (n('size.length') / 4.45) + 0.05, 0.8, 1.6);
     const yR = Math.min(yDF + len, archRearFront, dloRearBottom + 0.12) + n('panels.doorRear');
-    spans.push({ id: 'door_F', yFront: yDF, yRear: yR, yRearTop: Math.min(yR + 0.02, dloRearTop + 0.08) });
+    spans.push({ id: 'door_F', yFront: yDF, yFrontTop: yDFTop, yRear: yR, yRearTop: Math.min(yR + 0.02 + n('pillars.b.top'), dloRearTop + 0.08) });
     bPillar = yR;
   } else if (doors === '4') {
-    const yB = lerp(yDF, Math.min(dloRearBottom, archRearFront), n('cabin.bPillar'));
+    const yB = lerp(yDF, Math.min(dloRearBottom, archRearFront), n('cabin.bPillar')) + n('pillars.b.base');
+    const yBT = yB + n('pillars.b.top') - n('pillars.b.base');
     bPillar = yB;
-    spans.push({ id: 'door_F', yFront: yDF, yRear: yB - bpw * 0.3, yRearTop: yB - bpw * 0.3 });
+    spans.push({ id: 'door_F', yFront: yDF, yFrontTop: yDFTop, yRear: yB - bpw * 0.3, yRearTop: yBT - bpw * 0.3 });
     const yRr = Math.min(archRearFront, Math.max(yB + 0.45, dloRearBottom + 0.05)) + n('panels.doorRear');
-    spans.push({ id: 'door_R', yFront: yB + bpw * 0.5, yRear: yRr, yRearTop: Math.max(yB + 0.4, Math.min(yRr, dloRearTop + 0.06)) });
+    spans.push({ id: 'door_R', yFront: yB + bpw * 0.5, yFrontTop: yBT + bpw * 0.5, yRear: yRr, yRearTop: Math.max(yBT + 0.4, Math.min(yRr, dloRearTop + 0.06)) });
   }
-  return { dloFront, dloRearTop, dloRearBottom, spans, bPillar, bpw, yDF };
+  return { dloFront, dloFrontTop, dloRearTop, dloRearBottom, spans, bPillar, bpw, yDF };
 }
 
 export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout2D {
@@ -317,7 +322,10 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
   const doorHinge: PanelCut['hinge'] = hingeDoor === 'gullwing' ? 'gullwing' : hingeDoor === 'scissor' ? 'scissor' : 'front';
   for (const d of side.spans) {
     const vsF = sampleV(vb, vTopDoor, 22);
-    const front: UV[] = vsF.map((v) => [probe.uAtY(v, d.yFront), v]);
+    const front: UV[] = vsF.map((v) => {
+      const t = clamp((v - Vk(ROW.belt)) / Math.max(1e-6, vTopDoor - Vk(ROW.belt)), 0, 1);
+      return [probe.uAtY(v, lerp(d.yFront, d.yFrontTop, t)), v];
+    });
     const rear: UV[] = vsF
       .map((v) => {
         const t = clamp((v - Vk(ROW.belt)) / Math.max(1e-6, vTopDoor - Vk(ROW.belt)), 0, 1);
@@ -357,14 +365,14 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
   const panes: GlassPane[] = [];
   const ops: Op[] = [];
   const holes: { name: string; region: Region; doorOf?: string }[] = [];
-  const apw = n('cabin.aPillarWidth');
+  const apw = Math.max(0.005, n('cabin.aPillarWidth') + n('pillars.a.thickness'));
   const vRail = Vk(ROW.rail);
   // windscreen
   {
     const fAp = clamp(apw / 0.22, 0.12, 0.9);
     const vL = lerp(vRail, Vk(ROW.roofSide), fAp);
-    const u0 = Um(ST.cowl, 0.12),
-      u1 = Um(ST.header - 1, open ? 0.85 : 0.72);
+    const u0 = probe.uAtY(vL, info.pins.cowl + n('pillars.a.base')),
+      u1 = probe.uAtY(vL, info.pins.header + n('pillars.a.top'));
     holes.push({
       name: 'glass_windscreen',
       region: {
@@ -383,7 +391,8 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
     });
   }
   if (!open) {
-    const cpw = n('cabin.cPillarWidth');
+    const dPillar = tail === 'wagon' || tail === 'box';
+    const cpw = Math.max(0.005, n('cabin.cPillarWidth') + n(dPillar ? 'pillars.d.thickness' : 'pillars.c.thickness'));
     // rear window
     if (tail === 'bed') {
       const vL = Vm(ROW.rail, 0.45);
@@ -394,8 +403,9 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
     } else {
       const fC = clamp(cpw / 0.4, 0.15, 0.85);
       const vL = lerp(vRail, Vk(ROW.roofSide), fC * 0.8);
-      const u0 = Um(ST.roofEnd, 0.3),
-        u1 = Um(ST.deckStart - 1, 0.75);
+      const rearPillar = dPillar ? 'd' : 'c';
+      const u0 = probe.uAtY(vL, info.pins.roofEnd + n(`pillars.${rearPillar}.top`)),
+        u1 = probe.uAtY(vL, info.pins.deckStart + n(`pillars.${rearPillar}.base`));
       holes.push({ name: 'glass_rear', region: { loops: [chamfer([[u0, vL], [u1, vL], [u1, 1 - vL], [u0, 1 - vL]], 0.008)] } });
     }
     // side windows: split by the door spans
@@ -411,7 +421,7 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
       if (rr[0][0] - fr[0][0] < 0.004 && rr[rr.length - 1][0] - fr[fr.length - 1][0] < 0.004) return;
       holes.push({ name, region: { loops: [chamfer(ccw, 0.005)] }, doorOf });
     };
-    const frame = 0.035;
+    const frame = bool(P, 'pillars.bPillarless') ? 0.004 : 0.035;
     const doorsL = cuts2.filter((c) => c.kind === 'door' && c.side === 'L');
     const fDoor = side.spans[0];
     const rDoor = side.spans[1];
@@ -419,9 +429,9 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
     const qw = bool(P, 'cabin.quarterWindow');
     if (fDoor) {
       const yB = fDoor.yRear - frame;
-      win('glass_side_FL', Math.max(yFront0, fDoor.yFront + frame), side.dloFront + 0.01, yB, Math.min(yB, fDoor.yRearTop - frame), doorsL[0]?.id);
+      win('glass_side_FL', Math.max(yFront0, fDoor.yFront + frame), side.dloFrontTop + 0.01, yB, Math.min(fDoor.yRearTop - frame, side.dloRearTop), doorsL[0]?.id);
       if (rDoor) {
-        win('glass_side_RL', rDoor.yFront + frame, rDoor.yFront + frame, Math.min(rDoor.yRear - frame, side.dloRearBottom), Math.min(rDoor.yRearTop - frame, side.dloRearTop), doorsL[1]?.id);
+        win('glass_side_RL', rDoor.yFront + frame, rDoor.yFrontTop + frame, Math.min(rDoor.yRear - frame, side.dloRearBottom), Math.min(rDoor.yRearTop - frame, side.dloRearTop), doorsL[1]?.id);
         if (qw && side.dloRearBottom - rDoor.yRear > 0.12) win('glass_quarter_L', rDoor.yRear + frame, rDoor.yRearTop + frame, side.dloRearBottom, side.dloRearTop);
       } else if (qw) {
         win('glass_quarter_L', fDoor.yRear + side.bpw, Math.min(fDoor.yRearTop, side.dloRearTop - 0.15) + side.bpw, side.dloRearBottom, side.dloRearTop);

@@ -14,6 +14,7 @@ const PD_ASP = ['roots', 'twin_screw', 'twincharge'];
 const g = (v: V, id: string): string => String(v[id]);
 const isRotary = (v: V) => g(v, 'layout.type') === 'rotary';
 const isRecip = (v: V) => g(v, 'layout.type') !== 'rotary';
+const hyb = (v: V) => g(v, 'hybrid.kind') !== 'none';
 const forced = (v: V) => g(v, 'ind.aspiration') !== 'na';
 
 const num = (p: Omit<NumberParam, 'kind'>): NumberParam => ({ kind: 'number', ...p });
@@ -40,8 +41,12 @@ export const engineParamDefs: ParamDef[] = [
     displayScale: 1000, softMin: 0.25, softMax: 1.0, visible: isRotary }),
 
   // ------------------------------------------------------------------------------------------------- Bottom end
-  num({ id: 'bottom.bore', label: 'Bore', group: 'Bottom end', min: 0.03, max: 0.2, step: 0.0005, default: 0.086, unit: 'mm', displayScale: 1000, softMin: 0.055, softMax: 0.115, visible: isRecip }),
-  num({ id: 'bottom.stroke', label: 'Stroke', group: 'Bottom end', min: 0.03, max: 0.25, step: 0.0005, default: 0.086, unit: 'mm', displayScale: 1000, softMin: 0.045, softMax: 0.11, visible: isRecip }),
+  choice({ id: 'bottom.sizing', label: 'Size engine by', group: 'Bottom end', default: 'boreStroke', options: opt('displacement:Total displacement + bore/stroke ratio', 'boreStroke:Bore and stroke'),
+    help: 'In displacement mode bore and stroke are derived (use syncBoreStroke() when switching modes)', visible: isRecip }),
+  num({ id: 'bottom.displacement', label: 'Displacement', group: 'Bottom end', min: 0.05, max: 20, step: 0.01, default: 2.0, unit: 'L', softMin: 0.6, softMax: 8.5, visible: (v) => isRecip(v) && g(v, 'bottom.sizing') === 'displacement' }),
+  num({ id: 'bottom.ratio', label: 'Bore / stroke ratio', group: 'Bottom end', min: 0.55, max: 2, step: 0.01, default: 1.0, softMin: 0.75, softMax: 1.3, help: '<1 long-stroke (torque), >1 oversquare (revs)', visible: (v) => isRecip(v) && g(v, 'bottom.sizing') === 'displacement' }),
+  num({ id: 'bottom.bore', label: 'Bore', group: 'Bottom end', min: 0.03, max: 0.2, step: 0.0005, default: 0.086, unit: 'mm', displayScale: 1000, softMin: 0.055, softMax: 0.115, advanced: true, visible: isRecip }),
+  num({ id: 'bottom.stroke', label: 'Stroke', group: 'Bottom end', min: 0.03, max: 0.25, step: 0.0005, default: 0.086, unit: 'mm', displayScale: 1000, softMin: 0.045, softMax: 0.11, advanced: true, visible: isRecip }),
   num({ id: 'bottom.deck', label: 'Deck height', group: 'Bottom end', min: 0.1, max: 0.45, step: 0.001, default: 0.225, unit: 'mm', displayScale: 1000, softMin: 0.17, softMax: 0.32,
     help: 'Crank centre to block deck; sets rod length (rod ratio)', visible: isRecip, advanced: true }),
   num({ id: 'bottom.compression', label: 'Compression ratio', group: 'Bottom end', min: 4, max: 30, step: 0.1, default: 10.5, unit: ':1', softMin: 7, softMax: 19 }),
@@ -63,20 +68,21 @@ export const engineParamDefs: ParamDef[] = [
   choice({ id: 'top.springs', label: 'Valve springs', group: 'Top end', default: 'stock', options: opt('soft:Soft', 'stock:Stock', 'stiff:Stiff', 'race:Race'), visible: (v) => isRecip(v) && g(v, 'top.valvetrain') !== 'pneumatic' && g(v, 'top.valvetrain') !== 'desmo' }),
 
   // ------------------------------------------------------------------------------------------------- Forced induction
-  choice({ id: 'ind.aspiration', label: 'Aspiration', group: 'Forced induction', default: 'na',
-    options: opt('na:Naturally aspirated', 'turbo:Single turbo', 'twin_turbo:Twin turbo', 'twin_scroll:Twin-scroll turbo', 'sequential:Sequential turbos', 'compound:Compound turbos',
-      'quad_turbo:Quad turbo', 'roots:Roots supercharger', 'twin_screw:Twin-screw supercharger', 'centrifugal:Centrifugal supercharger', 'twincharge:Turbo + supercharger') }),
-  num({ id: 'ind.turboSize', label: 'Compressor inducer size', group: 'Forced induction', min: 0.025, max: 0.14, step: 0.001, default: 0.05, unit: 'mm', displayScale: 1000, softMin: 0.035, softMax: 0.085,
+  choice({ id: 'ind.aspiration', group: 'Induction', default: 'na',
+    label: 'Induction type', help: 'None, turbo(s), supercharger, or both',
+    options: opt('na:None (naturally aspirated)', 'turbo:Turbo: single', 'twin_turbo:Turbo: twin (parallel)', 'twin_scroll:Turbo: single twin-scroll', 'sequential:Turbo: sequential (small + large)', 'compound:Turbo: compound (series)',
+      'quad_turbo:Turbo: quad', 'roots:Supercharger: Roots', 'twin_screw:Supercharger: twin-screw', 'centrifugal:Supercharger: centrifugal', 'twincharge:Twincharged (turbo + supercharger)') }),
+  num({ id: 'ind.turboSize', label: 'Compressor inducer size', group: 'Induction', min: 0.025, max: 0.14, step: 0.001, default: 0.05, unit: 'mm', displayScale: 1000, softMin: 0.035, softMax: 0.085,
     help: 'Bigger = more peak flow but later spool (per turbo)', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) || g(v, 'ind.aspiration') === 'centrifugal' }),
-  num({ id: 'ind.turboAR', label: 'Turbine A/R', group: 'Forced induction', min: 0.3, max: 1.6, step: 0.01, default: 0.7, softMin: 0.4, softMax: 1.2, help: 'Small = quick spool, big = top-end flow', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) }),
-  num({ id: 'ind.boost', label: 'Max boost', group: 'Forced induction', min: 0.05, max: 5, step: 0.05, default: 1, unit: 'bar', softMin: 0.3, softMax: 2.5, help: 'Wastegate / bypass limit (gauge)', visible: forced }),
-  { kind: 'boolean', id: 'ind.extWastegate', label: 'External wastegate', group: 'Forced induction', default: false, help: 'Better boost control and flow', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) },
-  { kind: 'boolean', id: 'ind.bov', label: 'Blow-off valve', group: 'Forced induction', default: true, visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) },
-  { kind: 'boolean', id: 'ind.antiLag', label: 'Anti-lag', group: 'Forced induction', default: false, help: 'Keeps the turbine spinning off-throttle. Harsh on parts.', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) },
-  num({ id: 'ind.blowerSize', label: 'Blower displacement', group: 'Forced induction', min: 0.2, max: 7, step: 0.05, default: 1.7, unit: 'L/rev', softMin: 0.6, softMax: 4, visible: (v) => PD_ASP.includes(g(v, 'ind.aspiration')) }),
-  num({ id: 'ind.blowerPulley', label: 'Blower drive ratio', group: 'Forced induction', min: 0.5, max: 6, step: 0.05, default: 2, softMin: 1, softMax: 4.5, help: 'Blower revs per crank rev', visible: (v) => SC_ASP.includes(g(v, 'ind.aspiration')) }),
-  choice({ id: 'ind.intercooler', label: 'Intercooler', group: 'Forced induction', default: 'air_air', options: opt('none:None', 'air_air:Air-to-air', 'water_air:Water-to-air'), visible: forced }),
-  num({ id: 'ind.intercoolerSize', label: 'Intercooler size', group: 'Forced induction', min: 0.3, max: 2.5, step: 0.05, default: 1, softMin: 0.6, softMax: 1.6, visible: (v) => forced(v) && g(v, 'ind.intercooler') !== 'none' }),
+  num({ id: 'ind.turboAR', label: 'Turbine A/R', group: 'Induction', min: 0.3, max: 1.6, step: 0.01, default: 0.7, softMin: 0.4, softMax: 1.2, help: 'Small = quick spool, big = top-end flow', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) }),
+  num({ id: 'ind.boost', label: 'Max boost', group: 'Induction', min: 0.05, max: 5, step: 0.05, default: 1, unit: 'bar', softMin: 0.3, softMax: 2.5, help: 'Wastegate / bypass limit (gauge)', visible: forced }),
+  { kind: 'boolean', id: 'ind.extWastegate', label: 'External wastegate', group: 'Induction', default: false, help: 'Better boost control and flow', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) },
+  { kind: 'boolean', id: 'ind.bov', label: 'Blow-off valve', group: 'Induction', default: true, visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) },
+  { kind: 'boolean', id: 'ind.antiLag', label: 'Anti-lag', group: 'Induction', default: false, help: 'Keeps the turbine spinning off-throttle. Harsh on parts.', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) },
+  num({ id: 'ind.blowerSize', label: 'Blower displacement', group: 'Induction', min: 0.2, max: 7, step: 0.05, default: 1.7, unit: 'L/rev', softMin: 0.6, softMax: 4, visible: (v) => PD_ASP.includes(g(v, 'ind.aspiration')) }),
+  num({ id: 'ind.blowerPulley', label: 'Blower drive ratio', group: 'Induction', min: 0.5, max: 6, step: 0.05, default: 2, softMin: 1, softMax: 4.5, help: 'Blower revs per crank rev', visible: (v) => SC_ASP.includes(g(v, 'ind.aspiration')) }),
+  choice({ id: 'ind.intercooler', label: 'Intercooler', group: 'Induction', default: 'air_air', options: opt('none:None', 'air_air:Air-to-air', 'water_air:Water-to-air'), visible: forced }),
+  num({ id: 'ind.intercoolerSize', label: 'Intercooler size', group: 'Induction', min: 0.3, max: 2.5, step: 0.05, default: 1, softMin: 0.6, softMax: 1.6, visible: (v) => forced(v) && g(v, 'ind.intercooler') !== 'none' }),
 
   // ------------------------------------------------------------------------------------------------- Intake
   choice({ id: 'intake.type', label: 'Throttle arrangement', group: 'Intake', default: 'single', options: opt('single:Single throttle body', 'carbs:Carburettors', 'itb:Individual throttle bodies') }),
@@ -89,7 +95,7 @@ export const engineParamDefs: ParamDef[] = [
   // ------------------------------------------------------------------------------------------------- Fuel & ignition
   choice({ id: 'fuel.system', label: 'Fuel system', group: 'Fuel & ignition', default: 'port', options: opt('carb:Carburettor', 'tbi:Throttle-body injection', 'port:Port injection', 'direct:Direct injection', 'port_direct:Port + direct') }),
   choice({ id: 'fuel.type', label: 'Fuel', group: 'Fuel & ignition', default: 'gas95',
-    options: opt('gas91:Gasoline 91', 'gas95:Gasoline 95', 'gas98:Gasoline 98', 'gas100:Gasoline 100', 'race110:Race gasoline 110', 'e85:E85', 'methanol:Methanol', 'diesel:Diesel') }),
+    options: opt('gas91:Gasoline 91', 'gas95:Gasoline 95', 'gas98:Gasoline 98', 'gas100:Gasoline 100', 'race110:Race gasoline 110', 'e85:E85', 'methanol:Methanol', 'lpg:LPG (autogas)', 'cng:CNG (natural gas)', 'diesel:Diesel') }),
   num({ id: 'fuel.mixture', label: 'Mixture richness', group: 'Fuel & ignition', min: 0.7, max: 1.4, step: 0.01, default: 1.0, softMin: 0.9, softMax: 1.2, help: '1.0 = tuned for power. Rich cools and protects, lean saves fuel.' }),
   num({ id: 'fuel.timing', label: 'Ignition timing aggression', group: 'Fuel & ignition', min: -1, max: 1, step: 0.05, default: 0.25, softMin: -0.5, softMax: 0.8, help: '0.25 is near MBT; more risks knock' }),
 
@@ -104,5 +110,31 @@ export const engineParamDefs: ParamDef[] = [
   num({ id: 'misc.cooling', label: 'Cooling capacity', group: 'Other', min: 0.4, max: 4, step: 0.05, default: 1, softMin: 0.7, softMax: 2.5, help: '1.0 is sized for a normal engine of this displacement' }),
   num({ id: 'misc.redline', label: 'Redline / rev limiter', group: 'Other', min: 1500, max: 20000, step: 50, default: 6800, unit: 'rpm', softMin: 3000, softMax: 10000 }),
   num({ id: 'misc.flywheel', label: 'Flywheel mass', group: 'Other', min: 1, max: 40, step: 0.5, default: 8, unit: 'kg', softMin: 3, softMax: 20 }),
-  num({ id: 'misc.tune', label: 'Build / tune quality', group: 'Other', min: 0.4, max: 1, step: 0.01, default: 0.85, softMin: 0.6, softMax: 1, unit: '%', displayScale: 100, help: 'Precision of assembly and calibration: power, friction and reliability' })
+  num({ id: 'misc.tune', label: 'Build / tune quality', group: 'Other', min: 0.4, max: 1, step: 0.01, default: 0.85, softMin: 0.6, softMax: 1, unit: '%', displayScale: 100, help: 'Precision of assembly and calibration: power, friction and reliability' }),
+
+  // ------------------------------------------------------------------------------------------------- Hybrid
+  choice({ id: 'hybrid.kind', label: 'Hybrid system', group: 'Hybrid', default: 'none', options: opt('none:None', 'mild:Mild (48 V belt / ISG)', 'full:Full hybrid', 'plugin:Plug-in hybrid') }),
+  choice({ id: 'hybrid.placement', label: 'Motor placement', group: 'Hybrid', default: 'crank', options: opt('crank:Crank / gearbox input (P1-P2)', 'front_axle:Front e-axle', 'rear_axle:Rear e-axle'), visible: (v) => hyb(v) && g(v, 'hybrid.kind') !== 'mild' }),
+  num({ id: 'hybrid.power', label: 'Motor power', group: 'Hybrid', min: 3, max: 800, step: 1, default: 50, unit: 'kW', softMin: 8, softMax: 300, visible: hyb }),
+  num({ id: 'hybrid.torque', label: 'Motor torque', group: 'Hybrid', min: 20, max: 2500, step: 5, default: 250, unit: 'Nm', softMin: 40, softMax: 1000, visible: hyb }),
+  num({ id: 'hybrid.maxRpm', label: 'Motor max rpm', group: 'Hybrid', min: 2000, max: 25000, step: 100, default: 12000, unit: 'rpm', softMin: 4000, softMax: 20000, visible: hyb }),
+  num({ id: 'hybrid.battery', label: 'Battery capacity', group: 'Hybrid', min: 0.1, max: 120, step: 0.1, default: 1.5, unit: 'kWh', softMin: 0.3, softMax: 40, visible: hyb }),
+  num({ id: 'hybrid.voltage', label: 'System voltage', group: 'Hybrid', min: 12, max: 900, step: 1, default: 300, unit: 'V', softMin: 48, softMax: 800, visible: hyb }),
+  choice({ id: 'hybrid.chemistry', label: 'Battery chemistry', group: 'Hybrid', default: 'nmc', options: opt('nimh:NiMH', 'lfp:Lithium iron phosphate', 'nmc:Lithium NMC', 'nca:Lithium NCA', 'lto:Lithium titanate (power)', 'solid:Solid state'), visible: hyb }),
+  num({ id: 'hybrid.regen', label: 'Regen strength', group: 'Hybrid', min: 0, max: 1, step: 0.05, default: 0.6, unit: '%', displayScale: 100, visible: hyb }),
+  choice({ id: 'hybrid.strategy', label: 'E-boost / charge strategy', group: 'Hybrid', default: 'assist', options: opt('assist:Max assist (e-boost)', 'balanced:Balanced', 'charge:Charge-sustaining', 'ev:EV priority'), visible: hyb })
+  ,
+  // Preset calibration metadata. Kept in Values so saved preset-derived variants round-trip; never shown as controls.
+  { kind: 'boolean', id: 'reference.enabled', label: 'Reference enabled', group: 'Calibration', default: false, visible: () => false },
+  choice({ id: 'reference.label', label: 'Reference label', group: 'Calibration', default: 'Comparable to a custom engine', visible: () => false,
+    options: [
+      '1.0 turbo I3', '1.6 naturally aspirated I4', '2.0 high-rev naturally aspirated I4', '2.0 turbo I4', '2.5 turbo flat-4',
+      '3.0 twin-turbo I6', '3.5 naturally aspirated V6', '3.0 twin-turbo V6', '5.0 naturally aspirated V8',
+      '6.2 naturally aspirated pushrod V8', '6.2 supercharged pushrod V8', '4.0 twin-turbo flat-plane V8',
+      '4.5 naturally aspirated flat-plane V8', '6.5 naturally aspirated V12', '1.3 twin-rotor turbo', '8.0 W16 quad-turbo',
+      '2.0 diesel I4', '3.0 diesel I6', '4.4 diesel V8', '6.7 truck diesel I6', '1.5 turbo I4 mild hybrid',
+      '2.0 naturally aspirated I4 full hybrid', '2.0 turbo I4 plug-in hybrid', 'custom engine'
+    ].map((label) => ({ value: `Comparable to a ${label}`, label: `Comparable to a ${label}` })) }),
+  num({ id: 'reference.kw', label: 'Reference power', group: 'Calibration', min: 0, max: 5000, step: 1, default: 0, unit: 'kW', visible: () => false }),
+  num({ id: 'reference.nm', label: 'Reference torque', group: 'Calibration', min: 0, max: 10000, step: 1, default: 0, unit: 'Nm', visible: () => false })
 ];

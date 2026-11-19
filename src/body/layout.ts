@@ -152,22 +152,26 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid, surface: Pick<Body
   const hoodAt = (y: number) => topAt(g, 0, y, 0.15) - 0.04;
   let engineBay: Box3;
   let trunk: Box3;
+  let firewallY: number;
   const front0 = info.yF + 0.18,
     rear1 = info.yR - 0.15;
   if (placement === 'front') {
     const y0 = Math.min(front0, firewall - 0.4);
     engineBay = { min: [-bayHalf, y0, floorZ + 0.05], max: [bayHalf, firewall, Math.max(floorZ + 0.35, hoodAt((y0 + firewall) / 2))] };
+    firewallY = engineBay.max[1];
     const t0 = cabinRear + 0.02;
     trunk = { min: [-bayHalf, Math.min(t0, rear1 - 0.25), floorZ + 0.08], max: [bayHalf, rear1, Math.max(floorZ + 0.35, info.heights.deck - 0.05)] };
   } else if (placement === 'mid') {
     const y0 = cabinRear + 0.02;
-    const y1 = Math.max(y0 + 0.5, aR.y + 0.35);
+    const y1 = Math.min(rear1, Math.max(y0 + 0.5, aR.y + 0.35));
     engineBay = { min: [-bayHalf, y0, floorZ + 0.05], max: [bayHalf, y1, Math.max(floorZ + 0.35, hoodAt((y0 + y1) / 2))] };
+    firewallY = engineBay.min[1];
     trunk = { min: [-bayHalf, front0, floorZ + 0.1], max: [bayHalf, Math.max(front0 + 0.25, firewall - 0.05), Math.max(floorZ + 0.3, hoodAt(firewall - 0.4))] };
   } else {
     const y0 = Math.max(cabinRear + 0.02, aR.y - 0.25);
-    const y1 = Math.max(y0 + 0.4, rear1);
+    const y1 = Math.min(max[1] - 0.08, Math.max(y0 + 0.4, rear1));
     engineBay = { min: [-bayHalf, y0, floorZ + 0.05], max: [bayHalf, y1, Math.max(floorZ + 0.35, hoodAt((y0 + y1) / 2))] };
+    firewallY = engineBay.min[1];
     trunk = { min: [-bayHalf, front0, floorZ + 0.1], max: [bayHalf, Math.max(front0 + 0.25, firewall - 0.05), Math.max(floorZ + 0.3, hoodAt(firewall - 0.4))] };
   }
 
@@ -190,6 +194,7 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid, surface: Pick<Body
     engineBay,
     cabin,
     trunk,
+    firewallY,
     seats,
     driverEye,
     steeringWheel,
