@@ -54,6 +54,10 @@ interface GrilleOpts {
   count: number;
 }
 function buildGrille(k: Kit, o: GrilleOpts): void {
+  if (o.shape === 'twin') {
+    for (const sx of [-1, 1]) k.at(mTrans(sx * o.hx * 0.52, 0, 0), () => buildGrille(k, { ...o, shape: 'oval', hx: o.hx * 0.46 }));
+    return;
+  }
   const { hx, hy, frame } = o;
   const outer = shapePoly(o.shape, hx, hy);
   const ihx = Math.max(0.01, hx - frame),
@@ -76,7 +80,7 @@ function buildGrille(k: Kit, o: GrilleOpts): void {
   }
   // backing panel
   extrude(k.m('trim_black'), inner, zb - 0.004, zb);
-  const bm = k.m(o.style === 'bars' || o.style === 'slats' ? trimMat(o.finish) : 'grille_mesh');
+  const bm = k.m(o.style === 'bars' || o.style === 'slats' || o.style === 'eggcrate' ? trimMat(o.finish) : 'grille_mesh');
   const zc = zb + 0.002;
   const depth = Math.min(0.016, o.recess + 0.006);
   switch (o.style) {
@@ -100,6 +104,23 @@ function buildGrille(k: Kit, o: GrilleOpts): void {
         if (!ch) continue;
         const bw = Math.max(0.004, ((2 * ihx) / (c + 1)) * 0.36);
         boxC(bm, [x, (ch[0] + ch[1]) / 2, zc + depth / 2], [bw, ch[1] - ch[0] - 0.004, depth]);
+      }
+      break;
+    }
+    case 'solid': {
+      extrude(k.m('trim_black'), inner, zf - 0.008, zf - 0.002);
+      boxC(k.m('trim_chrome'), [0, 0, zf - 0.001], [ihx * 1.6, 0.006, 0.003]);
+      break;
+    }
+    case 'eggcrate': {
+      const pitch = Math.max(0.016, (2 * ihx) / Math.max(5, o.count * 2));
+      for (let x = -ihx + pitch / 2; x < ihx; x += pitch) {
+        const ch = chord(inner, 0, x);
+        if (ch) boxC(bm, [x, (ch[0] + ch[1]) / 2, zc + 0.008], [0.006, ch[1] - ch[0], 0.016]);
+      }
+      for (let y = -ihy + pitch / 2; y < ihy; y += pitch) {
+        const ch = chord(inner, 1, y);
+        if (ch) boxC(bm, [(ch[0] + ch[1]) / 2, y, zc + 0.006], [ch[1] - ch[0], 0.006, 0.012]);
       }
       break;
     }
@@ -155,8 +176,8 @@ function hexCell(mb: MB, cx: number, cy: number, R: number, z0: number, z1: numb
 }
 
 const GRILLE_PARAMS = (def: { w: number; h: number; style: string }) => [
-  cParam('style', 'Pattern', 'Grille', def.style, [['mesh', 'Mesh'], ['bars', 'Horizontal bars'], ['honeycomb', 'Honeycomb'], ['slats', 'Vertical slats']]),
-  cParam('shape', 'Shape', 'Grille', 'rect', [['rect', 'Rectangle'], ['trapezoid', 'Trapezoid'], ['oval', 'Oval'], ['hex', 'Hexagon']]),
+  cParam('style', 'Pattern', 'Grille', def.style, [['mesh', 'Mesh'], ['bars', 'Horizontal bars'], ['honeycomb', 'Honeycomb'], ['slats', 'Vertical slats'], ['eggcrate', 'Egg-crate'], ['solid', 'Closed panel']]),
+  cParam('shape', 'Shape', 'Grille', 'rect', [['rect', 'Rectangle'], ['trapezoid', 'Trapezoid'], ['oval', 'Oval'], ['hex', 'Hexagon'], ['twin', 'Twin openings']]),
   mm('width', 'Width', 'Grille', 0.06, 1.4, def.w, 0.01),
   mm('height', 'Height', 'Grille', 0.03, 0.6, def.h, 0.005),
   mm('frame', 'Frame width', 'Grille', 0.004, 0.08, 0.018, 0.001),

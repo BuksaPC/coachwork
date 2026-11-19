@@ -13,7 +13,7 @@ export const spoiler = defFixture({
   part: 'aero',
   mirrorable: false,
   anchor: { u: 0.93, v: 0.5 },
-  conform: 0,
+  conform: 0.1,
   params: [
     cParam('style', 'Style', 'Wing', 'pedestal', [['lip', 'Lip spoiler'], ['ducktail', 'Ducktail'], ['pedestal', 'Pedestal wing'], ['swan', 'Swan-neck wing'], ['biplane', 'Biplane wing']]),
     mm('span', 'Span', 'Wing', 0.3, 2.2, 1.35, 0.01),
@@ -82,90 +82,6 @@ export const spoiler = defFixture({
   }
 });
 
-export const splitter = defFixture({
-  id: 'splitter',
-  label: 'Front splitter',
-  category: 'Aero',
-  part: 'aero',
-  mirrorable: false,
-  anchor: { u: 0.0, v: 0.0 },
-  conform: 0,
-  params: [
-    mm('span', 'Span', 'Splitter', 0.5, 2.2, 1.6, 0.01),
-    mm('depth', 'Depth', 'Splitter', 0.03, 0.6, 0.2, 0.01),
-    mm('thickness', 'Thickness', 'Splitter', 0.004, 0.04, 0.012, 0.002),
-    bParam('endFins', 'End fins', 'Splitter', true),
-    nParam('rods', 'Support rods', 'Splitter', 0, 6, 1, 2)
-  ],
-  make(k, v) {
-    const mb = k.m('carbon');
-    const W = n(v, 'span'),
-      D = n(v, 'depth'),
-      T = n(v, 'thickness');
-    extrude(mb, [[-W / 2, -D], [W / 2, -D], [W / 2 - 0.05, 0.03], [-W / 2 + 0.05, 0.03]], -T, 0);
-    if (bv(v, 'endFins'))
-      for (const sx of [-1, 1]) extrudeYZ(mb, [[-D, -T - 0.005], [-D * 0.2, -T - 0.005], [0.02, -T - 0.04], [-D, -T - 0.02]], sx * (W / 2 - 0.02) - 0.003, sx * (W / 2 - 0.02) + 0.003);
-    const rods = Math.round(n(v, 'rods'));
-    for (let i = 0; i < rods; i++) {
-      const x = rods === 1 ? 0 : -W * 0.35 + (i / (rods - 1)) * W * 0.7;
-      bar(k.m('metal_bare'), [x, -D * 0.7, -T], [x, -D * 0.7, 0.05], 0.006, 6);
-    }
-  }
-});
-
-export const canard = defFixture({
-  id: 'canard',
-  label: 'Canard / dive plane',
-  category: 'Aero',
-  part: 'aero',
-  mirrorable: true,
-  anchor: { u: 0.02, v: 0.12 },
-  conform: 0,
-  params: [
-    mm('span', 'Span', 'Canard', 0.04, 0.5, 0.18, 0.005),
-    mm('chord', 'Chord', 'Canard', 0.03, 0.3, 0.11, 0.005),
-    nParam('tilt', 'Dihedral', 'Canard', -30, 60, 1, 15, { unit: '°' }),
-    nParam('sweep', 'Sweep', 'Canard', 0, 50, 1, 25, { unit: '°' })
-  ],
-  make(k, v) {
-    const S = n(v, 'span'),
-      C = n(v, 'chord');
-    const sw = Math.tan((n(v, 'sweep') * Math.PI) / 180) * S;
-    const mb = k.m('carbon');
-    mb.at(mBasis([1, 0, 0], [0, Math.cos(n(v, 'tilt') * RAD), Math.sin(n(v, 'tilt') * RAD)], [0, -Math.sin(n(v, 'tilt') * RAD), Math.cos(n(v, 'tilt') * RAD)]), () =>
-      extrude(mb, [[-0.01, -C * 0.0], [S, sw * 0.6], [S, sw * 0.6 + C * 0.5], [-0.01, C]], -0.003, 0.003)
-    );
-  }
-});
-
-export const diffuser = defFixture({
-  id: 'diffuser',
-  label: 'Diffuser fins',
-  category: 'Aero',
-  part: 'aero',
-  mirrorable: false,
-  anchor: { u: 0.995, v: 0.0 },
-  conform: 0,
-  params: [
-    nParam('fins', 'Fins', 'Diffuser', 2, 12, 1, 6),
-    mm('span', 'Span', 'Diffuser', 0.3, 1.8, 1.0, 0.01),
-    mm('length', 'Length', 'Diffuser', 0.1, 0.8, 0.4, 0.01),
-    mm('height', 'Fin height', 'Diffuser', 0.02, 0.3, 0.1, 0.005)
-  ],
-  make(k, v) {
-    const c = Math.round(n(v, 'fins')),
-      W = n(v, 'span'),
-      L = n(v, 'length'),
-      H = n(v, 'height');
-    const mb = k.m('carbon');
-    extrude(mb, [[-W / 2, -L / 2], [W / 2, -L / 2], [W / 2, L / 2], [-W / 2, L / 2]], -0.004, 0.0);
-    for (let i = 0; i < c; i++) {
-      const x = -W / 2 + (i / (c - 1)) * W;
-      extrudeYZ(mb, [[-L / 2, 0], [L / 2, 0], [L / 2, H]], x - 0.003, x + 0.003);
-    }
-  }
-});
-
 export const side_skirt = defFixture({
   id: 'side_skirt',
   label: 'Side skirt',
@@ -196,7 +112,7 @@ export const roof_rack = defFixture({
   category: 'Accessories',
   mirrorable: false,
   anchor: { u: 0.5, v: 0.5 },
-  conform: 0,
+  conform: 0.12,
   params: [
     mm('length', 'Length', 'Rack', 0.4, 2.2, 1.1, 0.05),
     mm('width', 'Width', 'Rack', 0.4, 1.6, 1.0, 0.05),
@@ -311,5 +227,5 @@ export const tow_hook = defFixture({
   }
 });
 
-export const AERO_TYPES: FixtureType[] = [spoiler, splitter, canard, diffuser, side_skirt, roof_rack, antenna, light_bar, bull_bar, tow_hook];
+export const AERO_TYPES: FixtureType[] = [spoiler, side_skirt, roof_rack, antenna, light_bar, bull_bar, tow_hook];
 export type { MB };

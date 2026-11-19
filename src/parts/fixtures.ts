@@ -6,12 +6,13 @@ import { resolveParams } from '../core/params';
 import { AERO_TYPES } from './fixtures-aero';
 import { DETAIL_TYPES } from './fixtures-details';
 import { LIGHT_TYPES } from './fixtures-lights';
+import { EXTRA_TYPES } from './fixtures-extra';
 import type { FixtureType } from './fixture-lib';
 import { RAD, add, clamp, cross, dot, len, mScale, mul, norm, sub, applyMat, type V3 } from './geom';
 
 export type { FixtureType } from './fixture-lib';
 
-export const FIXTURE_TYPES: FixtureType[] = [...LIGHT_TYPES, ...DETAIL_TYPES, ...AERO_TYPES];
+export const FIXTURE_TYPES: FixtureType[] = [...LIGHT_TYPES, ...DETAIL_TYPES, ...AERO_TYPES, ...EXTRA_TYPES];
 
 export interface FixtureFrame {
   origin: V3;
@@ -65,7 +66,7 @@ function heightField(surface: BodySurface, f: FixtureFrame, meshes: MeshData[]) 
       y0 = Math.min(y0, m.positions[i + 1]);
       y1 = Math.max(y1, m.positions[i + 1]);
     }
-  const G = 5;
+  const G = 7;
   const grid: number[][] = [];
   for (let i = 0; i <= G; i++) {
     const row: number[] = [];
@@ -139,7 +140,37 @@ export function buildFixtures(design: CarDesign, surface: BodySurface): MeshData
 type Vec = V3;
 const hitOf = (s: BodySurface, o: Vec, d: Vec): SurfacePoint | null => s.raycast(o, d);
 
-interface Face {
+/**
+ * The (u, v) a raycast reports can be a few cm off the actual hit position near the nose and tail, where the
+ * parameterisation is degenerate. Refines it so pointAt(u, v) lands on the hit point.
+ */
+export function refineUV(s: BodySurface, h: SurfacePoint): { u: number; v: number } {
+  let u = h.u,
+    v = h.v;
+  const P = h.position;
+  const err = (uu: number, vv: number) => {
+    const q = s.pointAt(clamp(uu, 0, 1), ((vv % 1) + 1) % 1).position;
+    return Math.hypot(q[0] - P[0], q[1] - P[1], q[2] - P[2]);
+  };
+  let e = err(u, v);
+  if (e < 0.004) return { u, v };
+  for (let step = 0.03; step > 1e-4 && e > 0.002; step *= 0.6)
+    for (let iter = 0, improved = true; improved && iter < 8; iter++) {
+      improved = false;
+      for (const [du, dv] of [[step, 0], [-step, 0], [0, step], [0, -step]]) {
+        const e2 = err(u + du, v + dv);
+        if (e2 < e) {
+          e = e2;
+          u = clamp(u + du, 0, 1);
+          v = (((v + dv) % 1) + 1) % 1;
+          improved = true;
+        }
+      }
+    }
+  return { u, v };
+}
+
+export interface Face {
   zLo: number;
   zHi: number;
   /** Half-width of the face (m) at height z. */
@@ -149,7 +180,7 @@ interface Face {
 }
 
 /** Finds the steep, end-facing part of the nose (front) or tail (rear) from rays shot along the car's length. */
-function endFace(s: BodySurface, front: boolean): Face | null {
+export function endFace(s: BodySurface, front: boolean): Face | null {
   const { min, max } = s.bounds;
   const y0 = front ? min[1] - 1 : max[1] + 1;
   const dir: Vec = [0, front ? 1 : -1, 0];
@@ -183,7 +214,7 @@ function endFace(s: BodySurface, front: boolean): Face | null {
     },
     at(x, z) {
       const h = ray(x, z);
-      return h ? { u: h.u, v: h.v } : null;
+      return h ? refineUV(s, h) : null;
     }
   };
 }

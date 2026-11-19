@@ -1,5 +1,5 @@
 /** Lights: headlights, taillights, indicators, fog / reverse lights, third brake light. */
-import { Kit, boxC, lathe, mRotX, mTrans, mmul } from './geom';
+import { Kit, boxC, extrude, lathe, mRotX, mTrans, mmul, type P2 } from './geom';
 import { bParam, cParam, defFixture, mm, n, nParam, roundLamp, rectLamp, s, b as bv, slabInto, type FixtureType } from './fixture-lib';
 import type { MaterialId } from '../core/mesh';
 
@@ -13,7 +13,7 @@ export const headlight = defFixture({
   anchor: { u: 0.012, v: 0.3 },
   conform: 0.02,
   params: [
-    cParam('style', 'Style', 'Headlight', 'rectangular', [['round', 'Round'], ['rectangular', 'Rectangular'], ['projector', 'Projector cluster'], ['led_strip', 'Slim LED strip'], ['popup', 'Pop-up']]),
+    cParam('style', 'Style', 'Headlight', 'rectangular', [['round', 'Round'], ['rectangular', 'Rectangular'], ['projector', 'Projector cluster'], ['led_strip', 'Slim LED strip'], ['popup', 'Pop-up'], ['twin_round', 'Twin round'], ['quad_round', 'Quad round'], ['slot', 'Hidden slot'], ['wedge', 'Angular wedge']]),
     mm('width', 'Width', 'Headlight', 0.06, 0.8, 0.3, 0.005),
     mm('height', 'Height', 'Headlight', 0.02, 0.4, 0.11, 0.005),
     cParam('bezel', 'Bezel', 'Headlight', 'black', [['black', 'Black'], ['chrome', 'Chrome']]),
@@ -28,6 +28,28 @@ export const headlight = defFixture({
       case 'round':
         roundLamp(k, Math.min(w, Math.max(h, w * 0.5)) / 2, bz, 'light_head');
         break;
+      case 'twin_round': {
+        const r = Math.min(w / 4, h / 2) * 0.96;
+        for (const sx of [-1, 1]) k.at(mTrans(sx * (w / 2 - r), 0, 0), () => roundLamp(k, r, bz, 'light_head'));
+        break;
+      }
+      case 'quad_round': {
+        const r = Math.min(w / 4, h / 4) * 0.94;
+        for (const sx of [-1, 1]) for (const sy of [-1, 1]) k.at(mTrans(sx * (w / 2 - r), sy * (h / 2 - r), 0), () => roundLamp(k, r, bz, 'light_head', 0.026));
+        break;
+      }
+      case 'slot': {
+        slabInto(k.m('trim_black'), 0, 0, -0.012, w / 2, h / 2, 0.022, 6, 0.006);
+        slabInto(k.m('light_head'), 0, h * 0.12, 0.004, w / 2 - 0.02, Math.min(0.016, h * 0.12), 0.014, 6, 0.005);
+        slabInto(k.m('light_head'), 0, -h * 0.18, 0.004, w * 0.3, 0.006, 0.01, 6, 0.003);
+        break;
+      }
+      case 'wedge': {
+        const poly: P2[] = [[-w / 2, -h * 0.3], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h * 0.1]];
+        extrude(k.m('trim_black'), poly, -0.012, 0.012);
+        extrude(k.m('light_head'), poly.map(([x, y]): P2 => [x * 0.9, y * 0.82]), 0.004, 0.02);
+        break;
+      }
       case 'projector': {
         rectLamp(k, w / 2, h / 2, 'trim_black', 'light_head', 0.03, 6);
         const r = Math.min(h * 0.32, w * 0.22);
@@ -66,7 +88,7 @@ export const taillight = defFixture({
   anchor: { u: 0.988, v: 0.3 },
   conform: 0.02,
   params: [
-    cParam('style', 'Style', 'Taillight', 'cluster', [['round', 'Round'], ['strip', 'Strip'], ['bar', 'Full-width bar'], ['cluster', 'Block cluster']]),
+    cParam('style', 'Style', 'Taillight', 'cluster', [['round', 'Round'], ['twin_round', 'Twin round'], ['strip', 'Strip'], ['bar', 'Full-width bar'], ['cluster', 'Block cluster'], ['vertical', 'Vertical stack']]),
     mm('width', 'Width', 'Taillight', 0.04, 1.8, 0.26, 0.005),
     mm('height', 'Height', 'Taillight', 0.02, 0.4, 0.1, 0.005),
     nParam('segments', 'LED segments', 'Taillight', 1, 24, 1, 8, { visible: (v) => v.style === 'bar' || v.style === 'strip' }),
@@ -81,6 +103,21 @@ export const taillight = defFixture({
         const r = Math.min(w, h * 2) / 2;
         roundLamp(k, r, 'trim_black', 'light_tail', 0.025);
         if (bv(v, 'reverse')) lathe(k.m('light_reverse'), [[r * 0.3, 0.02], [r * 0.2, 0.027], [0, 0.028]], { n: 16 });
+        break;
+      }
+      case 'twin_round': {
+        const r = Math.min(w / 4, h / 2) * 0.96;
+        for (const sx of [-1, 1]) k.at(mTrans(sx * (w / 2 - r), 0, 0), () => {
+          roundLamp(k, r, 'trim_black', 'light_tail', 0.025);
+          lathe(k.m(sx > 0 && bv(v, 'reverse') ? 'light_reverse' : 'light_tail'), [[r * 0.3, 0.02], [r * 0.2, 0.027], [0, 0.028]], { n: 16 });
+        });
+        break;
+      }
+      case 'vertical': {
+        slabInto(k.m('trim_black'), 0, 0, -0.012, w / 2, h / 2, 0.022, 5, 0.004);
+        const parts: MaterialId[] = ['light_tail', 'light_tail', bv(v, 'reverse') ? 'light_reverse' : 'light_indicator'];
+        const hs = (h - 0.02) / 3;
+        parts.forEach((mat, i) => slabInto(k.m(mat), 0, h / 2 - 0.01 - hs * (i + 0.5), 0.004, w / 2 - 0.006, hs / 2 - 0.003, 0.016, 5, 0.005));
         break;
       }
       case 'strip':

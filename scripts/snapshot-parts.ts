@@ -11,7 +11,7 @@ import type { CarDesign } from '../src/core/design';
 import { computeNormals, meshBounds, type MeshData, type Vec3 } from '../src/core/mesh';
 import { mockLayout, mockSurface } from '../src/core/mock-surface';
 import { defaultsOf } from '../src/core/params';
-import { FIXTURE_TYPES, buildFixtures, buildInterior, buildWheels, defaultFixtures, interiorParamDefs, materialLook, paintParamDefs, wheelParamDefs } from '../src/parts';
+import { FIXTURE_CATEGORIES, FIXTURE_VARIANTS, variantPreviewMeshes, FIXTURE_TYPES, buildFixtures, buildInterior, buildWheels, defaultFixtures, interiorParamDefs, materialLook, paintParamDefs, wheelParamDefs } from '../src/parts';
 
 const root = resolve(__dirname, '..');
 const out = join(root, 'out', 'snapshots');
@@ -75,6 +75,15 @@ layout.seats.push([0.37, 1.0, 0.45], [-0.37, 1.0, 0.45]);
     return { label: t.id, meshes: ms, eye: [c[0] + r * 2.4, c[1] - r * 3.0, c[2] + r * 2.7], target: c };
   });
   sheets.fixtures = { cols: 6, cell: 300, cells };
+}
+// catalogue galleries, one sheet per category
+for (const cat of FIXTURE_CATEGORIES) {
+  const cells: Cell[] = FIXTURE_VARIANTS.filter((v) => v.category === cat.id).map((v) => {
+    const ms = variantPreviewMeshes(v.id);
+    const { c, r } = center(ms);
+    return { label: v.label, meshes: ms, eye: [c[0] + r * 2.2, c[1] - r * 2.8, c[2] + r * 2.4], target: c };
+  });
+  sheets['cat_' + cat.id] = { cols: Math.min(5, cells.length), cell: 260, cells };
 }
 // interior
 {

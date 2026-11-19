@@ -5,7 +5,7 @@ import { mockLayout, mockSurface } from '../src/core/mock-surface';
 import { defaultsOf, type ParamDef } from '../src/core/params';
 import { tireDims } from '../src/core/wheels';
 import {
-  FIXTURE_TYPES, buildFixtures, buildInterior, buildWheels, defaultFixtures, interiorParamDefs, materialLook, paintParamDefs, wheelParamDefs
+  FIXTURE_CATEGORIES, FIXTURE_TYPES, FIXTURE_VARIANTS, fixtureCategoryOf, installFixture, variantPreviewMeshes, buildFixtures, buildInterior, buildWheels, defaultFixtures, interiorParamDefs, materialLook, paintParamDefs, wheelParamDefs
 } from '../src/parts';
 import { signedVolume } from '../src/parts/geom';
 import { BODY_TYPES, buildBody } from '../src/body';
@@ -272,4 +272,72 @@ describe('real body', () => {
         }
       }
     });
+});
+
+describe('catalogue', () => {
+  const surfaces = new Map(BODY_TYPES.map(({ id }) => [id, buildBody(createDefaultDesign(id)).surface]));
+  it('has categories, 100+ variants with unique ids, labels and valid types', () => {
+    expect(FIXTURE_VARIANTS.length).toBeGreaterThanOrEqual(100);
+    expect(new Set(FIXTURE_VARIANTS.map((v) => v.id)).size).toBe(FIXTURE_VARIANTS.length);
+    const cats = new Set(FIXTURE_CATEGORIES.map((c) => c.id));
+    expect(FIXTURE_CATEGORIES.length).toBe(16);
+    for (const c of FIXTURE_CATEGORIES) expect(FIXTURE_VARIANTS.filter((v) => v.category === c.id).length, c.id).toBeGreaterThanOrEqual(4);
+    for (const v of FIXTURE_VARIANTS) {
+      expect(cats.has(v.category)).toBe(true);
+      expect(FIXTURE_TYPES.some((t) => t.id === v.type), v.id).toBe(true);
+      expect(v.label.length).toBeGreaterThan(2);
+      expect(v.description?.length ?? 0).toBeGreaterThan(5);
+    }
+    for (const x of ['front_lights', 'rear_lights', 'grilles', 'front_lips', 'spoilers', 'diffusers', 'side_skirts', 'mirrors', 'exhausts']) expect(FIXTURE_CATEGORIES.find((c) => c.id === x)!.exclusive).toBe(true);
+  });
+  it('preview meshes are valid for every variant', () => {
+    for (const v of FIXTURE_VARIANTS) {
+      const ms = variantPreviewMeshes(v.id);
+      expect(ms.length, v.id).toBeGreaterThan(0);
+      for (const m of ms) assertValidMesh(m);
+    }
+  });
+  for (const { id: body } of BODY_TYPES)
+    it(`every variant installs on the ${body} body, builds, sits on the surface`, () => {
+      const surf = surfaces.get(body)!;
+      const installed: FixtureInstance[] = [];
+      const problems: string[] = [];
+      for (const v of FIXTURE_VARIANTS) {
+        const insts = installFixture(v.id, surf, installed);
+        if (insts.length === 0) problems.push(`${v.id}: does not install`);
+        for (const i of insts) {
+          if (fixtureCategoryOf(i) !== v.category) problems.push(`${i.id}: wrong category`);
+          if (installed.some((e) => e.id === i.id)) problems.push(`${i.id}: duplicate id`);
+          installed.push(i);
+        }
+      }
+      for (const inst of installed) {
+        const meshes = buildFixtures(design({ fixtures: [inst] }), surf);
+        if (meshes.length === 0) problems.push(`${inst.id}: no meshes`);
+        let minD = Infinity;
+        for (const m of meshes) {
+          assertValidMesh(m);
+          if (!m.name.includes(inst.id)) problems.push(`${inst.id}: mesh name ${m.name}`);
+          for (let i = 0; i < m.positions.length; i += 3) {
+            const q = surf.project([m.positions[i], m.positions[i + 1], m.positions[i + 2]]);
+            minD = Math.min(minD, Math.hypot(m.positions[i] - q.position[0], m.positions[i + 1] - q.position[1], m.positions[i + 2] - q.position[2]));
+          }
+        }
+        const loose = ['front_lips', 'spoilers', 'roof', 'diffusers'].includes(fixtureCategoryOf(inst) ?? '');
+        if (minD > (loose ? 0.17 : 0.06)) problems.push(`${inst.id}: ${minD.toFixed(3)} m from the surface`);
+      }
+      expect(problems).toEqual([]);
+    });
+  it('exclusive installs replace the same category and keep ids unique', () => {
+    const surf = surfaces.get('coupe')!;
+    const a = installFixture('hl_round', surf, []);
+    const b = installFixture('hl_wedge', surf, a);
+    expect(b.every((i) => fixtureCategoryOf(i) === 'front_lights')).toBe(true);
+    const c = installFixture('hl_round', surf, a); // same id allowed because the old one is replaced
+    expect(c[0].id).toBe(a[0].id);
+    const d1 = installFixture('flaps_rear', surf, a);
+    const d2 = installFixture('flaps_rear', surf, [...a, ...d1]);
+    expect(d2[0].id).not.toBe(d1[0].id);
+    expect(fixtureCategoryOf({ ...a[0], values: {} })).toBe('front_lights');
+  });
 });

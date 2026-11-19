@@ -13,7 +13,7 @@ import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 import { BODY_TYPES, buildBody } from '../src/body';
 import { createDefaultDesign } from '../src/core/pipeline';
-import { buildFixtures, buildInterior, buildWheels, defaultFixtures, materialLook } from '../src/parts';
+import { buildFixtures, buildInterior, buildWheels, installFixture, materialLook, FIXTURE_CATEGORIES, FIXTURE_VARIANTS } from '../src/parts';
 import type { MeshData } from '../src/core/mesh';
 
 const root = resolve(import.meta.dirname ?? '.', '..');
@@ -45,7 +45,18 @@ for (const t of types) {
   const wheels = buildWheels(design, body.surface.layout);
   const extra = [];
   if (!bare) {
-    design.fixtures = defaultFixtures(t, body.surface);
+    const kits = {
+      a: ['hl_projector', 'tl_bar_full', 'grille_honeycomb', 'splitter_rods', 'sp_swan', 'diff_6', 'skirt_wide', 'flare_smooth', 'hood_scoop_ramp', 'mirror_aero', 'exh_quad', 'plate_front_eu', 'plate_rear_eu', 'badge_ring', 'wiper', 'handle_flush', 'ind_lens', 'fog_round_black', 'canard_single', 'roof_antenna_shark'],
+      b: ['hl_round_twin', 'tl_round_twin', 'grille_eggcrate', 'lip_chin', 'sp_ducktail', 'diff_open', 'step_ribbed', 'flare_offroad', 'hood_louvres_6', 'mirror_classic', 'exh_round', 'plate_front_us', 'plate_rear_us', 'badge_shield', 'wiper', 'handle_pull', 'ind_bar', 'fog_rect', 'bull_bar_chrome', 'roof_rack', 'flaps_rear', 'window_louvres', 'guard_bars', 'hood_naca_twin'],
+      c: ['hl_popup', 'tl_vertical', 'grille_twin', 'splitter_aggressive', 'sp_gt', 'diff_9', 'skirt_aggressive', 'arch_trim_chrome', 'hood_bulge', 'mirror_door', 'exh_oval', 'badge_wing', 'vent_gills', 'handle_chrome', 'canard_double', 'roof_light_bar', 'flaps_all', 'nudge_bar_twin', 'tow_hook_front', 'tow_hook_rear', 'roof_scoop', 'sp_lip']
+    };
+    const kit = kits[process.env.KIT ?? 'a'];
+    design.fixtures = [];
+    for (const vid of kit) {
+      const v = FIXTURE_VARIANTS.find((x) => x.id === vid);
+      const ex = FIXTURE_CATEGORIES.find((c) => c.id === v.category).exclusive ? design.fixtures.filter((f) => f.values._variant && FIXTURE_VARIANTS.find((x) => x.id === f.values._variant).category !== v.category) : design.fixtures;
+      design.fixtures = [...ex, ...installFixture(vid, body.surface, ex)];
+    }
     extra.push(...buildFixtures(design, body.surface), ...buildInterior(design, body.surface.layout));
   }
   const all = [...body.meshes, ...wheels.meshes, ...extra];
@@ -172,7 +183,7 @@ await tab.goto(`http://127.0.0.1:${port}/`);
 await tab.waitForFunction(() => (window as unknown as { ready: boolean }).ready === true);
 for (const t of types) {
   await tab.evaluate(([type, w, sv]) => window.show(type, w, sv), [t, wire, single]);
-  const file = join(outDir, `car_${t}${wire ? '_wire' : ''}${single ? '_' + (single.includes(',') ? 'zoom' : single) : ''}.png`);
+  const file = join(outDir, `car${process.env.KIT ?? 'a'}_${t}${wire ? '_wire' : ''}${single ? '_' + (single.includes(',') ? 'zoom' : single) : ''}.png`);
   await tab.locator('canvas').screenshot({ path: file });
   console.log('wrote', file);
 }
