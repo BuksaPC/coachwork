@@ -150,6 +150,13 @@ export interface StabilityBeam {
  * eigenvalues of Σ k·(1/mi + 1/mj)·u·uᵀ (and the same for damping). s ≥ 1 diverges; we aim for s ≤ ~0.35.
  */
 export function stabilityIndex(nodes: Map<string, { pos: Vec3; mass: number }>, beams: StabilityBeam[], dt = DT): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const [id, p] of stabilityParts(nodes, beams, dt)) out.set(id, p.k + p.c);
+  return out;
+}
+
+/** The stiffness (dt²·λk/4) and damping (dt·λc/2) parts of the stability index per node. */
+export function stabilityParts(nodes: Map<string, { pos: Vec3; mass: number }>, beams: StabilityBeam[], dt = DT): Map<string, { k: number; c: number }> {
   const K = new Map<string, number[]>();
   const C = new Map<string, number[]>();
   const acc = (m: Map<string, number[]>, id: string, w: number, u: Vec3) => {
@@ -170,11 +177,11 @@ export function stabilityIndex(nodes: Map<string, { pos: Vec3; mass: number }>, 
     acc(C, b.a, b.c * inv, u);
     acc(C, b.b, b.c * inv, u);
   }
-  const out = new Map<string, number>();
+  const out = new Map<string, { k: number; c: number }>();
   for (const id of new Set([...K.keys(), ...C.keys()])) {
     const lk = lambdaMax(K.get(id));
     const lc = lambdaMax(C.get(id));
-    out.set(id, (dt * dt * lk + 2 * dt * lc) / 4);
+    out.set(id, { k: (dt * dt * lk) / 4, c: (2 * dt * lc) / 4 });
   }
   return out;
 }
@@ -193,32 +200,35 @@ function lambdaMax(m?: number[]): number {
 }
 
 /**
- * Rescales stiffness/damping of unprotected beams so every node stays under `target` stability index. Each beam is
- * scaled by the smaller factor of its two nodes; two passes converge in practice.
+ * Rescales unprotected beams so every node stays under the stability budget. Stiffness and damping have separate
+ * allowances (index parts targetK and targetC, sum well below the divergence limit of 1): a node limited by its
+ * stiffness keeps its damping, so panels and mounts stay well damped. Each beam takes the smaller factor of its two
+ * nodes; a few passes converge.
  */
-export function applyStabilityBudget(ctx: BuildCtx, target = 0.32): { scaled: number } {
+export function applyStabilityBudget(ctx: BuildCtx, targetK = 0.26, targetC = 0.22): { scaled: number } {
   const nodes = new Map<string, { pos: Vec3; mass: number }>();
   for (const n of ctx.nodes.values()) nodes.set(n.id, n);
   let scaled = 0;
   const all = ctx.parts.flatMap((p) => [...p.beams, ...p.hydros]);
   const val = (x: unknown) => (typeof x === 'number' ? x : 0);
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     const sb: StabilityBeam[] = all.map((b) => ({
       a: b.a,
       b: b.b,
       k: Math.max(val(b.props.beamSpring), val(b.props.beamLimitSpring) * (b.props.beamType === '|BOUNDED' ? 1 : 0)),
       c: Math.max(val(b.props.beamDamp), val(b.props.beamDampRebound), val(b.props.beamLimitDamp))
     }));
-    const s = stabilityIndex(nodes, sb);
+    const s = stabilityParts(nodes, sb);
+    const fk = (id: string) => Math.min(1, targetK / Math.max(s.get(id)?.k ?? 0, 1e-12));
+    const fc = (id: string) => Math.min(1, targetC / Math.max(s.get(id)?.c ?? 0, 1e-12));
     let changed = false;
     for (const b of all) {
       if (ctx.protectedBeams.has(b)) continue;
-      const f = Math.min(target / Math.max(s.get(b.a) ?? 0, 1e-9), target / Math.max(s.get(b.b) ?? 0, 1e-9), 1);
-      if (f < 0.999) {
-        for (const key of ['beamSpring', 'beamDamp', 'beamLimitSpring', 'beamLimitDamp', 'beamDampRebound']) {
-          const x = b.props[key];
-          if (typeof x === 'number') b.props[key] = Math.max(1, Math.round(x * f));
-        }
+      const k = Math.min(fk(b.a), fk(b.b)),
+        c = Math.min(fc(b.a), fc(b.b));
+      if (k < 0.999 || c < 0.999) {
+        for (const key of ['beamSpring', 'beamLimitSpring']) if (typeof b.props[key] === 'number') b.props[key] = Math.max(1, Math.round((b.props[key] as number) * k));
+        for (const key of ['beamDamp', 'beamLimitDamp', 'beamDampRebound']) if (typeof b.props[key] === 'number') b.props[key] = Math.max(0, Math.round((b.props[key] as number) * c * 10) / 10);
         scaled++;
         changed = true;
       }

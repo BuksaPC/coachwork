@@ -259,9 +259,57 @@ on low/high beam, brake/running, signals and reverse.
 Drive Δy is after 3 s of 450 Nm per driven wheel. The tests cover every suspension × drive × gearbox combination
 (105), mixed axles, every real engine preset as a variant, and extreme slider values.
 
+## Real body module (round 2)
+
+Running the real `src/body` (11 body types) showed panels and floors ringing after impacts. These fixes are in the
+structure, not in the test limits:
+
+- **Floor bracing**: flat floors were trampolines. A floor node tied only within its own plane has no first-order
+  vertical stiffness. Ring diagonals now run from both floor nodes up to the waist nodes on each side.
+- **Separate damping budget**: the stability budget now has separate stiffness and damping allowances (index parts
+  0.26 + 0.22). A node limited by stiffness no longer loses its damping too: the old common factor had cut panel
+  attachment damping to ~25 N·s/m.
+- **More damping**: panel skin, hinge, latch and mount damping were raised, and so were suspension mount and link
+  damping.
+- **Panel mass**: mass is capped (area factor ≤ 1.3), panel nodes weigh ≥ 1 kg (light nodes get almost no damping
+  budget), and bumpers include a reinforcement bar (10 kg).
+- **Panel shape**: the second layer is deeper on large panels (5–11 cm). Trunk lids, hatches and tailgates take the
+  thinnest axis as their normal (a tailgate is vertical).
+- **Latches**: latch nodes are chosen by distance from the hinge *line*. The whole far edge latches, not just two
+  nodes. Inner nodes get support beams too.
+- **Bolt-on panels**: their inner nodes are bracketed to the body; deep, folded bumpers rang otherwise.
+- **Driver camera**: it uses spread anchors (on the convertible it had no roof nodes to stand on).
+
+`tests/beamng-bodies.test.ts` runs every body type × door count (2/4/none) × engine placement (front/mid/rear): lint
+clean and settle within ±5 mm. Each type's own door count is also driven and dropped at all three placements. It
+also checks that hinge nodes sit on the PanelInfo hinge axis with hinge break groups, latches are on the far side,
+bolt-on panels have mounts, and glass maps to the body or to its panel. Full product, all combinations (2 s settle,
+2.5 s drive at 450 Nm per driven wheel, 0.5 m drop):
+
+| body type | lint errors | mass kg | max settle sag mm | max settle end speed m/s | drive Δy m (2.5 s) | max drop end speed m/s |
+|---|---|---|---|---|---|---|
+| coupe | 0 | 1108–1168 | 2.3 | 0.07 | -7.3 … -7.7 | 0.20 |
+| hatchback | 0 | 1100–1163 | 0.8 | 0.02 | -7.3 … -7.7 | 0.09 |
+| sedan | 0 | 1156–1220 | 0.8 | 0.05 | -7.0 … -7.4 | 0.16 |
+| wagon | 0 | 1171–1243 | 0.8 | 0.03 | -6.9 … -7.3 | 0.23 |
+| convertible | 0 | 1068–1128 | 1.9 | 0.07 | -7.5 … -7.9 | 0.14 |
+| pickup | 0 | 1326–1417 | 0.8 | 0.04 | -6.1 … -6.5 | 0.47 |
+| van | 0 | 1349–1448 | 1.0 | 0.03 | -5.9 … -6.4 | 0.13 |
+| suv | 0 | 1225–1301 | 0.7 | 0.02 | -6.6 … -7.0 | 0.12 |
+| supercar | 0 | 1081–1141 | 0.9 | 0.03 | -7.4 … -7.8 | 0.34 |
+| prototype | 0 | 1093–1160 | 0.8 | 0.03 | -7.3 … -7.8 | 0.44 |
+| kei | 0 | 1037–1114 | 1.1 | 0.01 | -7.6 … -8.2 | 0.02 |
+
 ## Limitations
 
-- **Steering wheel**: does not rotate (static flexbody; see beamng-format.md "Verify in game").
+- **Steering wheel**: does not rotate (static flexbody). A BeamNG prop rotates around its *mesh origin*, and
+  `baseTranslation`/`baseRotation` are constant offsets. For a mesh exported in vehicle coordinates no constant
+  offset turns "rotate about the origin" into "rotate about the hub": the needed offset c − R·c depends on the
+  steering angle. A torsionHydro rig (rim nodes rotated about the column, wheel bound to them as a flexbody) is
+  possible in the format. But a steering wheel needs ±8+ rad (≈ ±495°), while a torsion angle measured between node
+  levers wraps at ±π, so it was not used. **Fix needed elsewhere**: export the `steering_wheel` meshes with their
+  origin at the hub and the column along a local axis (src/parts + src/export). The BeamNG side then writes the
+  vanilla prop `["steering", "<mesh>", idRef, idX, idY, baseRotation, {"x":0,"y":0,"z":1}, …, {"baseTranslationGlobal": hub}]`.
 - **Lights**: glow but cast no light (no SPOTLIGHT props); one indicator material for both sides.
 - **Panels**: open only when latches break (no couplers).
 - **MacPherson**: approximated without rails.

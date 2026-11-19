@@ -163,7 +163,7 @@ export function buildBodyStructure(ctx: BuildCtx, surface: BodySurface, biwMass:
     const deform = Math.round(baseDeform * dMul * z.d);
     const props: Props = {
       beamSpring: Math.round(baseK * kMul * z.k),
-      beamDamp: 160,
+      beamDamp: 400,
       beamDeform: deform,
       beamStrength: Math.round(strengthOf(deform)),
       ...extra
@@ -190,7 +190,13 @@ export function buildBodyStructure(ctx: BuildCtx, surface: BodySurface, biwMass:
       [2, 4, 0.6],
       [3, 5, 0.6],
       [1, 6, 1.0],
-      [2, 5, 0.8]
+      [2, 5, 0.8],
+      // floor nodes up to the waist on both sides: a flat floor tied only within its own plane has no first-order
+      // vertical stiffness (a trampoline that rings after every bump)
+      [0, 2, 0.8],
+      [7, 5, 0.8],
+      [0, 5, 0.6],
+      [7, 2, 0.6]
     ];
     for (const [a, b, m] of cross) beam(R[a], R[b], m * (isFire ? 1.3 : 1), isFire ? 1.4 : 1);
     if (i < ys.length - 1) {

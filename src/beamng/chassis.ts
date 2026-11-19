@@ -42,8 +42,8 @@ export interface AxleBuild {
 }
 
 const RIGID = { beamSpring: 3001000, beamDamp: 120, beamDeform: 90000, beamStrength: 320000 };
-const LINK = { beamSpring: 2501000, beamDamp: 150, beamDeform: 60000, beamStrength: 260000 };
-const MOUNT = { beamSpring: 2001000, beamDamp: 120, beamDeform: 70000, beamStrength: 300000 };
+const LINK = { beamSpring: 2501000, beamDamp: 300, beamDeform: 60000, beamStrength: 260000 };
+const MOUNT = { beamSpring: 2001000, beamDamp: 400, beamDeform: 70000, beamStrength: 300000 };
 
 export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): AxleBuild {
   const { layout, vid, chassis } = ctx;

@@ -4,7 +4,7 @@
 import type { BeamNGVehicle, EngineSpec } from '../core/contracts';
 import type { MeshData, Vec3 } from '../core/mesh';
 import { materialLook } from '../parts';
-import { applyStabilityBudget, makeCtx, MATERIALS, STRUCTURES, nearest, v3, type BuildCtx, type MaterialKey, type StructureKey } from './ctx';
+import { anchors, applyStabilityBudget, makeCtx, MATERIALS, STRUCTURES, nearest, v3, type BuildCtx, type MaterialKey, type StructureKey } from './ctx';
 import { buildAxle, type AxleBuild, type SpringInfo } from './chassis';
 import { FLT_MAX, Part, loadVehicle, writeJbeam, stringifyCompactRows, type Props } from './jbeam';
 import { simulateLoaded } from './sim';
@@ -127,7 +127,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   ];
   // driver camera at the eye point, held by six nearby structure nodes
   const eye = layout.driverEye;
-  const camNodes = nearest(ctx.bodyNodes, eye, 6, 0.1).map((n) => n.id);
+  const camNodes = anchors(ctx.bodyNodes, eye, 6).map((n) => n.id);
   bodyS.part.data.camerasInternal = [
     ['type', 'x', 'y', 'z', 'fov', 'id1:', 'id2:', 'id3:', 'id4:', 'id5:', 'id6:'],
     { nodeWeight: 1.5 },
