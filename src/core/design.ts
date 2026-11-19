@@ -1,0 +1,97 @@
+/**
+ * The saved design: the single source of truth. Everything visible or exported is rebuilt from this by
+ * src/core/pipeline.ts. Plain JSON (no class instances) so it can be saved, shared, undone and sent to workers.
+ */
+import type { ParamValue } from './params';
+import type { Vec3 } from './mesh';
+
+export type Values = Record<string, ParamValue>;
+
+export const DESIGN_FORMAT = 'coachwork-design';
+export const DESIGN_VERSION = 1;
+
+export interface CarDesign {
+  format: typeof DESIGN_FORMAT;
+  version: number;
+  meta: {
+    name: string; // shown in BeamNG's vehicle selector, e.g. "Aurora GT"
+    brand: string; // e.g. "Coachwork"
+    /** Folder / jbeam prefix: [a-z][a-z0-9_]{2,31}. */
+    vehicleId: string;
+    author: string;
+    year: number;
+    bodyStyle: string; // 'Coupe', 'Sedan', ... (BeamNG info.json "Body Style")
+  };
+  body: {
+    /** Body-type template the cage topology comes from (src/body BODY_TYPES). */
+    template: string;
+    values: Values; // src/body bodyParamDefs
+    sculpt: SculptLayer;
+    /** Panel cut lines; empty = the template's default panels. */
+    cuts: PanelCut[];
+  };
+  fixtures: FixtureInstance[];
+  wheels: Values; // src/parts wheelParamDefs
+  chassis: Values; // src/beamng chassisParamDefs (structure, suspension, brakes, steering, tyre physics)
+  drivetrain: Values; // src/beamng drivetrainParamDefs
+  engines: EngineVariant[]; // every variant is exported as a selectable engine part
+  activeEngine: string; // EngineVariant.id used by the default config
+  interior: Values; // src/parts interiorParamDefs
+  paint: Values; // src/parts paintParamDefs
+}
+
+export interface EngineVariant {
+  id: string; // [a-z0-9_]+
+  name: string; // "3.0 Twin-Turbo I6"
+  values: Values; // src/engine engineParamDefs
+}
+
+/**
+ * Freeform sculpt on top of the sliders. Owned by src/body: offsets are stored in a body-relative frame
+ * (surface u/v + normal/tangent displacement scaled by body size) so they follow slider changes.
+ * `topology` names the cage/subdivision level the indices refer to; a mismatch drops the layer with a warning.
+ */
+export interface SculptLayer {
+  topology: string;
+  /** vertexIndex -> [along normal, along u-tangent, along v-tangent] in metres. */
+  offsets: Record<string, [number, number, number]>;
+}
+
+export type PanelKind =
+  | 'hood'
+  | 'trunk' // boot lid / tailgate / hatch
+  | 'door'
+  | 'bumper_front'
+  | 'bumper_rear'
+  | 'fender'
+  | 'roof'
+  | 'custom';
+
+export type HingeKind = 'front' | 'rear' | 'top' | 'bottom' | 'gullwing' | 'scissor' | 'none';
+
+export interface PanelCut {
+  id: string;
+  kind: PanelKind;
+  /** 'L' / 'R' for a single side, 'C' centre, 'LR' mirrored to both sides. */
+  side: 'L' | 'R' | 'C' | 'LR';
+  /** Closed loop in surface parameter space (u along the car 0 front..1 rear, v around the section). */
+  loop: [number, number][];
+  hinge: HingeKind;
+  /** Panel gap in metres (visual). */
+  gap: number;
+}
+
+export interface FixtureInstance {
+  id: string;
+  type: string; // src/parts FIXTURE_TYPES id
+  values: Values; // that fixture type's paramDefs
+  /** Where it sits on the body, in surface parameters, so it follows slider changes. */
+  anchor: { u: number; v: number };
+  /** Extra offset along the surface normal, metres. */
+  offset: number;
+  /** Rotation about the surface normal, degrees. */
+  rotation: number;
+  scale: Vec3;
+  /** Also place a mirrored copy on the other side. */
+  mirror: boolean;
+}

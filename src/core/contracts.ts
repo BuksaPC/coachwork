@@ -1,0 +1,205 @@
+/**
+ * Interfaces between modules. Owned by the integrator; module owners implement them and must not change them
+ * without noting it in their handback (additive optional fields are fine).
+ */
+import type { MeshData, Vec3 } from './mesh';
+import type { CarDesign, Values } from './design';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Body (src/body)
+
+export interface SurfacePoint {
+  position: Vec3;
+  normal: Vec3; // unit, pointing out of the body
+  u: number;
+  v: number;
+}
+
+/**
+ * Queryable outer skin of the body (after sliders and sculpt, before panel gaps).
+ * u: 0 at the front-most point of the body, 1 at the rear-most, along -Y..+Y.
+ * v: around the cross-section: 0 = bottom centreline, 0.25 ≈ left (+x) side, 0.5 = roof centreline,
+ *    0.75 ≈ right (-x) side, 1 = back to bottom centreline. v and 1-v are mirror images when symmetric.
+ */
+export interface BodySurface {
+  bounds: { min: Vec3; max: Vec3 };
+  pointAt(u: number, v: number): SurfacePoint;
+  /** Approximate closest surface point. */
+  project(p: Vec3): SurfacePoint;
+  raycast(origin: Vec3, dir: Vec3): SurfacePoint | null;
+  /** Ordered ring (by v) of n points around the body at station y, or null outside the body's length. */
+  section(y: number, n: number): Vec3[] | null;
+  layout: CarLayout;
+}
+
+export interface Box3 {
+  min: Vec3;
+  max: Vec3;
+}
+
+/** Package layout derived from body + wheel values; everything the chassis/skeleton generator needs. */
+export interface CarLayout {
+  length: number;
+  width: number;
+  height: number;
+  wheelbase: number;
+  frontAxleY: number; // negative (front)
+  rearAxleY: number; // positive
+  trackFront: number; // wheel centre to wheel centre
+  trackRear: number;
+  wheelRadiusFront: number; // tyre outer radius
+  wheelRadiusRear: number;
+  wheelWidthFront: number;
+  wheelWidthRear: number;
+  /** Hub centre height above ground at design ride height. */
+  hubZFront: number;
+  hubZRear: number;
+  /** Underside of the floor pan at design ride height. */
+  floorZ: number;
+  engineBay: Box3;
+  cabin: Box3;
+  trunk: Box3;
+  /** Hip point of each seat, driver first (driver on the left, +x, unless the body says RHD). */
+  seats: Vec3[];
+  /** Eye point for the driver camera. */
+  driverEye: Vec3;
+  steeringWheel: Vec3;
+  enginePlacement: 'front' | 'mid' | 'rear';
+}
+
+export interface PanelInfo {
+  id: string; // matches MeshData.part
+  kind: string;
+  side: 'L' | 'R' | 'C';
+  hinge: string;
+  /** Hinge axis endpoints (for doors/hood/trunk), body coordinates. */
+  hingeAxis?: [Vec3, Vec3];
+  bounds: Box3;
+}
+
+export interface BodyResult {
+  /** Body shell split into panels: one or more meshes per part ('body', 'hood', 'door_FL', 'glass', ...). */
+  meshes: MeshData[];
+  surface: BodySurface;
+  panels: PanelInfo[];
+  /** Control cage for display and handle dragging: positions xyz, edges as index pairs. */
+  cage: { positions: Float32Array; edges: Uint32Array };
+  warnings: string[];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Engine (src/engine)
+
+export interface EngineSpec {
+  /** Gross torque in Nm at the crank, BeamNG-style table from 0 rpm to at least maxRPM. */
+  torqueCurve: [number, number][];
+  /** Derived power curve in kW. */
+  powerCurve: [number, number][];
+  peakTorque: { rpm: number; nm: number };
+  peakPower: { rpm: number; kw: number };
+  displacementL: number;
+  cylinders: number;
+  idleRPM: number;
+  maxRPM: number; // rev limiter
+  redlineRPM: number;
+  /** Rotating inertia of crank+flywheel, kg·m². */
+  inertia: number;
+  /** BeamNG static friction torque (Nm) and dynamic friction (Nm per rad/s). */
+  friction: number;
+  dynamicFriction: number;
+  engineBrakeTorque: number;
+  /** 'gasoline' | 'diesel' | 'e85' | 'methanol' etc. */
+  fuel: string;
+  /** Brake specific fuel consumption at peak efficiency, g/kWh. */
+  bsfcMin: number;
+  massKg: number;
+  /** Bounding box of the engine assembly in engine-local coordinates (crank along Y, bottom at z=0). */
+  size: Vec3;
+  /** Forced induction for the BeamNG turbocharger/supercharger devices. */
+  turbo?: {
+    count: number;
+    maxBoostBar: number;
+    /** [rpm, boost bar] at full throttle */
+    boostCurve: [number, number][];
+    spoolFactor: number; // 0 slow .. 1 instant
+    wastegateBar: number;
+    bovEnabled: boolean;
+  };
+  supercharger?: { type: 'roots' | 'twinscrew' | 'centrifugal'; maxBoostBar: number; boostCurve: [number, number][] };
+  /** Thermal hints for BeamNG's engine thermal model. */
+  thermal: { blockMassKg: number; coolantLitres: number; oilLitres: number; radiatorArea: number };
+  reliability: number; // 0..100
+  /** Firing order (1-based cylinder numbers) and crank angle offsets for the sound preview. */
+  firingOrder: number[];
+  firingIntervalsDeg: number[];
+  warnings: string[];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Parts (src/parts)
+
+export interface WheelBuild {
+  /** One mesh set per corner, parts 'wheel_FL','wheel_FR','wheel_RL','wheel_RR' (tyre + rim + brake), in body coords. */
+  meshes: MeshData[];
+  front: TireSpec;
+  rear: TireSpec;
+}
+
+export interface TireSpec {
+  radius: number; // outer, m
+  rimRadius: number; // m
+  width: number; // m
+  /** Grip multiplier vs a normal road tyre (1.0). */
+  grip: number;
+  pressurePsi: number;
+  brakeDiscRadius: number;
+}
+
+export interface MaterialLook {
+  color: [number, number, number]; // linear-ish sRGB 0..1
+  metalness: number;
+  roughness: number;
+  opacity: number;
+  clearcoat?: number;
+  emissive?: [number, number, number];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// BeamNG (src/beamng)
+
+export interface Issue {
+  level: 'error' | 'warning';
+  where: string;
+  message: string;
+}
+
+export interface BeamNGVehicle {
+  /** Files relative to vehicles/<vehicleId>/ — jbeam parts, .pc configs, info json. Text content. */
+  files: Record<string, string>;
+  /** Mesh name -> the node group / flexbody it is attached to (for the exporter's sanity checks). */
+  flexbodies: Record<string, string>;
+  massKg: number;
+  issues: Issue[];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Whole car (src/core/pipeline.ts)
+
+export interface BuiltCar {
+  design: CarDesign;
+  body: BodyResult;
+  /** The active engine variant's spec. */
+  engine: EngineSpec;
+  /**
+   * Every engine variant (design.engines order) with its meshes already placed in the engine bay and named
+   * `<variantId>_<name>`. The active variant's meshes are also in `meshes`.
+   */
+  engineVariants: { id: string; spec: EngineSpec; meshes: MeshData[] }[];
+  wheels: WheelBuild;
+  /** Every visible mesh in body coordinates (body panels, fixtures, wheels, active engine, interior). */
+  meshes: MeshData[];
+  vehicle: BeamNGVehicle;
+  warnings: string[];
+}
+
+export type { CarDesign, Values };

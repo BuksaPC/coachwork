@@ -1,0 +1,30 @@
+{
+  "name": "coachwork",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "3D car and engine designer that exports drivable BeamNG.drive mods",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc --noEmit && vitest run",
+    "test:browser": "playwright test",
+    "export:sample": "vite-node scripts/export-sample.ts"
+  },
+  "dependencies": {
+    "jszip": "3.10.1",
+    "preact": "10.29.8",
+    "three": "0.186.0",
+    "three-mesh-bvh": "0.9.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.55.0",
+    "@preact/preset-vite": "2.10.6",
+    "@types/three": "0.186.0",
+    "typescript": "5.9.2",
+    "vite": "7.3.7",
+    "vite-node": "3.2.4",
+    "vitest": "4.1.11"
+  }
+}
