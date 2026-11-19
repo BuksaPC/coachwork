@@ -444,6 +444,115 @@ function valuesFor(d: VariantDef, bw: number, rg: number): Values {
   return v;
 }
 
+const LIGHT_CATEGORIES = new Set(['front_lights', 'rear_lights', 'indicators_fog']);
+
+interface Footprint {
+  width: number;
+  height: number;
+}
+
+/** The actual local-frame footprint, so unusual lamp styles and user-edited sizes still get enough room. */
+function fixtureFootprint(typeId: string, values: Values, rotation = 0): Footprint {
+  const type = FIXTURE_TYPES.find((t) => t.id === typeId);
+  if (!type) return { width: 0.1, height: 0.06 };
+  const meshes = type.build(values, [1, 1, 1]);
+  let x0 = Infinity,
+    x1 = -Infinity,
+    y0 = Infinity,
+    y1 = -Infinity;
+  for (const m of meshes)
+    for (let i = 0; i < m.positions.length; i += 3) {
+      x0 = Math.min(x0, m.positions[i]);
+      x1 = Math.max(x1, m.positions[i]);
+      y0 = Math.min(y0, m.positions[i + 1]);
+      y1 = Math.max(y1, m.positions[i + 1]);
+    }
+  const w = Number.isFinite(x1 - x0) ? x1 - x0 : 0.1;
+  const h = Number.isFinite(y1 - y0) ? y1 - y0 : 0.06;
+  const a = Math.abs(rotation * Math.PI / 180);
+  return {
+    width: Math.max(0.02, Math.abs(Math.cos(a)) * w + Math.abs(Math.sin(a)) * h),
+    height: Math.max(0.02, Math.abs(Math.sin(a)) * w + Math.abs(Math.cos(a)) * h)
+  };
+}
+
+interface OccupiedLight extends Footprint {
+  p: V3;
+}
+
+function lightOccupancy(surface: BodySurface, existing: FixtureInstance[]): OccupiedLight[] {
+  const out: OccupiedLight[] = [];
+  for (const e of existing) {
+    if (!LIGHT_CATEGORIES.has(fixtureCategoryOf(e) ?? '')) continue;
+    const fp = fixtureFootprint(e.type, e.values, e.rotation);
+    const add = (v: number) => out.push({ p: surface.pointAt(e.anchor.u, v).position, ...fp });
+    add(e.anchor.v);
+    const vm = ((1 - e.anchor.v) % 1 + 1) % 1;
+    const vn = ((e.anchor.v % 1) + 1) % 1;
+    if (e.mirror && Math.abs(vm - vn) > 0.02 && Math.abs(vm - vn) < 0.98) add(vm);
+  }
+  return out;
+}
+
+/** End-face lights share an x/z plane; keep their real mesh footprints separated by a visible gap. */
+function clearOfLights(points: V3[], fp: Footprint, occupied: OccupiedLight[]): boolean {
+  const gap = 0.018;
+  return points.every((p) =>
+    occupied.every((o) => {
+      // Front and rear lamps have similar x/z coordinates but are metres apart along y.
+      if (Math.abs(p[1] - o.p[1]) > 0.45) return true;
+      return Math.abs(p[0] - o.p[0]) >= (fp.width + o.width) / 2 + gap || Math.abs(p[2] - o.p[2]) >= (fp.height + o.height) / 2 + gap;
+    })
+  );
+}
+
+/** Preferred spot, then inboard, outboard and rows below (above is the last fallback). */
+function placeEndLight(c: Ctx, d: VariantDef, front: boolean, xf: number, zf: number, occupied: OccupiedLight[]): Placed[] {
+  const face = front ? c.front : c.rear;
+  const rg = face.zHi - face.zLo;
+  const values = valuesFor(d, c.bw, rg);
+  const fp = fixtureFootprint(d.type, values);
+  const z0 = Math.min(face.zLo + zf * rg, face.zLo + (front ? 0.5 : d.type === 'taillight' ? 0.42 : 0.4));
+  const candidates: { x: number; z: number; score: number }[] = [];
+  const addCandidate = (x: number, z: number, bonus = 0) => {
+    const half = face.halfWidth(z);
+    if (z - fp.height / 2 < face.zLo - 0.01 || z + fp.height / 2 > face.zHi + 0.02) return;
+    if (d.mirror ? x < fp.width / 2 + 0.006 || x + fp.width / 2 > half + 0.015 : Math.abs(x) + fp.width / 2 > half + 0.015) return;
+    const desiredX = xf * half;
+    // Inboard wins ties, then outboard; below is preferred to above.
+    const score = Math.abs(x - desiredX) + Math.abs(z - z0) * 1.5 + (x > desiredX ? 0.004 : 0) + (z > z0 ? 0.08 : 0) + bonus;
+    candidates.push({ x, z, score });
+  };
+  const zStep = fp.height + 0.018;
+  for (const z of [z0, z0 - zStep, z0 + zStep, z0 - 2 * zStep]) {
+    const half = face.halfWidth(z),
+      x0 = xf * half,
+      xStep = fp.width + 0.018;
+    for (const x of d.mirror ? [x0, x0 - xStep, x0 + xStep, x0 - 2 * xStep, x0 + 2 * xStep] : [x0]) addCandidate(x, z, -0.02);
+  }
+  // Dense fallback packs a long run of installed catalogue lights without ever reusing occupied space.
+  for (let z = face.zLo + fp.height / 2; z <= face.zHi - fp.height / 2 + 0.001; z += Math.max(0.012, fp.height * 0.35)) {
+    const half = face.halfWidth(z);
+    if (d.mirror) {
+      for (let x = fp.width / 2 + 0.007; x <= half - fp.width / 2 + 0.001; x += Math.max(0.012, fp.width * 0.3)) addCandidate(x, z);
+    } else addCandidate(0, z);
+  }
+  candidates.sort((a, b) => a.score - b.score);
+  for (const { x, z } of candidates) {
+    const a = face.at(x, z);
+    if (!a) continue;
+    const p = c.s.pointAt(a.u, a.v).position;
+    const points = d.mirror ? [p, c.s.pointAt(a.u, 1 - a.v).position] : [p];
+    // This also prevents the two members of a mirrored pair meeting across the centreline.
+    if (d.mirror && Math.abs(points[0][0] - points[1][0]) < fp.width + 0.012) continue;
+    if (clearOfLights(points, fp, occupied)) return [{ a, mirror: d.mirror }];
+  }
+  // Very low noses can be shorter than a catalogue lamp's nominal height. Preserve the semantic first-install
+  // placement there; collision-free packing remains mandatory once another light occupies the face.
+  if (occupied.length === 0) return endPlace(c, front, xf, zf, d);
+  return [];
+}
+
 /**
  * Creates the instance(s) for a variant, placed sensibly on this body (semantic placement on the real surface).
  * Exclusive categories: the caller removes existing fixtures of the same category (see fixtureCategoryOf).
@@ -456,32 +565,10 @@ export function installFixture(variantId: string, surface: BodySurface, existing
   curSurface = surface;
   const [name, ...args] = d.place.split(':');
   const exclusive = CATEGORY.get(d.category)?.exclusive;
-  const lightCats = ['front_lights', 'rear_lights', 'indicators_fog'];
-  const rg0 = ((/^rear/.test(d.place) || d.category === 'rear_lights' || d.category === 'diffusers' ? c.rear : c.front) as Face);
   let placed: Placed[];
-  if (lightCats.includes(d.category) && (name === 'front' || name === 'rear') && +args[0] > 0.01) {
-    // several lights allowed: pick the first candidate spot that is clear of every light already installed
-    const taken: V3[] = [];
-    for (const e of existing) {
-      if (!lightCats.includes(fixtureCategoryOf(e) ?? '')) continue;
-      taken.push(surface.pointAt(e.anchor.u, e.anchor.v).position);
-      if (e.mirror) taken.push(surface.pointAt(e.anchor.u, 1 - e.anchor.v).position);
-    }
-    const w = Number(valuesFor(d, c.bw, rg0.zHi - rg0.zLo).width ?? valuesFor(d, c.bw, 0).size ?? 0.1);
-    const clear = Math.max(0.1, w * 0.95);
-    const xf0 = +args[0],
-      zf0 = +args[1];
-    const xs = [xf0, xf0 * 0.58, Math.min(0.93, xf0 * 1.2), xf0 * 0.3];
-    const zs = [zf0, Math.max(0.08, zf0 - 0.28), Math.min(0.95, zf0 + 0.2), Math.max(0.05, zf0 - 0.5)];
-    placed = [];
-    outer: for (const zf of zs)
-      for (const xf of xs) {
-        const cand = endPlace(c, name === 'front', xf, zf, d);
-        if (!cand.length) continue;
-        placed = cand;
-        const p = surface.pointAt(cand[0].a.u, cand[0].a.v).position;
-        if (taken.every((t) => Math.hypot(t[0] - p[0], t[1] - p[1], t[2] - p[2]) > clear && Math.hypot(t[0] + p[0], t[1] - p[1], t[2] - p[2]) > clear * 0.6)) break outer;
-      }
+  if (LIGHT_CATEGORIES.has(d.category) && ['front', 'rear', 'front0', 'rear0'].includes(name)) {
+    const centred = name.endsWith('0');
+    placed = placeEndLight(c, d, name.startsWith('front'), centred ? 0 : +args[0], +(centred ? args[0] : args[1]), lightOccupancy(surface, existing));
   } else placed = PLACERS[name]?.(c, d, args) ?? [];
   const taken = new Set(existing.filter((e) => !(exclusive && fixtureCategoryOf(e) === d.category)).map((e) => e.id));
   const f = /^rear/.test(d.place) || d.category === 'rear_lights' || d.category === 'diffusers' ? c.rear : c.front;

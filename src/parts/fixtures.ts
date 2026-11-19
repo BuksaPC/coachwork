@@ -1,6 +1,6 @@
 /** Fixture registry, placement on the body surface, and sensible default sets per body type. */
 import type { BodySurface, PanelInfo, SurfacePoint } from '../core/contracts';
-import type { CarDesign, FixtureInstance } from '../core/design';
+import type { BodyHole, CarDesign, FixtureInstance, PanelCut } from '../core/design';
 import { computeNormals, type MeshData } from '../core/mesh';
 import { resolveParams } from '../core/params';
 import { AERO_TYPES } from './fixtures-aero';
@@ -112,35 +112,92 @@ function place(meshes: MeshData[], surface: BodySurface, f: FixtureFrame, confor
 
 /** Places every fixture on the surface. Mesh names contain the instance id: fx_<id>_<suffix>, mirrored fx_<id>_m_<suffix>. */
 function insidePoly(poly: [number, number][], u: number, v: number): boolean {
+  if (poly.length < 3) return false;
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i],
       [xj, yj] = poly[j];
+    const dx = xj - xi,
+      dy = yj - yi,
+      l2 = dx * dx + dy * dy;
+    const t = l2 ? clamp(((u - xi) * dx + (v - yi) * dy) / l2, 0, 1) : 0;
+    if (Math.hypot(u - (xi + t * dx), v - (yi + t * dy)) < 1e-7) return true;
     if (yi > v !== yj > v && u < ((xj - xi) * (v - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
 }
 
+const wrapV = (v: number): number => ((v % 1) + 1) % 1;
+
+/** Anchor coordinates in metres in the hole centre's local (surface-u, surface-v) tangent plane. */
+function holeCoords(surface: BodySurface, hole: BodyHole, centerV: number, anchor: { u: number; v: number }, mirrored: boolean): [number, number] {
+  const u = clamp(hole.center.u, 0, 1),
+    v = wrapV(centerV),
+    e = 0.002;
+  const c = surface.pointAt(u, v).position;
+  const d = sub(surface.pointAt(clamp(u + e, 0, 1), v).position, surface.pointAt(clamp(u - e, 0, 1), v).position);
+  const vv0 = wrapV(v - e),
+    vv1 = wrapV(v + e);
+  let U = norm(d);
+  let V = sub(surface.pointAt(u, vv1).position, surface.pointAt(u, vv0).position);
+  V = sub(V, mul(U, dot(V, U)));
+  if (len(U) < 1e-6 || len(V) < 1e-6) {
+    const f = fixtureFrame(surface, u, v);
+    U = f.y;
+    V = f.x;
+  } else V = norm(V);
+  const delta = sub(surface.pointAt(clamp(anchor.u, 0, 1), wrapV(anchor.v)).position, c);
+  let x = dot(delta, U),
+    y = dot(delta, V);
+  const a = (mirrored ? hole.rotation : -hole.rotation) * RAD,
+    ca = Math.cos(a),
+    sa = Math.sin(a);
+  [x, y] = [x * ca - y * sa, x * sa + y * ca];
+  return [x, y];
+}
+
+function insideHole(surface: BodySurface, hole: BodyHole, anchor: { u: number; v: number }, mirrored: boolean): boolean {
+  if (hole.shape === 'polygon') {
+    if (!hole.loop?.length) return false;
+    const loop = mirrored ? hole.loop.map(([u, v]): [number, number] => [u, 1 - v]) : hole.loop;
+    return insidePoly(loop, anchor.u, anchor.v);
+  }
+  const [x, y] = holeCoords(surface, hole, mirrored ? 1 - hole.center.v : hole.center.v, anchor, mirrored);
+  const hx = Math.max(1e-6, Math.abs(hole.size[0]) / 2),
+    hy = Math.max(1e-6, Math.abs(hole.size[1]) / 2);
+  if (hole.shape === 'circle') return (x / hx) ** 2 + (y / hy) ** 2 <= 1;
+  if (hole.shape === 'slot') {
+    if (hx >= hy) return Math.hypot(Math.max(0, Math.abs(x) - (hx - hy)), y) <= hy;
+    return Math.hypot(x, Math.max(0, Math.abs(y) - (hy - hx))) <= hx;
+  }
+  const r = clamp(hole.corner, 0, 1) * Math.min(hx, hy);
+  if (r < 1e-6) return Math.abs(x) <= hx && Math.abs(y) <= hy;
+  return Math.hypot(Math.max(0, Math.abs(x) - (hx - r)), Math.max(0, Math.abs(y) - (hy - r))) <= r;
+}
+
+function cutContains(cut: PanelCut, removed: Set<string>, anchor: { u: number; v: number }): boolean {
+  if (!cut.loop?.length) return false;
+  if (removed.has(cut.id)) return insidePoly(cut.loop, anchor.u, anchor.v);
+  if (cut.side !== 'LR') return false;
+  const meanV = cut.loop.reduce((sum, p) => sum + p[1], 0) / cut.loop.length;
+  const left = meanV <= 0.5 ? cut.loop : cut.loop.map(([u, v]): [number, number] => [u, 1 - v]);
+  if (removed.has(`${cut.id}L`) && insidePoly(left, anchor.u, anchor.v)) return true;
+  const right = left.map(([u, v]): [number, number] => [u, 1 - v]);
+  return removed.has(`${cut.id}R`) && insidePoly(right, anchor.u, anchor.v);
+}
+
 /** True when the anchor lies in a cut-out hole or on a removed panel (such fixtures are not built). */
 export function fixtureIsCutAway(design: CarDesign, surface: BodySurface, anchor: { u: number; v: number }, panels?: PanelInfo[]): boolean {
-  const p = surface.pointAt(clamp(anchor.u, 0, 1), anchor.v).position;
+  const a = { u: clamp(anchor.u, 0, 1), v: wrapV(anchor.v) };
+  const p = surface.pointAt(a.u, a.v).position;
   for (const h of design.body?.holes ?? []) {
-    for (const vc of h.mirror ? [h.center.v, 1 - h.center.v] : [h.center.v]) {
-      if (h.shape === 'polygon' && h.loop) {
-        const loop = h.center.v === vc ? h.loop : h.loop.map(([u, v]): [number, number] => [u, 1 - v]);
-        if (insidePoly(loop, anchor.u, anchor.v)) return true;
-        continue;
-      }
-      const c = surface.pointAt(clamp(h.center.u, 0, 1), vc).position;
-      const r = Math.max(h.size[0], h.size[1]) / 2;
-      if (Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) < r) return true;
-    }
+    if (insideHole(surface, h, a, false) || (h.mirror && insideHole(surface, h, a, true))) return true;
   }
-  const removed = design.body?.removedPanels ?? [];
-  if (removed.length) {
-    for (const cut of design.body.cuts ?? []) if (removed.includes(cut.id) && insidePoly(cut.loop, anchor.u, anchor.v)) return true;
+  const removed = new Set(design.body?.removedPanels ?? []);
+  if (removed.size) {
+    for (const cut of design.body.cuts ?? []) if (cutContains(cut, removed, a)) return true;
     for (const pi of panels ?? [])
-      if (removed.includes(pi.id) && p[0] >= pi.bounds.min[0] - 0.01 && p[0] <= pi.bounds.max[0] + 0.01 && p[1] >= pi.bounds.min[1] - 0.01 && p[1] <= pi.bounds.max[1] + 0.01 && p[2] >= pi.bounds.min[2] - 0.01 && p[2] <= pi.bounds.max[2] + 0.01) return true;
+      if (removed.has(pi.id) && p[0] >= pi.bounds.min[0] - 0.01 && p[0] <= pi.bounds.max[0] + 0.01 && p[1] >= pi.bounds.min[1] - 0.01 && p[1] <= pi.bounds.max[1] + 0.01 && p[2] >= pi.bounds.min[2] - 0.01 && p[2] <= pi.bounds.max[2] + 0.01) return true;
   }
   return false;
 }
@@ -152,7 +209,6 @@ export function fixtureIsCutAway(design: CarDesign, surface: BodySurface, anchor
 export function buildFixtures(design: CarDesign, surface: BodySurface, panels?: PanelInfo[]): MeshData[] {
   const out: MeshData[] = [];
   for (const inst of design.fixtures) {
-    if (fixtureIsCutAway(design, surface, inst.anchor, panels)) continue;
     const type = FIXTURE_TYPES.find((t) => t.id === inst.type);
     if (!type) continue;
     const values = resolveParams(type.paramDefs, inst.values);
@@ -162,11 +218,14 @@ export function buildFixtures(design: CarDesign, surface: BodySurface, panels?: 
     const conform = type.conform ?? 0;
     const u = clamp(inst.anchor.u, 0, 1),
       v = inst.anchor.v;
+    // The saved anchor owns the instance: if it is cut away the whole installed fixture is gone. A cut-out that
+    // affects only the generated mirror, however, removes just that copy.
+    if (fixtureIsCutAway(design, surface, { u, v }, panels)) continue;
     out.push(...place(local, surface, fixtureFrame(surface, u, v, inst.rotation, inst.offset), conform, (m) => `fx_${inst.id}_${suffix(m)}`));
     const vm = (((1 - v) % 1) + 1) % 1;
     const vn = ((v % 1) + 1) % 1;
     const distinct = Math.abs(vm - vn) > 0.02 && Math.abs(vm - vn) < 0.98;
-    if (inst.mirror && distinct)
+    if (inst.mirror && distinct && !fixtureIsCutAway(design, surface, { u, v: vm }, panels))
       out.push(...place(local.map(mirrorLocal), surface, fixtureFrame(surface, u, vm, -inst.rotation, inst.offset), conform, (m) => `fx_${inst.id}_m_${suffix(m)}`));
   }
   return out;
