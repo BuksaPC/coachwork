@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "test": "tsc --noEmit && vitest run",
     "test:browser": "playwright test",
-    "export:sample": "vite-node scripts/export-sample.ts"
+    "export:sample": "vite-node scripts/export-sample.ts",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build"
   },
   "dependencies": {
     "jszip": "3.10.1",
@@ -21,6 +23,7 @@
   "devDependencies": {
     "@playwright/test": "1.55.0",
     "@preact/preset-vite": "2.10.6",
+    "@tauri-apps/cli": "^2.12.4",
     "@types/three": "0.186.0",
     "typescript": "5.9.2",
     "vite": "7.3.7",
