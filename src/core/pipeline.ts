@@ -17,7 +17,7 @@ export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): Ca
     format: DESIGN_FORMAT,
     version: DESIGN_VERSION,
     meta: { name: 'Untitled Coupe', brand: 'Coachwork', vehicleId: 'cw_untitled', author: '', year: 2026, bodyStyle: 'Coupe' },
-    body: { template, values: { ...defaultsOf(bodyParamDefs), ...bodyPreset(template) }, sculpt: { topology: '', offsets: {} }, cuts: [] },
+    body: { template, values: { ...defaultsOf(bodyParamDefs), ...bodyPreset(template) }, sculpt: { topology: '', offsets: {} }, cuts: [], removedPanels: [], holes: [] },
     fixtures: [],
     wheels: defaultsOf(wheelParamDefs),
     chassis: defaultsOf(chassisParamDefs),
@@ -46,7 +46,9 @@ export function normalizeDesign(input: unknown): CarDesign {
       template: d.body?.template ?? base.body.template,
       values: resolveParams(bodyParamDefs, d.body?.values),
       sculpt: d.body?.sculpt ?? base.body.sculpt,
-      cuts: Array.isArray(d.body?.cuts) ? d.body.cuts : []
+      cuts: Array.isArray(d.body?.cuts) ? d.body.cuts : [],
+      removedPanels: Array.isArray(d.body?.removedPanels) ? d.body.removedPanels.filter((x): x is string => typeof x === 'string') : [],
+      holes: Array.isArray(d.body?.holes) ? d.body.holes : []
     },
     fixtures: Array.isArray(d.fixtures) ? d.fixtures : [],
     wheels: resolveParams(wheelParamDefs, d.wheels),

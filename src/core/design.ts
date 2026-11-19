@@ -29,6 +29,10 @@ export interface CarDesign {
     sculpt: SculptLayer;
     /** Panel cut lines; empty = the template's default panels. */
     cuts: PanelCut[];
+    /** Ids of panels (PanelInfo.id / PanelCut.id, e.g. 'hood', 'door_FL') removed completely: no mesh, no BeamNG part. */
+    removedPanels: string[];
+    /** Openings cut through the body skin (vents, targa roofs, cut-outs). */
+    holes: BodyHole[];
   };
   fixtures: FixtureInstance[];
   wheels: Values; // src/parts wheelParamDefs
@@ -79,6 +83,28 @@ export interface PanelCut {
   hinge: HingeKind;
   /** Panel gap in metres (visual). */
   gap: number;
+}
+
+/**
+ * An opening cut through the body skin. Placed in surface parameters so it follows slider changes. The body module
+ * trims the skin inside the outline and adds a rolled edge `rim` deep, so it reads as cut sheet metal.
+ */
+export interface BodyHole {
+  id: string;
+  shape: 'circle' | 'rect' | 'slot' | 'polygon';
+  center: { u: number; v: number };
+  /** Width (along the surface, across the car's length) and height, metres. Ignored for 'polygon'. */
+  size: [number, number];
+  /** Rotation about the surface normal, degrees. */
+  rotation: number;
+  /** Corner rounding 0..1 for 'rect' (0 square, 1 fully round). */
+  corner: number;
+  /** Outline for 'polygon', in (u, v). */
+  loop?: [number, number][];
+  /** Also cut the mirror image on the other side (v → 1 − v). */
+  mirror: boolean;
+  /** Depth of the rolled edge, metres. */
+  rim: number;
 }
 
 export interface FixtureInstance {

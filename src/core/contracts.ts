@@ -129,10 +129,38 @@ export interface EngineSpec {
   /** Thermal hints for BeamNG's engine thermal model. */
   thermal: { blockMassKg: number; coolantLitres: number; oilLitres: number; radiatorArea: number };
   reliability: number; // 0..100
+  /** Electric assist, when the engine variant has a hybrid system. Combined figures include the motor. */
+  hybrid?: HybridSpec;
+  /**
+   * Real-world counterpart this configuration is calibrated against (presets), e.g.
+   * { label: 'Comparable to a 2.0 TFSI-class I4', kw: 180, nm: 370 }. The model must land within ±10 %.
+   */
+  reference?: { label: string; kw: number; nm: number };
   /** Firing order (1-based cylinder numbers) and crank angle offsets for the sound preview. */
   firingOrder: number[];
   firingIntervalsDeg: number[];
   warnings: string[];
+}
+
+export interface HybridSpec {
+  kind: 'mild' | 'full' | 'plugin';
+  /** Where the motor drives: on the crank / gearbox input (P1/P2), or its own axle (e-axle, through-the-road). */
+  placement: 'crank' | 'front_axle' | 'rear_axle';
+  motorKw: number;
+  motorNm: number;
+  motorMaxRpm: number;
+  batteryKWh: number;
+  batteryVoltage: number;
+  batteryMassKg: number;
+  /** 0..1 share of braking energy recovered. */
+  regen: number;
+  /** Electric-only range, km (0 for mild hybrids). */
+  evRangeKm: number;
+  /** Combined system peak power and torque (engine + motor, at the crank for 'crank' placement). */
+  systemPeakKw: number;
+  systemPeakNm: number;
+  /** Motor torque curve [motor rpm, Nm] for the BeamNG electricMotor device. */
+  motorTorqueCurve: [number, number][];
 }
 
 // ---------------------------------------------------------------------------------------------------------------
