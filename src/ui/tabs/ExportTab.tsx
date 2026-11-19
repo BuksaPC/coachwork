@@ -3,13 +3,13 @@ import { lintVehicle, type SettleResult } from '../../beamng';
 import * as exportMod from '../../export';
 import { buildCar } from '../../core/pipeline';
 import type { Issue } from '../../core/contracts';
-import { optionalExport } from '../state/optional';
+import { beamngModsDirs, isDesktop, pickFolder, writeModToMods } from '../../desktop/tauri';
 import { buildStore, designStore, downloadBlob, notify, service } from '../state/app';
 import { validVehicleId } from '../state/design-ops';
 import { useStore } from '../state/store';
 
-const hasDirPicker = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
-const writeObj = optionalExport<(meshes: unknown) => string | Uint8Array | Promise<string | Uint8Array>>(exportMod, 'writeObj');
+const hasDirPicker = isDesktop() || (typeof window !== 'undefined' && 'showDirectoryPicker' in window);
+const writeObj = exportMod.writeObj;
 
 function Field({ label, value, onInput, type = 'text', error, id }: { label: string; value: string | number; onInput(v: string): void; type?: string; error?: string; id: string }) {
   return (
@@ -82,10 +82,19 @@ export function ExportTab() {
     guard('Package', async () => {
       const bytes = await service.packageMod(design, rev);
       downloadBlob(bytes as BlobPart, `${meta.vehicleId}.zip`, 'application/zip');
-      notify(`Saved ${meta.vehicleId}.zip. Drop it into Documents/BeamNG.drive/<version>/mods.`);
+      notify(`Saved ${meta.vehicleId}.zip. Put it in the mods folder of BeamNG's user folder.`);
     });
   const toFolder = () =>
     guard('Write', async () => {
+      if (isDesktop()) {
+        // Desktop app: find BeamNG's mods folder (or ask), then write mods/unpacked/<id>/.
+        const found = await beamngModsDirs();
+        const modsDir = found[0] ?? (await pickFolder());
+        if (!modsDir) return;
+        const where = await writeModToMods(modsDir, meta.vehicleId, exportMod.modFiles(buildCar(design)));
+        notify(`Mod written to ${where}. In BeamNG press Ctrl+R or restart to load it.`);
+        return;
+      }
       const dir = await (window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite' });
       await exportMod.writeModToDirectory(dir, buildCar(design));
       notify('Mod written to the chosen folder.');
@@ -94,8 +103,9 @@ export function ExportTab() {
     guard('OBJ export', async () => {
       if (!writeObj) return;
       const built = buildCar(design);
-      const out = await writeObj(built.meshes);
-      downloadBlob(out as BlobPart, `${meta.vehicleId}.obj`, 'text/plain');
+      const { obj, mtl } = writeObj(built.meshes, design.paint, `${meta.vehicleId}.mtl`);
+      downloadBlob(obj, `${meta.vehicleId}.obj`, 'text/plain');
+      downloadBlob(mtl, `${meta.vehicleId}.mtl`, 'text/plain');
     });
   const runSettle = async () => {
     setSettling(true);
@@ -160,9 +170,11 @@ export function ExportTab() {
       </div>
       {errors.length > 0 && <p class="muted">Fix the errors above before exporting.</p>}
       <p class="muted">
-        {hasDirPicker
-          ? <>Pick <span class="mono">Documents/BeamNG.drive/&lt;version&gt;/mods/unpacked/{meta.vehicleId}</span> (on Linux with Proton: the same path inside the game's compatdata prefix, <span class="mono">…/drive_c/users/steamuser/Documents/BeamNG.drive</span> or <span class="mono">~/.local/share/BeamNG.drive</span>).</>
-          : <>Writing straight into the mods folder needs a Chromium-based browser (File System Access API). Download the .zip and put it into <span class="mono">Documents/BeamNG.drive/&lt;version&gt;/mods</span>.</>}
+        {isDesktop()
+          ? <>The desktop app finds BeamNG's mods folder by itself (Windows, Linux, or Steam Proton) and writes <span class="mono">mods/unpacked/{meta.vehicleId}</span>. If it can't find one, it asks you to pick the <span class="mono">mods</span> folder.</>
+          : hasDirPicker
+            ? <>Pick a folder inside BeamNG's user folder: <span class="mono">mods/unpacked/{meta.vehicleId}</span>. To find the user folder, open BeamNG's launcher and choose "Open user folder" (usually <span class="mono">%LOCALAPPDATA%\BeamNG.drive\&lt;version&gt;</span>; with Steam Proton it is inside <span class="mono">steamapps/compatdata/284160/pfx</span>).</>
+            : <>Writing straight into the mods folder needs the desktop app or a Chromium-based browser. Download the .zip and put it in the <span class="mono">mods</span> folder of BeamNG's user folder.</>}
       </p>
       {preview && (
         <div class="preview"><img src={preview} alt="Exported preview image" /><span class="muted">default.png</span></div>
