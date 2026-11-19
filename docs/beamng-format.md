@@ -258,6 +258,25 @@ From the Gallardo:
 ```
 The fuel-tank nodes have `"engineGroup":["fuel"]`.
 
+Electric storage and motors use the same named-section pattern:
+```
+"energyStorage": [["type", "name"], ["electricBattery", "mainBattery"]],
+"mainBattery": {"energyType":"electricEnergy", "energyCapacity":64800000,
+                "startingEnergyCapacity":64800000},
+"powertrain": [["type","name","inputName","inputIndex"],
+               ["electricMotor","hybridMotor","dummy",0],
+               ["differential","hybridDifferential_F","hybridMotor",1], ...],
+"hybridMotor": {"torque":[["rpm","torque"],[0,260],...], "maxRPM":14000,
+                 "energyStorage":["mainBattery"], "regenTorque":169, "maxRegenPower":71500}
+```
+Battery energy capacity is joules. An e-axle is a separate root and separate differential. The researched device
+list contains no general two-input torque combiner, so a crank/P1/P2 hybrid is exported by blending its motor
+torque into the combustion-engine table rather than inventing a section name.
+
+Known native liquid energy types used here are `gasoline` and `diesel`. The generator represents E85, methanol,
+LPG and CNG with gasoline storage whose capacity is scaled for approximate energy content; engine and tank still
+use matching `gasoline` types, while info metadata identifies the requested fuel.
+
 ## Panels, glass, lights, cameras, props
 
 - **Doors / hood / trunk** are separate parts with their own nodes and group. Hinges are breakable beam groups from two

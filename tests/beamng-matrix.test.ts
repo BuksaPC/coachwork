@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildCar, createDefaultDesign } from '../src/core/pipeline';
-import { DRIVE_TYPES, GEARBOX_TYPES, SUSPENSION_TYPES, buildVehicle, driveTest, loadVehicle, settleTest } from '../src/beamng';
+import { DRIVE_TYPES, GEARBOX_TYPES, SUSPENSION_TYPES, buildVehicle, driveTest, dropTest, loadVehicle, settleTest } from '../src/beamng';
 import { mockInput } from './beamng-fixtures';
+import { meshBounds } from '../src/core/mesh';
 
 /** Every suspension type × drive type × gearbox type: lint clean and stable in the 2000 Hz settle test. */
 describe.each(SUSPENSION_TYPES.map((s) => [s]))('suspension %s', (susp) => {
@@ -45,5 +46,40 @@ describe('engine orientation and AWD splits', () => {
   it.each([['open'], ['lsd'], ['viscous'], ['locked']])('%s differentials everywhere', (t) => {
     const v = buildVehicle(mockInput({ drivetrain: { drive: 'AWD', 'diff.front.type': t, 'diff.rear.type': t, 'diff.centre.type': t, 'gearbox.gears': 10 } }));
     expect(v.issues.filter((i) => i.level === 'error')).toEqual([]);
+  });
+});
+
+describe('engine placement × orientation × drive samples', () => {
+  const samples = [
+    ['front', 'transverse', 'FWD'],
+    ['front', 'longitudinal', 'RWD'],
+    ['mid', 'transverse', 'AWD'],
+    ['mid', 'longitudinal', 'FWD'],
+    ['rear', 'transverse', 'RWD'],
+    ['rear', 'longitudinal', 'AWD']
+  ] as const;
+  it.each(samples)('%s / %s / %s uses placed mesh bounds, settles, drives and drops', (placement, orientation, drive) => {
+    const d = createDefaultDesign('coupe');
+    d.body.values = { ...d.body.values, 'layout.enginePlacement': placement };
+    d.drivetrain = { ...d.drivetrain, 'engine.orientation': orientation, drive };
+    const car = buildCar(d);
+    expect(car.vehicle.issues.filter((i) => i.level === 'error')).toEqual([]);
+    const lv = loadVehicle(car.vehicle.files, 'default.pc');
+    const bounds = meshBounds(car.engineVariants[0].meshes);
+    const engineNodes = [...lv.nodes.values()].filter((n) => n.part === `${d.meta.vehicleId}_engine_${d.activeEngine}`);
+    expect(engineNodes.length).toBeGreaterThanOrEqual(8);
+    for (const n of engineNodes.filter((n) => /^e\d[lr]$/.test(n.id))) {
+      for (let k = 0; k < 3; k++) expect(n.pos[k]).toBeGreaterThanOrEqual(bounds.min[k] - 0.002);
+      for (let k = 0; k < 3; k++) expect(n.pos[k]).toBeLessThanOrEqual(bounds.max[k] + 0.002);
+    }
+    if (placement === 'front' && drive === 'RWD') expect(lv.devices.some((x) => x.name === 'driveshaft_R')).toBe(true);
+    const s = settleTest(car.vehicle, 1.2);
+    expect(s.stable, JSON.stringify(s)).toBe(true);
+    const moved = driveTest(car.vehicle, 1.8);
+    expect(moved.displacement[1]).toBeLessThan(-0.8);
+    expect(moved.upright).toBeGreaterThan(0.97);
+    const dropped = dropTest(car.vehicle, 0.35, 1.8);
+    expect(dropped.ok).toBe(true);
+    expect(dropped.brokenBeams).toBe(0);
   });
 });

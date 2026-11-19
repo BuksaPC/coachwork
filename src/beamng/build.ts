@@ -26,6 +26,10 @@ const GLASS = new Set(['glass', 'glass_tinted']);
 
 export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   const { design, body } = input;
+  const removedPanels = new Set(design.body.removedPanels ?? []);
+  // Be defensive at this module boundary: older/synthetic body producers may still hand us meshes for a removed
+  // panel. A removed panel must never acquire a part, nodes, slot, or flexbody in the exported vehicle.
+  const meshes = input.meshes.filter((m) => !removedPanels.has(m.part));
   const layout = body.surface.layout;
   const ctx = makeCtx(design, layout, { front: input.wheels.front, rear: input.wheels.rear }, input.engines);
   const { vid } = ctx;
@@ -45,9 +49,9 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
 
   const bodyS = buildBodyStructure(ctx, body.surface, structureKg);
   ctx.parts.push(bodyS.part);
-  const panels = buildPanels(ctx, body.surface, body.panels, input.meshes);
+  const panels = buildPanels(ctx, body.surface, body.panels.filter((p) => !removedPanels.has(p.id)), meshes);
   ctx.parts.push(...panels.map((p) => p.part));
-  const fixtureParts = buildFixtures(ctx, input.meshes);
+  const fixtureParts = buildFixtures(ctx, meshes);
   ctx.parts.push(...fixtureParts.map((f) => f.part));
 
   const drive = ctx.drivetrain.drive as string;
@@ -65,7 +69,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   design.engines.forEach((variant, i) => {
     const spec = input.engines[i] ?? activeSpec;
     const before = new Map(ctx.nodes);
-    const eb = buildEngine(ctx, variant, spec, i);
+    const eb = buildEngine(ctx, variant, spec, i, input.engineMeshes[i] ?? []);
     const own = new Map([...ctx.nodes].filter(([id]) => !before.has(id)));
     variantNodes.set(variant.id, own);
     engineBuilds.push(eb);
@@ -76,7 +80,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   for (const [id, n] of variantNodes.get(activeEngine.variantId)!) ctx.nodes.set(id, n);
   ctx.parts.push(activeEngine.part);
 
-  const trans = buildTransmission(ctx, activeSpec, { F: axles.F.diffNode, R: axles.R.diffNode });
+  const trans = buildTransmission(ctx, activeSpec, { F: axles.F.diffNode, R: axles.R.diffNode }, input.engineMeshes[activeIdx] ?? []);
   ctx.parts.push(trans.part);
   const tank = buildFuelTank(ctx, activeSpec);
   ctx.parts.push(tank.part);
@@ -116,7 +120,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   ];
   main.data.scaledragCoef = 1;
   const glow: Record<string, Props> = {};
-  const usedMats = new Set(input.meshes.map((m) => m.material as string));
+  const usedMats = new Set(meshes.map((m) => m.material as string));
   for (const [m, def] of Object.entries(LIGHTS))
     if (usedMats.has(m)) glow[`${vid}_${m}`] = { ...def, off: `${vid}_${m}`, on: `${vid}_${m}_on`, on_intense: `${vid}_${m}_on` };
   if (Object.keys(glow).length) main.data.glowMap = glow;
@@ -158,7 +162,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   const panelOf = new Map<string, PanelBuild>(panels.map((p) => [p.partName, p]));
   const engineMeshNames = new Set(input.engineMeshes.flat().map((m) => m.name));
   const corners = new Set([...axles.F.wheelNames, ...axles.R.wheelNames]);
-  for (const mesh of input.meshes) {
+  for (const mesh of meshes) {
     if (mesh.part === 'engine' && engineMeshNames.has(mesh.name)) continue; // written by its variant part
     const fx = fixtureParts.find((f) => f.meshes.has(mesh.name));
     if (fx) {
@@ -306,17 +310,17 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
         Value: Math.round(20000 + perf.powerKw * 120),
         Drivetrain: trans.drive,
         Transmission: gbLabel,
-        'Fuel Type': energyType(spec.fuel).type === 'diesel' ? 'Diesel' : 'Gasoline',
+        'Fuel Type': energyType(spec.fuel).label,
         'Induction Type': spec.turbo && spec.supercharger ? 'Turbo + SC' : spec.turbo ? 'Turbo' : spec.supercharger ? 'SC' : 'NA',
-        Propulsion: 'ICE',
+        Propulsion: spec.hybrid ? 'Hybrid' : 'ICE',
         'Body Style': design.meta.bodyStyle,
         Years: { min: design.meta.year, max: design.meta.year },
         defaultPaintName1: 'Design Paint',
         defaultPaintName2: 'Design Paint 2',
         defaultPaintName3: 'Design Paint',
-        Power: Math.round(perf.powerKw * 1.341),
+        Power: Math.round((spec.hybrid?.systemPeakKw ?? perf.powerKw) * 1.341),
         PowerPeakRPM: String(Math.round(spec.peakPower.rpm)),
-        Torque: Math.round(spec.peakTorque.nm),
+        Torque: Math.round(spec.hybrid?.systemPeakNm ?? spec.peakTorque.nm),
         TorquePeakRPM: String(Math.round(spec.peakTorque.rpm)),
         Weight: Math.round(perf.massKg),
         'Weight/Power': r3(perf.massKg / Math.max(1, perf.powerKw * 1.341)),

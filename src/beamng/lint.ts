@@ -37,6 +37,7 @@ export function vehicleMass(vehicle: BeamNGVehicle, configPath = defaultConfig(v
 export function fuelKgOf(lv: LoadedVehicle): number {
   let kg = 0;
   for (const es of lv.energyStorage) {
+    if (es.type !== 'fuelTank') continue;
     const t = lv.sections[es.name];
     if (!t) continue;
     const litres = Number(t.startingFuelCapacity ?? t.fuelCapacity ?? 0);
@@ -250,7 +251,7 @@ function lintLoaded(lv: LoadedVehicle, tag: string, err: Report, warn: Report, f
   for (const d of devs) names.set(d.name, (names.get(d.name) ?? 0) + 1);
   for (const [n, c] of names) if (c > 1) err('powertrain', `duplicate device name ${n}`);
   const roots = devs.filter((d) => d.input === 'dummy');
-  if (roots.length !== 1) err('powertrain', `expected one root device (input "dummy"), found ${roots.length}`);
+  if (roots.length < 1) err('powertrain', 'expected at least one root device (input "dummy")');
   const outputs = new Map<string, Set<number>>();
   for (const d of devs) {
     if (!DEVICE_TYPES.has(d.type)) err('powertrain', `unknown device type ${d.type}`);
@@ -269,7 +270,7 @@ function lintLoaded(lv: LoadedVehicle, tag: string, err: Report, warn: Report, f
     for (const d of devs) if (d.input === n) walk(d.name, depth + 1);
   };
   for (const r of roots) walk(r.name, 0);
-  for (const d of devs) if (!reach.has(d.name)) err('powertrain', `${d.name} is not connected to the engine`);
+  for (const d of devs) if (!reach.has(d.name)) err('powertrain', `${d.name} is not connected to a power source`);
   for (const d of devs) {
     if (d.type === 'differential') {
       const o = outputs.get(d.name);

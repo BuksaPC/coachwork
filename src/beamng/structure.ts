@@ -5,6 +5,7 @@
  * glass deform group on the greenhouse beams.
  */
 import type { BodySurface } from '../core/contracts';
+import type { BodyHole, PanelCut } from '../core/design';
 import type { Vec3 } from '../core/mesh';
 import { MATERIALS, STRUCTURES, addNode, v3, type BuildCtx, type MaterialKey, type NodeInfo, type StructureKey } from './ctx';
 import { Part, type Props } from './jbeam';
@@ -259,6 +260,63 @@ export function buildBodyStructure(ctx: BuildCtx, surface: BodySurface, biwMass:
     if (v3.dot(nrm, outward) < 0) part.tri(a, c, b, props);
     else part.tri(a, b, c, props);
   };
+  const pointInLoop = (u: number, v: number, loop: [number, number][]) => {
+    let inside = false;
+    for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+      const a = loop[i], b = loop[j];
+      if (a[1] > v !== b[1] > v && u < ((b[0] - a[0]) * (v - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+    }
+    return inside;
+  };
+  const mirrorLoop = (loop: [number, number][]): [number, number][] => loop.map(([u, v]) => [u, 1 - v]);
+  const cutLoops: [number, number][][] = [];
+  const removed = new Set(ctx.design.body.removedPanels ?? []);
+  for (const cut of ctx.design.body.cuts ?? []) {
+    if (removed.has(cut.id)) cutLoops.push(cut.loop);
+    if (cut.side === 'LR') {
+      if (removed.has(`${cut.id}L`)) cutLoops.push(cut.loop.reduce((s, p) => s + p[1], 0) / cut.loop.length <= 0.5 ? cut.loop : mirrorLoop(cut.loop));
+      if (removed.has(`${cut.id}R`)) cutLoops.push(cut.loop.reduce((s, p) => s + p[1], 0) / cut.loop.length <= 0.5 ? mirrorLoop(cut.loop) : cut.loop);
+    }
+  }
+  const inHole = (u: number, v: number, h: BodyHole) => {
+    if (h.shape === 'polygon') return !!h.loop?.length && pointInLoop(u, v, h.loop);
+    const circumference = Math.max(0.5, 2 * (layout.width + layout.height));
+    let x = (u - h.center.u) * layout.length;
+    let y = (v - h.center.v) * circumference;
+    const a = (-h.rotation * Math.PI) / 180;
+    [x, y] = [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+    const [w, height] = h.size.map((q) => Math.max(0.001, q));
+    if (h.shape === 'circle') return (x / (w / 2)) ** 2 + (y / (height / 2)) ** 2 <= 1;
+    if (h.shape === 'slot') {
+      const r = Math.min(w, height) / 2, half = Math.max(w, height) / 2 - r;
+      const along = w >= height ? Math.abs(x) : Math.abs(y), across = w >= height ? y : x;
+      return (Math.max(0, along - half)) ** 2 + across ** 2 <= r ** 2;
+    }
+    const radius = Math.min(w, height) * Math.min(1, Math.max(0, h.corner)) / 2;
+    const dx = Math.max(0, Math.abs(x) - w / 2 + radius), dy = Math.max(0, Math.abs(y) - height / 2 + radius);
+    return Math.abs(x) <= w / 2 && Math.abs(y) <= height / 2 && (radius === 0 || dx * dx + dy * dy <= radius * radius);
+  };
+  const canonicalRemoved = (id: string, p: Vec3, u: number, v: number) => {
+    const sideL = v < 0.5, inCab = p[1] >= layout.cabin.min[1] && p[1] <= layout.cabin.max[1];
+    if (id === 'hood') return p[1] >= layout.engineBay.min[1] && p[1] <= layout.engineBay.max[1] && p[2] > layout.floorZ + 0.25;
+    if (id === 'trunk') return p[1] >= layout.trunk.min[1] && p[1] <= layout.trunk.max[1] && p[2] > layout.floorZ + 0.2;
+    if (id === 'roof') return inCab && v > 0.35 && v < 0.65;
+    if (/^door_/.test(id)) return inCab && p[2] > layout.floorZ + 0.12 && (/_L$/.test(id) ? sideL : /_R$/.test(id) ? !sideL : true);
+    if (id === 'bumper_F') return u < 0.1;
+    if (id === 'bumper_R') return u > 0.9;
+    if (/^fender_F/.test(id)) return Math.abs(p[1] - layout.frontAxleY) < layout.wheelRadiusFront * 1.25 && (/_L$/.test(id) ? sideL : !sideL);
+    if (/^fender_R/.test(id)) return Math.abs(p[1] - layout.rearAxleY) < layout.wheelRadiusRear * 1.25 && (/_L$/.test(id) ? sideL : !sideL);
+    return false;
+  };
+  const collisionOpening = (ids: string[]) => {
+    const p = v3.scale(ids.map((id) => ctx.nodes.get(id)!.pos).reduce((a, b) => v3.add(a, b), [0, 0, 0] as Vec3), 1 / ids.length);
+    const uv = surface.project(p);
+    if (cutLoops.some((loop) => loop.length >= 3 && pointInLoop(uv.u, uv.v, loop))) return true;
+    for (const h of ctx.design.body.holes ?? []) {
+      if (inHole(uv.u, uv.v, h) || (h.mirror && inHole(uv.u, 1 - uv.v, h))) return true;
+    }
+    return [...removed].some((id) => canonicalRemoved(id, p, uv.u, uv.v));
+  };
   for (let i = 0; i < ys.length - 1; i++) {
     const R = rings[i],
       N = rings[i + 1];
@@ -275,8 +333,8 @@ export function buildBodyStructure(ctx: BuildCtx, surface: BodySurface, biwMass:
       const out = v3.sub(q, centre);
       out[1] = 0;
       const props: Props = { group, dragCoef: k === 7 ? 4 : 8, groundModel: 'metal' };
-      tri(a, b, c, out, props);
-      tri(a, c, d, out, props);
+      if (!collisionOpening([a, b, c])) tri(a, b, c, out, props);
+      if (!collisionOpening([a, c, d])) tri(a, c, d, out, props);
     }
   }
   for (const [i, dir] of [
@@ -284,7 +342,7 @@ export function buildBodyStructure(ctx: BuildCtx, surface: BodySurface, biwMass:
     [rear, 1]
   ] as const) {
     const R = rings[i];
-    for (let k = 1; k < RING_SIZE - 1; k++) tri(R[0], R[k], R[k + 1], [0, dir, 0], { group, dragCoef: 12, groundModel: 'metal' });
+    for (let k = 1; k < RING_SIZE - 1; k++) if (!collisionOpening([R[0], R[k], R[k + 1]])) tri(R[0], R[k], R[k + 1], [0, dir, 0], { group, dragCoef: 12, groundModel: 'metal' });
   }
 
   return { part, stations: ys, rings, firewallIndex, cabinRange, glassDeformGroup: glassGroup, group };
