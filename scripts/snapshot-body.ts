@@ -13,7 +13,7 @@ import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 import { BODY_TYPES, buildBody } from '../src/body';
 import { createDefaultDesign } from '../src/core/pipeline';
-import { buildWheels } from '../src/parts';
+import { buildFixtures, buildInterior, buildWheels, defaultFixtures, materialLook } from '../src/parts';
 import type { MeshData } from '../src/core/mesh';
 
 const root = resolve(import.meta.dirname ?? '.', '..');
@@ -21,6 +21,7 @@ const outDir = join(root, 'out', 'snapshots');
 mkdirSync(outDir, { recursive: true });
 const args = process.argv.slice(2);
 const wire = args.includes('--wire');
+const bare = args.includes('--bare');
 const single = (args.find((a) => a.startsWith('--view=')) ?? '').slice(7);
 const only = args.filter((a) => !a.startsWith('--'));
 const types = BODY_TYPES.map((t) => t.id).filter((t) => !only.length || only.includes(t));
@@ -42,7 +43,15 @@ for (const t of types) {
   const body = buildBody(design);
   const ms = performance.now() - t0;
   const wheels = buildWheels(design, body.surface.layout);
-  data[t] = { meshes: [...body.meshes, ...wheels.meshes].map(pack), ms, warnings: body.warnings };
+  const extra = [];
+  if (!bare) {
+    design.fixtures = defaultFixtures(t, body.surface.layout);
+    extra.push(...buildFixtures(design, body.surface), ...buildInterior(design, body.surface.layout));
+  }
+  const all = [...body.meshes, ...wheels.meshes, ...extra];
+  const looks = {};
+  for (const m of all) if (!looks[m.material]) looks[m.material] = materialLook(m.material, design.paint);
+  data[t] = { meshes: all.map(pack), ms, warnings: body.warnings, looks };
   console.log(`${t}: ${body.meshes.length} meshes, ${ms.toFixed(1)} ms${body.warnings.length ? '  warnings: ' + body.warnings.join(' | ') : ''}`);
 }
 
@@ -88,7 +97,11 @@ window.show = async (type, wire, single) => {
     g.setAttribute('position', new THREE.BufferAttribute(dec(m.positions, Float32Array), 3));
     if (m.normals) g.setAttribute('normal', new THREE.BufferAttribute(dec(m.normals, Float32Array), 3)); else g.computeVertexNormals();
     g.setIndex(new THREE.BufferAttribute(dec(m.indices, Uint32Array), 1));
-    const mat = wire ? new THREE.MeshBasicMaterial({ color: 0x223344, wireframe: true }) : (mats[m.material] ?? mats.other);
+    let mat = wire ? new THREE.MeshBasicMaterial({ color: 0x223344, wireframe: true }) : mats[m.material];
+    if (!mat) {
+      const L = car.looks[m.material];
+      mat = mats[m.material] = L ? new THREE.MeshPhysicalMaterial({ color: new THREE.Color(...L.color), metalness: L.metalness, roughness: L.roughness, transparent: L.opacity < 1, opacity: L.opacity, clearcoat: L.clearcoat ?? 0, emissive: L.emissive ? new THREE.Color(...L.emissive) : 0x000000 }) : mats.other;
+    }
     const mesh = new THREE.Mesh(g, mat); mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh);
     if (!m.part.startsWith('wheel')) { g.computeBoundingBox(); box.union(g.boundingBox); }
   }
@@ -99,15 +112,24 @@ window.show = async (type, wire, single) => {
   ];
   renderer.setScissorTest(true);
   const named = { front: [[0.25, -1, 0.35], 0, 0], side: [[1, 0, 0.12], 0, 0], rear: [[0.25, 1, 0.4], 0, 0], q3: [[1, -1.05, 0.55], 0, 0], r3: [[0.95, 1.05, 0.6], 0, 0], top: [[0.25, -0.1, 1], 0, 0] };
-  const list = single ? [named[single]] : views;
+  let list = single ? [named[single]] : views;
+  let target = null, zoom = 1;
+  if (single && !named[single]) {
+    // custom: dx,dy,dz,targetY,targetZ,zoom
+    const a = single.split(',').map(Number);
+    list = [[[a[0], a[1], a[2]], 0, 0]];
+    target = [0, a[3] ?? 0, a[4] ?? 0.6];
+    zoom = a[5] ?? 1;
+  }
   for (const [dir, col, row] of list) {
     const cam = new THREE.PerspectiveCamera(single ? 16 : 24, (W / 2) / (H / 2), 0.1, 100);
     cam.up.set(0, 0, 1);
     const v = new THREE.Vector3(...dir).normalize();
-    const dist = L * 1.65;
-    cam.position.copy(c).addScaledVector(v, dist);
+    const dist = L * 1.65 * (single ? 1.4 : 1) / zoom;
+    const cc = target ? new THREE.Vector3(c.x + (Math.sign(dir[0]) * 0.0), target[1], target[2]) : c;
+    cam.position.copy(cc).addScaledVector(v, dist);
     if (dir[2] === 1) { cam.position.set(c.x + dist, c.y, c.z + 0.001); cam.up.set(0, -1, 0); cam.position.set(c.x, c.y, c.z + dist); cam.up.set(1, 0, 0); }
-    cam.lookAt(c);
+    cam.lookAt(cc);
     const x = col * W / 2, y = (1 - row) * H / 2;
     if (single) { renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H); }
     else { renderer.setViewport(x, y, W / 2, H / 2); renderer.setScissor(x, y, W / 2, H / 2); }
@@ -150,7 +172,7 @@ await tab.goto(`http://127.0.0.1:${port}/`);
 await tab.waitForFunction(() => (window as unknown as { ready: boolean }).ready === true);
 for (const t of types) {
   await tab.evaluate(([type, w, sv]) => window.show(type, w, sv), [t, wire, single]);
-  const file = join(outDir, `${t}${wire ? '_wire' : ''}${single ? '_' + single : ''}.png`);
+  const file = join(outDir, `${t}${wire ? '_wire' : ''}${single ? '_' + (single.includes(',') ? 'zoom' : single) : ''}.png`);
   await tab.locator('canvas').screenshot({ path: file });
   console.log('wrote', file);
 }

@@ -59,6 +59,30 @@ export class Probe {
     }
     return z < pos[(i * V + k0 * f) * 3 + 2] ? sv[k0] : sv[k1];
   }
+  /** u where the line at parameter v first reaches |x| >= x from the front (or from the back when fromBack). */
+  uAtX(v: number, x: number, fromBack = false, uLimit = 1): number {
+    const { U, V, pos, us, vs } = this.g;
+    let j = 0;
+    while (j < V - 1 && vs[j + 1] <= v) j++;
+    const j1 = (j + 1) % V;
+    const v1 = j1 === 0 ? 1 : vs[j1];
+    const t = clamp((v - vs[j]) / Math.max(1e-9, v1 - vs[j]), 0, 1);
+    const line = (jj: number) => {
+      for (let k = 0; k < U - 1; k++) {
+        const i = fromBack ? U - 1 - k : k;
+        const i2 = fromBack ? i - 1 : i + 1;
+        const a = Math.abs(pos[(i * V + jj) * 3]),
+          b = Math.abs(pos[(i2 * V + jj) * 3]);
+        if (a <= x && b > x) {
+          const uu = us[i] + ((us[i2] - us[i]) * (x - a)) / (b - a);
+          return fromBack ? Math.max(uu, uLimit) : Math.min(uu, uLimit);
+        }
+        if (fromBack ? us[i2] < uLimit : us[i2] > uLimit) return uLimit;
+      }
+      return uLimit;
+    };
+    return lerp(line(j), line(j1), t);
+  }
   vOfLine(j: number): number {
     return this.g.vs[j];
   }
@@ -412,24 +436,30 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
   }
 
   // ------------------------------------------------------------------ recesses
+  // grille and lower intake: rectangles on the nose face (width in metres, heights from the face section)
+  const W0 = n('size.width') / 2;
+  const faceU = Us(ST.noseCorner);
+  const zFaceBot = info.zb(info.yF) + n('under.frontLip') + 0.05;
+  const zFaceTop = info.heights.hoodFront;
+  const faceOpening = (zc: number, h: number, halfW: number, depth: number, material: MaterialId) => {
+    const va = probe.vAtZ(faceU, zc - h / 2, ROW.floorEdge, ROW.belt),
+      vb2 = probe.vAtZ(faceU, zc + h / 2, ROW.floorEdge, ROW.belt);
+    if (vb2 - va < 0.004) return;
+    const vsO = sampleV(va, vb2, 5);
+    const edge: UV[] = vsO.map((v) => [probe.uAtX(v, halfW, false, faceU), v]);
+    const lp: UV[] = chamfer([[0, va], ...edge, [0, vb2]], 0.003);
+    ops.push({ type: 'recess', region: { loops: [lp, mirrorLoop(lp)] }, depth, material });
+  };
   const grille = n('nose.grilleSize');
   if (grille > 0.02) {
-    const c = n('nose.grilleHeight');
-    const vMid = lerp(Vk(ROW.rocker) + 0.01, vBL + 0.02, c);
-    const h = 0.03 + 0.05 * grille;
-    const va = clamp(vMid - h * 0.5, Vk(ROW.lip) + 0.01, vHoodSide - 0.03),
-      vb2 = clamp(vMid + h * 0.5, va + 0.01, vHoodSide - 0.012);
-    const uw = Um(ST.noseFace, 0.3 + 0.65 * grille);
-    const lp: UV[] = chamfer([[0, va], [uw, va], [uw, vb2], [0, vb2]], 0.004);
-    ops.push({ type: 'recess', region: { loops: [lp, mirrorLoop(lp)] }, depth: n('details.grilleDepth'), material: 'grille_mesh' });
+    const h = 0.05 + 0.17 * grille;
+    const zc = lerp(zFaceBot + 0.12 + h / 2, zFaceTop - 0.05 - h / 2, n('nose.grilleHeight'));
+    faceOpening(zc, h, W0 * (0.18 + 0.45 * grille), n('details.grilleDepth'), 'grille_mesh');
   }
   const intake = n('nose.intakeSize');
   if (intake > 0.02) {
-    const va = Vm(ROW.sillBottom, 0.9),
-      vb2 = lerp(va, Vk(ROW.rocker), 0.35 + 0.55 * intake);
-    const uw = Um(ST.noseFace, 0.25 + 0.7 * intake);
-    const lp: UV[] = chamfer([[0, va], [uw, va], [uw, vb2], [0, vb2]], 0.004);
-    ops.push({ type: 'recess', region: { loops: [lp, mirrorLoop(lp)] }, depth: 0.04, material: 'grille_mesh' });
+    const h = 0.03 + 0.1 * intake;
+    faceOpening(zFaceBot + 0.03 + h / 2, h, W0 * (0.25 + 0.5 * intake), 0.04, 'grille_mesh');
   }
   if (n('sides.sideIntake') > 0.015) {
     const aR = info.arches[1];

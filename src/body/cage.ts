@@ -84,8 +84,10 @@ export interface ArchInfo {
   rz: number; // height above hub
   xIn: number; // liner inner wall |x|
   xOut: number; // lip |x|
-  /** Clearance envelope used by the post-subdivision push. */
-  env: { r: number; xMin: number; xMax: number };
+  xc: number; // wheel centre |x|
+  width: number; // tyre width
+  /** Clearance poses used by the post-subdivision push: steering angle (deg, front only) and bump travel (m). */
+  env: { steer: number; bump: number };
 }
 
 export interface CageInfo {
@@ -255,7 +257,9 @@ export function buildCage(values: Values, wheels: Values): Cage {
       rz,
       xIn,
       xOut,
-      env: { r: t.radius + Math.min(0.012, gap * 0.5), xMin: xc - t.width / 2 - 0.01 - steer * 0.5, xMax: xc + t.width / 2 + 0.01 }
+      xc,
+      width: t.width,
+      env: { steer: axle === 'front' ? 24 : 0, bump: Math.min(0.03, gap * 0.8 + n('arches.wellDepth') * 0.3) }
     });
     flareAmt.push(flare);
   };
@@ -650,10 +654,25 @@ export function buildCage(values: Values, wheels: Values): Cage {
     const tl1 = Math.tan(rad(clamp(n('nose.faceLean'), -30, 80)));
     const tch = Math.tan(rad(clamp(n('nose.chin'), -30, 80)));
     const yLim = yLow[3] - 0.015;
-    const yFace = (z: number) => Math.min(yLim, yF + (z >= zTip ? (z - zTip) * tl1 : (zTip - z) * tch));
+    const yFace0 = (z: number) => yF + (z >= zTip ? (z - zTip) * tl1 : (zTip - z) * tch);
     const setback = (x: number) => (1 - blunt) * 0.4 * W0 * Math.pow(x / W0, 2);
     const rT = n('details.edgeTop');
     const rB = 0.05;
+    const zMax = Math.max(...rows.map((r) => r.z));
+    const zMin = Math.min(...rows.map((r) => r.z));
+    const kTop = clamp(1 - rT / Math.max(0.05, zMax - zTip), 0.15, 1);
+    const kBot = clamp(1 - rB / Math.max(0.05, zTip - zMin), 0.3, 1);
+    /** Rounds the face edges: compresses the section toward the tip height (f = 0.5 for the inner ring, 1 at the centre). */
+    void kTop;
+    void kBot;
+    // rows stay horizontal across the face (no folds); only keep them ordered
+    const squash = (z: number, _f: number) => z;
+    const edgeBend = (z: number) => {
+      const q = clamp((z - (zMax - rT)) / Math.max(0.01, rT), 0, 1);
+      const b = clamp((zMin + rB - z) / rB, 0, 1);
+      return rT * q * q * 0.9 + rB * b * b * 0.8;
+    };
+    const yFace = (z: number) => Math.min(yLim, yFace0(z) + edgeBend(z));
     const c2: RowPt[] = [],
       c1: RowPt[] = [],
       c0: RowPt[] = [];
@@ -666,10 +685,12 @@ export function buildCage(values: Values, wheels: Values): Cage {
       const drop = k >= 8 ? Math.max(0, (yLow[3] - yFace(p0.z)) * Math.max(0, hoodSlope) * 0.6) : 0;
       const p = { ...p0, z: Math.max(zTip + 0.03, p0.z - drop) };
       c2.push({ x: p.x * 0.985, y: sb(p.x, p.z), z: p.z });
-      const z1 = p.z - top * rT * 0.5 + bot * rB * 0.5;
+      void top;
+      void bot;
+      const z1 = squash(p.z, 0.5);
       c1.push({ x: p.x * 0.55, y: sb(p.x * 0.55, z1), z: z1 });
-      const z0 = Math.max(zTip - 0.02, p.z - top * rT) * top + (1 - top) * (p.z + bot * rB);
-      c0.push({ x: 0, y: yFace(z0), z: top ? Math.min(z0, p.z) : z0 });
+      const z0 = squash(p.z, 1);
+      c0.push({ x: 0, y: yFace(z0), z: z0 });
     }
     return [c0, c1, c2];
   };
@@ -680,10 +701,25 @@ export function buildCage(values: Values, wheels: Values): Cage {
     const tl1 = Math.tan(rad(clamp(n('rear.faceLean'), -30, 80)));
     const tch = Math.tan(rad(clamp(n('rear.chin'), -30, 80)));
     const yLim = yLow[38] + 0.015;
-    const yFace = (z: number) => Math.max(yLim, yR - (z >= zTip ? (z - zTip) * tl1 : (zTip - z) * tch));
+    const yFace0 = (z: number) => yR - (z >= zTip ? (z - zTip) * tl1 : (zTip - z) * tch);
     const setback = (x: number) => (1 - blunt) * 0.4 * W0 * Math.pow(x / W0, 2);
     const rT = n('details.edgeTopRear');
     const rB = 0.05;
+    const zMax = Math.max(...rows.map((r) => r.z));
+    const zMin = Math.min(...rows.map((r) => r.z));
+    const kTop = clamp(1 - rT / Math.max(0.05, zMax - zTip), 0.15, 1);
+    const kBot = clamp(1 - rB / Math.max(0.05, zTip - zMin), 0.3, 1);
+    /** Rounds the face edges: compresses the section toward the tip height (f = 0.5 for the inner ring, 1 at the centre). */
+    void kTop;
+    void kBot;
+    // rows stay horizontal across the face (no folds); only keep them ordered
+    const squash = (z: number, _f: number) => z;
+    const edgeBend = (z: number) => {
+      const q = clamp((z - (zMax - rT)) / Math.max(0.01, rT), 0, 1);
+      const b = clamp((zMin + rB - z) / rB, 0, 1);
+      return rT * q * q * 0.9 + rB * b * b * 0.8;
+    };
+    const yFace = (z: number) => Math.max(yLim, yFace0(z) - edgeBend(z));
     const c2: RowPt[] = [],
       c1: RowPt[] = [],
       c0: RowPt[] = [];
@@ -695,9 +731,11 @@ export function buildCage(values: Values, wheels: Values): Cage {
       const yl = Math.max(yLim, p.y + 0.008 + inner);
       const sb = (x: number, z: number) => Math.max(yl, yFace(z) - Math.min(setback(x), (yFace(z) - yl) * 0.85)) - inner;
       c2.push({ x: p.x * 0.985, y: sb(p.x, p.z), z: p.z });
-      const z1 = p.z - top * rT * 0.5 + bot * rB * 0.5;
+      void top;
+      void bot;
+      const z1 = inner ? p.z : squash(p.z, 0.5);
       c1.push({ x: p.x * 0.55, y: sb(p.x * 0.55, z1), z: z1 });
-      const z0 = top ? Math.min(p.z, Math.max(zTip + 0.02, p.z - rT)) : p.z + bot * rB;
+      const z0 = inner ? p.z : squash(p.z, 1);
       c0.push({ x: 0, y: Math.max(yl, yFace(z0)) - inner, z: z0 });
     }
     return [c2, c1, c0];

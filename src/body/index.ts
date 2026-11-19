@@ -15,6 +15,7 @@ import { buildMeshes } from './mesher';
 import { computeLayout2D, partName, Probe } from './panels';
 import { brush, moveCage, type BrushStroke } from './sculpt';
 import { makeSurface } from './surface';
+import { pushClear } from './grid';
 
 export { BODY_TYPES, bodyParamDefs, bodyPreset, TAIL_TYPES } from './params';
 export type { BrushKind, BrushStroke } from './sculpt';
@@ -47,6 +48,8 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
   const l2 = computeLayout2D(probeFor(sb), userCuts);
   const cuts = userCuts ?? l2.cuts;
   const { meshes } = buildMeshes(sb.grid, l2.ops, l2.panes);
+  // cut points interpolate along cell edges and can dip a few mm into a tyre near the arch: clear them too
+  for (const m of meshes) pushClear(m.positions, sb.cage.info.arches);
   const layout = computeLayout(sb.cage.info, sb.grid);
   const surface = makeSurface(sb.grid, layout);
   const panels = panelInfos(cuts, meshes, surface.pointAt);

@@ -59,6 +59,25 @@ export function gridNormals(pos: Float64Array, U: number, V: number): Float64Arr
       nrm[o + 2] = nz;
     }
   }
+  // the end columns collapse onto the centreline: left and right halves meet there, average them
+  for (const i of [0, U - 1]) {
+    for (let j = 0; j <= V / 2; j++) {
+      const jm = (V - j) % V;
+      const a = (i * V + j) * 3,
+        b = (i * V + jm) * 3;
+      if (Math.abs(pos[a] - pos[b]) + Math.abs(pos[a + 1] - pos[b + 1]) + Math.abs(pos[a + 2] - pos[b + 2]) > 1e-6) continue;
+      const x = (nrm[a] + nrm[b]) / 2,
+        y = (nrm[a + 1] + nrm[b + 1]) / 2,
+        z = (nrm[a + 2] + nrm[b + 2]) / 2;
+      const l = Math.hypot(x, y, z);
+      if (l < 1e-9) continue;
+      nrm[a] = nrm[b] = x / l;
+      nrm[a + 1] = nrm[b + 1] = y / l;
+      nrm[a + 2] = nrm[b + 2] = z / l;
+      if (j === 0 || jm === j) continue;
+      nrm[b] = x / l;
+    }
+  }
   // fill degenerate normals from neighbours
   for (let pass = 0; pass < 3; pass++) {
     let missing = 0;
@@ -143,33 +162,56 @@ export function gridFrames(pos: Float64Array, nrm: Float64Array, U: number, V: n
 }
 
 /**
- * Pushes every vertex out of the wheel clearance envelopes (a cylinder per wheel, slightly larger than the tyre),
- * along the shortest exit: radially (over the tyre) or sideways. Returns the number of vertices moved.
+ * Pushes every vertex out of the tyres in all clearance poses (straight, steered left/right for the front axle,
+ * at full bump), along the shortest exit in the tyre's frame: radially (over the tread) or sideways.
+ * Returns the number of vertex moves.
  */
-export function pushClear(pos: Float64Array, arches: ArchInfo[]): number {
+export function pushClear(pos: Float64Array | Float32Array, arches: ArchInfo[]): number {
   let moved = 0;
   const n = pos.length / 3;
-  for (let v = 0; v < n; v++) {
-    const o = v * 3;
-    const ax = Math.abs(pos[o]);
-    for (const a of arches) {
-      const { r, xMin, xMax } = a.env;
-      if (ax <= xMin || ax >= xMax) continue;
-      const dy = pos[o + 1] - a.y,
-        dz = pos[o + 2] - a.hz;
-      const d = Math.hypot(dy, dz);
-      if (d >= r) continue;
-      const radial = r - d + 0.002;
-      const inward = ax - xMin + 0.002;
-      const outward = xMax - ax + 0.002;
-      const sx = Math.sign(pos[o]) || 1;
-      if (radial <= inward && radial <= outward && d > 1e-6) {
-        const k = (r + 0.002) / d;
-        pos[o + 1] = a.y + dy * k;
-        pos[o + 2] = a.hz + dz * k;
-      } else if (inward <= outward) pos[o] = sx * (xMin - 0.002);
-      else pos[o] = sx * (xMax + 0.002);
-      moved++;
+  const m = 0.008; // margin
+  for (const a of arches) {
+    const poses: [number, number][] = [[0, 0], [0, a.env.bump]];
+    for (const deg of a.env.steer ? [-a.env.steer, -a.env.steer / 2, a.env.steer / 2, a.env.steer] : []) poses.push([(deg * Math.PI) / 180, 0]);
+    const r = a.radius + m;
+    const hw = a.width / 2 + m;
+    const reach2 = (r + hw + 0.05) ** 2;
+    for (let v = 0; v < n; v++) {
+      const o = v * 3;
+      const dy0 = pos[o + 1] - a.y,
+        dz0 = pos[o + 2] - a.hz;
+      if (dy0 * dy0 + dz0 * dz0 > reach2) continue;
+      for (let iter = 0, any = true; any && iter < 6; iter++) {
+       any = false;
+       for (const [th, bump] of poses) {
+        const sx = Math.sign(pos[o]) || 1;
+        const dx = Math.abs(pos[o]) - a.xc,
+          dy = pos[o + 1] - a.y;
+        const c = Math.cos(th),
+          s = Math.sin(th);
+        let lx = dx * c + dy * s;
+        let ly = -dx * s + dy * c;
+        let lz = pos[o + 2] - (a.hz + bump);
+        if (Math.abs(lx) >= hw) continue;
+        const d = Math.hypot(ly, lz);
+        if (d >= r) continue;
+        const radial = r - d,
+          inward = lx + hw,
+          outward = hw - lx;
+        if (radial <= inward && radial <= outward && d > 1e-6) {
+          ly *= (r + 0.001) / d;
+          lz *= (r + 0.001) / d;
+        } else if (inward <= outward) lx = -hw - 0.001;
+        else lx = hw + 0.001;
+        const nx = lx * c - ly * s,
+          ny = lx * s + ly * c;
+        pos[o] = sx * Math.max(0, a.xc + nx);
+        pos[o + 1] = a.y + ny;
+        pos[o + 2] = a.hz + bump + lz;
+        moved++;
+        any = true;
+       }
+      }
     }
   }
   return moved;

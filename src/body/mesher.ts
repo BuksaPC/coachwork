@@ -124,8 +124,11 @@ export function regionField(g: SurfaceGrid, metric: Metric, region: Region): Flo
           sy = metric.sv[idx];
         let inside = false;
         let best = Infinity;
+        // points on the domain border count as just inside it (seam edges lie exactly there)
+        const ui = Math.min(1 - 1e-7, Math.max(1e-7, u)),
+          vi = Math.min(1 - 1e-7, Math.max(1e-7, v));
         for (const s of segs) {
-          if (s.ay > v !== s.by > v && u < ((s.bx - s.ax) * (v - s.ay)) / (s.by - s.ay) + s.ax) inside = !inside;
+          if (s.ay > vi !== s.by > vi && ui < ((s.bx - s.ax) * (vi - s.ay)) / (s.by - s.ay) + s.ax) inside = !inside;
           if (s.seam) continue;
           // distance in metric-scaled space
           const ax = s.ax * sx,

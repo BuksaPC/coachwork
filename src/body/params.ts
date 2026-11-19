@@ -62,7 +62,7 @@ export const bodyParamDefs: ParamDef[] = [
     m('size.length', 'Length', 2.2, 7.5, 4.45, [2.9, 5.8]),
     m('size.width', 'Width', 1.2, 2.8, 1.84, [1.42, 2.1]),
     m('size.height', 'Height (floor to roof)', 0.6, 2.8, 1.2, [0.8, 2.1], 'Overall height is this plus the ride height'),
-    m('size.wheelbase', 'Wheelbase', 1.4, 4.8, 2.65, [1.9, 3.6]),
+    m('size.wheelbase', 'Wheelbase', 1.4, 4.5, 2.65, [1.9, 3.6]),
     m('size.frontOverhang', 'Front overhang', 0.25, 2.0, 0.9, [0.45, 1.25], 'Rear overhang = length - wheelbase - front overhang'),
     m('size.trackFront', 'Track front', 1.0, 2.4, 1.58, [1.25, 1.8]),
     m('size.trackRear', 'Track rear', 1.0, 2.4, 1.6, [1.25, 1.8]),
@@ -83,7 +83,7 @@ export const bodyParamDefs: ParamDef[] = [
     pct('nose.intakeSize', 'Lower intake', 0, 1, 0.45),
     mm('nose.splitter', 'Splitter lip', 0, 0.2, 0.0, [0, 0.1]),
     pct('nose.planTaper', 'Plan-view taper', 0, 0.5, 0.14, [0, 0.3]),
-    deg('nose.faceLean', 'Upper face lean', -20, 70, 42),
+    deg('nose.faceLean', 'Upper face lean', -20, 70, 32),
     deg('nose.chin', 'Chin undercut', -10, 70, 30)
   ]),
   ...group('Cabin', [
@@ -167,7 +167,7 @@ export const bodyParamDefs: ParamDef[] = [
     m('details.cornerRear', 'Rear corner radius', 0.02, 1.2, 0.26),
     { id: 'details.creaseSharpness', label: 'Crease sharpness (all)', min: 0, max: 2, step: 0.05, default: 1 },
     mm('details.panelGap', 'Panel gap', 0.001, 0.025, 0.0045, [0.002, 0.008]),
-    m('details.edgeTop', 'Nose top edge radius', 0.01, 0.5, 0.15),
+    m('details.edgeTop', 'Nose top edge radius', 0.01, 0.5, 0.08),
     m('details.edgeTopRear', 'Tail top edge radius', 0.01, 0.5, 0.08),
     mm('details.grilleDepth', 'Grille recess depth', 0, 0.2, 0.05),
     adv(mm('details.flangeDepth', 'Panel flange depth', 0.004, 0.06, 0.014))
@@ -190,8 +190,8 @@ const PRESETS: Record<string, Values> = {
   hatchback: {
     'size.length': 4.1, 'size.width': 1.77, 'size.height': 1.32, 'size.wheelbase': 2.58, 'size.frontOverhang': 0.84,
     'size.trackFront': 1.53, 'size.trackRear': 1.52, 'size.rideHeight': 0.14, 'layout.doors': '4',
-    'nose.height': 0.36, 'nose.hoodSlope': 11, 'nose.fenderPeak': 0.012, 'nose.faceLean': 35, 'nose.bluntness': 0.62,
-    'cabin.windscreenAngle': 30, 'cabin.aPillar': 0.62, 'cabin.roofLength': 1.45, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 18,
+    'nose.height': 0.42, 'nose.hoodSlope': 9, 'nose.fenderPeak': 0.012, 'nose.faceLean': 24, 'nose.bluntness': 0.62,
+    'cabin.windscreenAngle': 30, 'cabin.aPillar': 0.56, 'cabin.roofLength': 1.45, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 18,
     'cabin.cPillarWidth': 0.2, 'cabin.bPillar': 0.52,
     'rear.tailType': 'hatch', 'rear.windowAngle': 58, 'rear.deckHeight': 0.8, 'rear.deckLength': 0.02, 'rear.faceLean': 4,
     'rear.tailHeight': 0.55, 'rear.bluntness': 0.88, 'rear.bumperHeight': 0.38, 'rear.ducktail': 0.01, 'rear.taper': 0.05,
@@ -201,18 +201,19 @@ const PRESETS: Record<string, Values> = {
   sedan: {
     'size.length': 4.8, 'size.width': 1.84, 'size.height': 1.3, 'size.wheelbase': 2.84, 'size.frontOverhang': 0.93,
     'size.rideHeight': 0.14, 'layout.doors': '4', 'layout.seatRows': 2,
-    'nose.height': 0.36, 'nose.hoodSlope': 7, 'nose.faceLean': 30,
-    'cabin.windscreenAngle': 28, 'cabin.aPillar': 0.92, 'cabin.roofLength': 1.05, 'cabin.roofCrown': 0.04, 'cabin.tumblehome': 20,
+    'nose.height': 0.36, 'nose.hoodSlope': 7, 'nose.faceLean': 20,
+    'cabin.windscreenAngle': 28, 'cabin.aPillar': 0.74, 'cabin.roofLength': 1.05, 'cabin.roofCrown': 0.04, 'cabin.tumblehome': 20,
     'cabin.cPillarWidth': 0.16, 'cabin.bPillar': 0.5,
     'rear.tailType': 'notchback', 'rear.windowAngle': 26, 'rear.deckHeight': 0.82, 'rear.deckLength': 0.42, 'rear.ducktail': 0.015,
     'rear.tailHeight': 0.56, 'rear.bumperHeight': 0.42,
     'sides.beltline': 0.76, 'sides.beltRise': 0.05, 'sides.charHeight': 0.53, 'sides.sillHeight': 0.2
   },
   wagon: {
+    'nose.faceLean': 22,
     'size.length': 4.8, 'size.width': 1.84, 'size.height': 1.36, 'size.wheelbase': 2.84, 'size.frontOverhang': 0.93,
     'size.rideHeight': 0.14, 'layout.doors': '4',
-    'nose.height': 0.36, 'nose.hoodSlope': 8,
-    'cabin.windscreenAngle': 29, 'cabin.aPillar': 0.9, 'cabin.roofLength': 2.15, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 18,
+    'nose.height': 0.36, 'nose.hoodSlope': 7,
+    'cabin.windscreenAngle': 29, 'cabin.aPillar': 0.72, 'cabin.roofLength': 2.15, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 18,
     'cabin.cPillarWidth': 0.1, 'cabin.bPillar': 0.4, 'cabin.roofTaper': 0.06,
     'rear.tailType': 'wagon', 'rear.windowAngle': 68, 'rear.deckHeight': 0.78, 'rear.deckLength': 0.02, 'rear.faceLean': 6,
     'rear.tailHeight': 0.55, 'rear.bluntness': 0.9, 'rear.bumperHeight': 0.4,
@@ -220,8 +221,8 @@ const PRESETS: Record<string, Values> = {
     'details.cornerRear': 0.16, 'details.edgeTopRear': 0.05
   },
   convertible: {
-    'layout.roof': 'open', 'size.height': 1.0, 'size.length': 4.4, 'size.wheelbase': 2.55,
-    'cabin.windscreenAngle': 27, 'cabin.aPillar': 0.9, 'cabin.roofLength': 1.1,
+    'layout.roof': 'open', 'size.height': 1.12, 'size.length': 4.4, 'size.wheelbase': 2.55,
+    'cabin.windscreenAngle': 27, 'cabin.aPillar': 0.78, 'cabin.roofLength': 1.1,
     'rear.tailType': 'notchback', 'rear.deckHeight': 0.74, 'rear.deckLength': 0.7, 'rear.windowAngle': 30,
     'sides.beltline': 0.68, 'layout.seatRows': 1, 'nose.hoodSlope': 7
   },
@@ -256,10 +257,11 @@ const PRESETS: Record<string, Values> = {
     'details.edgeTop': 0.15, 'layout.lowerTrim': true, 'under.rearLip': 0.1
   },
   suv: {
+    'details.edgeTop': 0.06,
     'size.length': 4.75, 'size.width': 1.93, 'size.height': 1.48, 'size.wheelbase': 2.86, 'size.frontOverhang': 0.92,
     'size.trackFront': 1.65, 'size.trackRear': 1.65, 'size.rideHeight': 0.21, 'layout.doors': '4',
-    'nose.height': 0.55, 'nose.hoodSlope': 6, 'nose.bluntness': 0.75, 'nose.faceLean': 22, 'nose.fenderPeak': 0.02,
-    'cabin.windscreenAngle': 31, 'cabin.aPillar': 0.95, 'cabin.roofLength': 1.95, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 15,
+    'nose.height': 0.6, 'nose.hoodSlope': 4, 'nose.bluntness': 0.75, 'nose.faceLean': 16, 'nose.fenderPeak': 0.02,
+    'cabin.windscreenAngle': 31, 'cabin.aPillar': 0.72, 'cabin.roofLength': 1.95, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 15,
     'cabin.cPillarWidth': 0.2, 'cabin.bPillar': 0.47,
     'rear.tailType': 'wagon', 'rear.windowAngle': 62, 'rear.deckHeight': 0.92, 'rear.deckLength': 0.02, 'rear.faceLean': 8,
     'rear.tailHeight': 0.65, 'rear.bluntness': 0.85, 'rear.bumperHeight': 0.38,
@@ -281,14 +283,14 @@ const PRESETS: Record<string, Values> = {
     'sides.sideIntake': 0.09, 'sides.intakeLength': 0.6, 'sides.doorCurvature': 0.09, 'sides.waist': 0.04,
     'arches.flareFront': 0.03, 'arches.flareRear': 0.06, 'arches.wheelGap': 0.025,
     'under.diffuserAngle': 10, 'under.diffuserLength': 0.8, 'under.frontLip': 0.05,
-    'details.cornerFront': 0.4, 'details.cornerRear': 0.2, 'details.edgeTop': 0.1
+    'details.cornerFront': 0.4, 'details.cornerRear': 0.2, 'details.edgeTop': 0.12
   },
   prototype: {
     'size.length': 4.95, 'size.width': 2.0, 'size.height': 0.98, 'size.wheelbase': 3.05, 'size.frontOverhang': 1.0,
     'size.trackFront': 1.65, 'size.trackRear': 1.62, 'size.rideHeight': 0.07, 'layout.enginePlacement': 'mid',
     'layout.seatRows': 1, 'layout.doorStyle': 'gullwing',
-    'nose.height': 0.12, 'nose.hoodSlope': 6, 'nose.bluntness': 0.2, 'nose.faceLean': 55, 'nose.fenderPeak': 0.2, 'nose.length': 1.1,
-    'nose.planTaper': 0.18, 'nose.hoodCamber': 0.0, 'nose.splitter': 0.06, 'nose.grilleSize': 0.15, 'nose.hoodBulge': 0.02,
+    'nose.height': 0.08, 'nose.hoodSlope': 6, 'nose.bluntness': 0.2, 'nose.faceLean': 55, 'nose.fenderPeak': 0.15, 'nose.length': 1.1,
+    'nose.planTaper': 0.18, 'nose.hoodCamber': 0.0, 'nose.splitter': 0.06, 'nose.grilleSize': 0.06, 'nose.hoodBulge': 0.02,
     'cabin.windscreenAngle': 20, 'cabin.aPillar': 0.45, 'cabin.roofLength': 0.55, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 32,
     'cabin.baseWidth': 0.55, 'cabin.roofWidth': 0.95, 'cabin.cPillarWidth': 0.12, 'cabin.quarterWindow': false, 'cabin.roofCamber': 0.07,
     'rear.tailType': 'fastback', 'rear.windowAngle': 9, 'rear.deckHeight': 0.7, 'rear.deckLength': 0.6, 'rear.ducktail': 0.01,
@@ -297,7 +299,7 @@ const PRESETS: Record<string, Values> = {
     'sides.sideIntake': 0.12, 'sides.intakeLength': 0.8, 'sides.doorCurvature': 0.14, 'sides.waist': 0.08,
     'arches.flareFront': 0.02, 'arches.flareRear': 0.03, 'arches.wheelGap': 0.02, 'arches.band': 0.09,
     'under.diffuserAngle': 12, 'under.diffuserLength': 1.0, 'under.frontLip': 0.03, 'under.rearLip': 0.2,
-    'details.cornerFront': 0.45, 'details.cornerRear': 0.1, 'details.edgeTop': 0.08, 'details.edgeTopRear': 0.03
+    'details.cornerFront': 0.45, 'details.cornerRear': 0.1, 'details.edgeTop': 0.12, 'details.edgeTopRear': 0.03
   },
   kei: {
     'size.length': 3.39, 'size.width': 1.47, 'size.height': 1.5, 'size.wheelbase': 2.45, 'size.frontOverhang': 0.5,

@@ -14,35 +14,40 @@ export const TOPOLOGY = `cw-body-1:${NS}x${RING}:L${SCULPT_LEVEL}`;
 export const gridSize = (level: number) => ({ U: (NS - 1) * (1 << level) + 1, V: RING * (1 << level) });
 
 // Fixed u per station and v per ring index (part of the topology: panel cuts and fixtures refer to them).
-// Frozen from arc lengths of the reference coupe so that u/v are roughly proportional to distance.
+// Computed once from the reference coupe to follow the conventions of the contract (and the mock surface the
+// other modules were developed against): u ~ (y - front) / length, v ~ angle around the section centre
+// (0 bottom, 0.25 left side, 0.5 roof).
 let UV: { su: Float64Array; sv: Float64Array } | null = null;
 export function stationUV(): { su: Float64Array; sv: Float64Array } {
   if (UV) return UV;
   const cage = buildCage(bodyPreset('coupe'), {});
   const p = cage.pos;
+  const { yF, yR } = cage.info;
+  const L = yR - yF;
   const su = new Float64Array(NS);
-  // u: arc length along the character line row (k=6), left side
-  let acc = 0;
-  for (let s = 1; s < NS; s++) {
-    const a = ((s - 1) * RING + 6) * 3,
-      b = (s * RING + 6) * 3;
-    acc += Math.hypot(p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]) + 0.004;
-    su[s] = acc;
+  for (let s = 3; s <= NS - 4; s++) {
+    let y = 0;
+    for (const k of [5, 6, 7, 8]) y += p[(s * RING + k) * 3 + 1];
+    su[s] = (y / 4 - yF) / L;
   }
-  for (let s = 0; s < NS; s++) su[s] /= acc;
-  // v: arc length around the left half of a mid-cabin section
+  su[0] = 0;
+  su[1] = 0.008;
+  su[2] = 0.02;
+  su[NS - 1] = 1;
+  su[NS - 2] = 0.992;
+  su[NS - 3] = 0.98;
+  for (let s = 3; s <= NS - 4; s++) su[s] = Math.max(su[s], su[s - 1] + 0.004);
+  for (let s = NS - 4; s >= 3; s--) su[s] = Math.min(su[s], su[s + 1] - 0.004);
+  // v: angle around the centre of a mid-cabin section
   const s0 = 20;
-  const half = new Float64Array(KH);
-  acc = 0;
-  for (let k = 1; k < KH; k++) {
-    const a = (s0 * RING + k - 1) * 3,
-      b = (s0 * RING + k) * 3;
-    acc += Math.hypot(p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]) + 0.01;
-    half[k] = acc;
-  }
+  const zc = (p[(s0 * RING) * 3 + 2] + p[(s0 * RING + KH - 1) * 3 + 2]) / 2;
   const sv = new Float64Array(RING);
   for (let k = 0; k < KH; k++) {
-    sv[k] = (0.5 * half[k]) / acc;
+    const x = p[(s0 * RING + k) * 3],
+      z = p[(s0 * RING + k) * 3 + 2];
+    let v = k === 0 ? 0 : k === KH - 1 ? 0.5 : 0.25 + Math.atan2(z - zc, Math.max(1e-6, x)) / (2 * Math.PI);
+    if (k > 0) v = Math.max(v, sv[k - 1] + 0.006);
+    sv[k] = Math.min(v, 0.5 - 0.006 * (KH - 1 - k));
     if (k > 0 && k < KH - 1) sv[RING - k] = 1 - sv[k];
   }
   UV = { su, sv };

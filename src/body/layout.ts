@@ -52,7 +52,7 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid): CarLayout {
   const innerHalf = Math.max(0.35, Math.min(aF.xIn, aR.xIn, mid.half - 0.08));
 
   // cabin: firewall just behind the front wheels / cowl, to behind the last seat row
-  const firewall = Math.max(pins.cowl - 0.15, aF.y + aF.ra + 0.05);
+  const firewall = Math.max(pins.cowl - 0.04, aF.y + aF.ra + 0.05);
   const roofInner = (y: number) => topAt(g, 0, y) - 0.03;
   const seatZ = floorZ + clamp(0.12 + 0.22 * (n('size.height') - 0.9), 0.1, 0.45);
   const hipToHeel = 0.85;
@@ -68,10 +68,10 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid): CarLayout {
   }
   const lastSeatY = driverY + (rows - 1) * rowPitch;
   const cabinRear = lastSeatY + 0.35;
-  const cabinTop = Math.max(seatZ + 0.6, roofInner(driverY));
+  const cabinTop = info.open ? seatZ + 0.75 : Math.max(seatZ + 0.6, roofInner(driverY));
   const cabin: Box3 = { min: [-innerHalf, firewall, floorZ], max: [innerHalf, cabinRear, cabinTop] };
 
-  const eyeZ = Math.min(seats[0][2] + 0.68, roofInner(driverY) - 0.08);
+  const eyeZ = info.open ? seats[0][2] + 0.68 : Math.max(seats[0][2] + 0.4, Math.min(seats[0][2] + 0.68, roofInner(driverY) - 0.08));
   const driverEye: Vec3 = [seats[0][0], driverY + 0.1, eyeZ];
   const steeringWheel: Vec3 = [seats[0][0], driverY - 0.48, seats[0][2] + 0.38];
 
