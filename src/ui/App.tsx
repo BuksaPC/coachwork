@@ -1,4 +1,197 @@
-/** STUB — replaced by the UI module. */
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { BODY_TYPES } from '../body';
+import { Icon } from './components/icons';
+import { BodyTab, ChassisTab, InteriorTab, PaintTab, WheelsTab } from './tabs/simple';
+import { DrivetrainTab } from './tabs/DrivetrainTab';
+import { EngineTab } from './tabs/EngineTab';
+import { ExportTab } from './tabs/ExportTab';
+import { FixturesTab } from './tabs/FixturesTab';
+import { PanelsTab } from './tabs/PanelsTab';
+import { SculptTab } from './tabs/SculptTab';
+import { buildStore, designStore, downloadBlob, notify, requestView, setTab, startApp, TABS, ui, type TabId } from './state/app';
+import { newCar } from './state/design-ops';
+import { removeFixture } from './state/design-ops';
+import { useStore } from './state/store';
+import { Viewport } from './viewport/Viewport';
+import './styles.css';
+
+const TAB_VIEW: Record<TabId, () => preact.JSX.Element> = {
+  body: BodyTab,
+  sculpt: SculptTab,
+  panels: PanelsTab,
+  fixtures: FixturesTab,
+  wheels: WheelsTab,
+  chassis: ChassisTab,
+  engine: EngineTab,
+  drivetrain: DrivetrainTab,
+  interior: InteriorTab,
+  paint: PaintTab,
+  export: ExportTab
+};
+const WIDE: TabId[] = ['engine', 'drivetrain', 'export'];
+
 export function App() {
-  return <main>Coachwork</main>;
+  useEffect(() => {
+    startApp();
+    return installShortcuts();
+  }, []);
+  const tab = useStore(ui, (s) => s.tab);
+  const View = TAB_VIEW[tab];
+  const label = TABS.find((t) => t.id === tab)!.label;
+  return (
+    <div class="app">
+      <TopBar />
+      <nav class="rail" aria-label="Tools" role="tablist" aria-orientation="vertical">
+        {TABS.map((t) => (
+          <button key={t.id} role="tab" id={`tab-${t.id}`} aria-selected={t.id === tab} aria-controls="panel" class={t.id === tab ? 'on' : ''} onClick={() => setTab(t.id)} title={`${t.label} (${t.key})`}>
+            <Icon name={t.id} />
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </nav>
+      <main class="stage">
+        <Banner />
+        <Viewport />
+        <Toast />
+      </main>
+      <aside class={`panel ${WIDE.includes(tab) ? 'wide' : ''}`} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        <h2 class="panel-title">{label}</h2>
+        <div class="panel-body">
+          <View />
+        </div>
+      </aside>
+      <StatusBar />
+    </div>
+  );
+}
+
+function TopBar() {
+  const design = useStore(designStore.state, (s) => s.design);
+  const { canUndo, canRedo, dirty } = useStore(designStore.state, (s) => ({ canUndo: s.canUndo, canRedo: s.canRedo, dirty: s.dirty }), );
+  const [menu, setMenu] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const save = () => {
+    downloadBlob(JSON.stringify(designStore.design, null, 2), `${designStore.design.meta.vehicleId}.coachwork.json`, 'application/json');
+    designStore.markSaved();
+    notify('Design saved.');
+  };
+  const open = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      designStore.load(JSON.parse(await f.text()));
+      ui.patch({ selection: null });
+      notify(`Opened ${f.name}`);
+    } catch (e) {
+      notify(`Could not open the design: ${e instanceof Error ? e.message : e}`, 'error');
+    }
+  };
+  (window as unknown as { __cwSave?: () => void }).__cwSave = save;
+  return (
+    <header class="topbar">
+      <div class="brand"><span class="mark" aria-hidden="true" />Coachwork</div>
+      <input
+        class="car-name"
+        aria-label="Car name"
+        value={design.meta.name}
+        onInput={(e) => designStore.update((d) => ({ ...d, meta: { ...d.meta, name: (e.target as HTMLInputElement).value } }), 'meta:name')}
+        onBlur={() => designStore.endCoalesce()}
+      />
+      {dirty && <span class="dirty" title="Unsaved changes" aria-label="Unsaved changes" />}
+      <div class="menu-wrap">
+        <button class="btn" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)} onBlur={() => setTimeout(() => setMenu(false), 150)}>
+          New car
+        </button>
+        {menu && (
+          <div class="menu" role="menu">
+            {BODY_TYPES.map((b) => (
+              <button key={b.id} role="menuitem" onClick={() => { designStore.reset(newCar(b.id), true); ui.patch({ selection: null }); setMenu(false); }}>
+                {b.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div class="spacer" />
+      <button class="btn icon" disabled={!canUndo} onClick={() => designStore.undo()} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+      <button class="btn icon" disabled={!canRedo} onClick={() => designStore.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+      <button class="btn" onClick={save} title="Save design (Ctrl+S)">Save design</button>
+      <button class="btn" onClick={() => file.current?.click()}>Open design</button>
+      <input ref={file} type="file" accept=".json,application/json" hidden data-testid="open-file" onChange={(e) => { void open((e.target as HTMLInputElement).files?.[0]); (e.target as HTMLInputElement).value = ''; }} />
+      <button class="btn primary" onClick={() => setTab('export')}>Export</button>
+    </header>
+  );
+}
+
+function Banner() {
+  const error = useStore(buildStore, (s) => s.error);
+  if (!error) return null;
+  return (
+    <div class="banner" role="alert" data-testid="build-error">
+      <strong>Build failed.</strong> The last good car is still shown. <span class="mono">{error}</span>
+    </div>
+  );
+}
+
+function Toast() {
+  const n = useStore(ui, (s) => s.notice);
+  if (!n) return null;
+  return <div class={`toast ${n.kind}`} role="status">{n.text}</div>;
+}
+
+function StatusBar() {
+  const b = useStore(buildStore);
+  const dirty = useStore(designStore.state, (s) => s.dirty);
+  const [open, setOpen] = useState(false);
+  const warnings = b.car?.warnings ?? [];
+  return (
+    <footer class="statusbar" data-build-count={b.count}>
+      <button class={`warn-btn ${warnings.length ? 'has' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} data-testid="warnings-btn">
+        {warnings.length} warning{warnings.length === 1 ? '' : 's'}
+      </button>
+      {open && (
+        <ul class="warn-pop" data-testid="warnings-list">
+          {warnings.length === 0 && <li>No warnings.</li>}
+          {warnings.map((w, i) => <li key={i}>{w}</li>)}
+        </ul>
+      )}
+      <span class="mono" data-testid="build-time">{b.building ? 'building…' : b.car ? `built in ${b.ms.toFixed(0)} ms` : 'starting…'}</span>
+      <span class="mono dim">{b.car ? `${Math.round(b.car.triangles).toLocaleString()} tris` : ''}</span>
+      <span class="spacer" />
+      <span class="dim">{b.mode === 'main' ? 'build on main thread' : b.mode === 'worker' ? 'build worker' : ''}</span>
+      <span class="dim">{dirty ? 'unsaved' : 'saved'}</span>
+    </footer>
+  );
+}
+
+function installShortcuts(): () => void {
+  const onKey = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    const typing = t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'color', 'button'].includes(t.type)) || t instanceof HTMLSelectElement;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'z') {
+      if (typing && (t as HTMLInputElement).type !== 'range') return;
+      e.preventDefault();
+      if (e.shiftKey) designStore.redo();
+      else designStore.undo();
+    } else if (mod && e.key.toLowerCase() === 'y') {
+      e.preventDefault();
+      designStore.redo();
+    } else if (mod && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      (window as unknown as { __cwSave?: () => void }).__cwSave?.();
+    } else if (!mod && !e.altKey && !typing) {
+      const tab = TABS.find((x) => x.key === e.key);
+      if (tab) setTab(tab.id);
+      else if (e.key.toLowerCase() === 'f') requestView('front34');
+      else if (e.key === 'Delete' || e.key === 'Backspace') {
+        const s = ui.get().selection;
+        if (s?.kind === 'fixture') {
+          designStore.update((d) => removeFixture(d, s.id));
+          ui.patch({ selection: null });
+        }
+      }
+    }
+  };
+  window.addEventListener('keydown', onKey);
+  return () => window.removeEventListener('keydown', onKey);
 }

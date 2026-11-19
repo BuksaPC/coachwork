@@ -1,0 +1,172 @@
+import { useEffect, useState } from 'preact/hooks';
+import { lintVehicle, type SettleResult } from '../../beamng';
+import * as exportMod from '../../export';
+import { buildCar } from '../../core/pipeline';
+import type { Issue } from '../../core/contracts';
+import { optionalExport } from '../state/optional';
+import { buildStore, designStore, downloadBlob, notify, service } from '../state/app';
+import { validVehicleId } from '../state/design-ops';
+import { useStore } from '../state/store';
+
+const hasDirPicker = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+const writeObj = optionalExport<(meshes: unknown) => string | Uint8Array | Promise<string | Uint8Array>>(exportMod, 'writeObj');
+
+function Field({ label, value, onInput, type = 'text', error, id }: { label: string; value: string | number; onInput(v: string): void; type?: string; error?: string; id: string }) {
+  return (
+    <label class={`field ${error ? 'bad' : ''}`}>
+      <span>{label}</span>
+      <input data-field={id} type={type} value={value} onInput={(e) => onInput((e.target as HTMLInputElement).value)} onBlur={() => designStore.endCoalesce()} aria-invalid={!!error} />
+      {error && <em class="err">{error}</em>}
+    </label>
+  );
+}
+
+export function ExportTab() {
+  const design = useStore(designStore.state, (s) => s.design);
+  const rev = useStore(designStore.state, (s) => s.rev);
+  const car = useStore(buildStore, (s) => s.car);
+  const buildRev = useStore(buildStore, (s) => s.rev);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [settle, setSettle] = useState<SettleResult | null>(null);
+  const [settling, setSettling] = useState(false);
+  const [preview, setPreview] = useState<string | null>(null);
+  const meta = design.meta;
+  const setMeta = (p: Partial<typeof meta>) => designStore.update((d) => ({ ...d, meta: { ...d.meta, ...p } }), `meta:${Object.keys(p)[0]}`);
+  const idOk = validVehicleId(meta.vehicleId);
+  const fresh = car !== null && buildRev === rev;
+
+  const lint: Issue[] = (() => {
+    if (!car) return [];
+    try {
+      return lintVehicle(car.vehicle);
+    } catch (e) {
+      return [{ level: 'error', where: 'lint', message: String(e) }];
+    }
+  })();
+  const issues = [...(car?.vehicle.issues ?? []), ...lint];
+  const errors = issues.filter((i) => i.level === 'error');
+
+  useEffect(() => {
+    setSettle(null);
+  }, [rev]);
+  useEffect(() => {
+    if (!fresh) return;
+    let url: string | null = null;
+    let live = true;
+    service
+      .preview(design, rev)
+      .then((bytes) => {
+        if (!live || !bytes) return setPreview(null);
+        url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/png' }));
+        setPreview(url);
+      })
+      .catch(() => setPreview(null));
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [fresh, rev]);
+
+  const guard = async (name: string, fn: () => Promise<void>) => {
+    setBusy(name);
+    try {
+      await fn();
+    } catch (e) {
+      notify(`${name} failed: ${e instanceof Error ? e.message : e}`, 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const zip = () =>
+    guard('Package', async () => {
+      const bytes = await service.packageMod(design, rev);
+      downloadBlob(bytes as BlobPart, `${meta.vehicleId}.zip`, 'application/zip');
+      notify(`Saved ${meta.vehicleId}.zip. Drop it into Documents/BeamNG.drive/<version>/mods.`);
+    });
+  const toFolder = () =>
+    guard('Write', async () => {
+      const dir = await (window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite' });
+      await exportMod.writeModToDirectory(dir, buildCar(design));
+      notify('Mod written to the chosen folder.');
+    });
+  const obj = () =>
+    guard('OBJ export', async () => {
+      if (!writeObj) return;
+      const built = buildCar(design);
+      const out = await writeObj(built.meshes);
+      downloadBlob(out as BlobPart, `${meta.vehicleId}.obj`, 'text/plain');
+    });
+  const runSettle = async () => {
+    setSettling(true);
+    try {
+      setSettle(await service.settle(design, rev));
+    } catch (e) {
+      notify(`Settle test failed: ${e instanceof Error ? e.message : e}`, 'error');
+    } finally {
+      setSettling(false);
+    }
+  };
+
+  return (
+    <div class="stack" data-testid="export-tab">
+      <h3 class="sub">Vehicle</h3>
+      <Field id="name" label="Name" value={meta.name} onInput={(name) => setMeta({ name })} />
+      <Field id="brand" label="Brand" value={meta.brand} onInput={(brand) => setMeta({ brand })} />
+      <Field id="vehicleId" label="Vehicle id (folder name)" value={meta.vehicleId} onInput={(vehicleId) => setMeta({ vehicleId })} error={idOk ? undefined : 'Use a-z, 0-9 and _, start with a letter, 3-32 characters'} />
+      <Field id="author" label="Author" value={meta.author} onInput={(author) => setMeta({ author })} />
+      <div class="two">
+        <Field id="year" label="Year" type="number" value={meta.year} onInput={(v) => setMeta({ year: Math.round(+v) || meta.year })} />
+        <Field id="bodyStyle" label="Body style" value={meta.bodyStyle} onInput={(bodyStyle) => setMeta({ bodyStyle })} />
+      </div>
+
+      <h3 class="sub">Checks</h3>
+      <ul class="issues" data-testid="checks">
+        {issues.length === 0 && <li class="ok">{car ? 'No problems found.' : 'Waiting for the first build.'}</li>}
+        {issues.map((i, n) => (
+          <li key={n} class={i.level}>
+            <span class="lvl">{i.level}</span>
+            <span class="where mono">{i.where}</span> {i.message}
+          </li>
+        ))}
+      </ul>
+      <div class="row-actions">
+        <button class="btn" onClick={runSettle} disabled={settling || !fresh} data-testid="settle-btn">
+          {settling ? <span class="spinner" aria-hidden="true" /> : null}
+          {settling ? 'Settling…' : 'Run settle test'}
+        </button>
+      </div>
+      {settle && (
+        <div class={`settle ${settle.stable ? 'ok' : 'bad'}`} data-testid="settle-result">
+          <strong>{settle.stable ? 'Stable' : 'Unstable'}</strong>
+          <span class="mono"> sag {(settle.sag * 1000).toFixed(0)} mm, max node speed {settle.maxSpeed.toFixed(2)} m/s, {settle.brokenBeams} broken beams</span>
+          {settle.notes.length > 0 && <div class="muted">{settle.notes.join(' ')}</div>}
+        </div>
+      )}
+
+      <h3 class="sub">Export</h3>
+      <div class="row-actions wrap">
+        <button class="btn primary" data-testid="download-zip" disabled={!idOk || !fresh || busy !== null || errors.length > 0} onClick={zip}>
+          {busy === 'Package' ? <span class="spinner" aria-hidden="true" /> : null}Download mod (.zip)
+        </button>
+        <button class="btn" disabled={!hasDirPicker || !idOk || !fresh || busy !== null} onClick={toFolder} title={hasDirPicker ? '' : 'Not supported in this browser'}>
+          Write to BeamNG mods folder
+        </button>
+        {writeObj && (
+          <button class="btn" disabled={!fresh || busy !== null} onClick={obj}>
+            Download OBJ for Blender
+          </button>
+        )}
+      </div>
+      {errors.length > 0 && <p class="muted">Fix the errors above before exporting.</p>}
+      <p class="muted">
+        {hasDirPicker
+          ? <>Pick <span class="mono">Documents/BeamNG.drive/&lt;version&gt;/mods/unpacked/{meta.vehicleId}</span> (on Linux with Proton: the same path inside the game's compatdata prefix, <span class="mono">…/drive_c/users/steamuser/Documents/BeamNG.drive</span> or <span class="mono">~/.local/share/BeamNG.drive</span>).</>
+          : <>Writing straight into the mods folder needs a Chromium-based browser (File System Access API). Download the .zip and put it into <span class="mono">Documents/BeamNG.drive/&lt;version&gt;/mods</span>.</>}
+      </p>
+      {preview && (
+        <div class="preview"><img src={preview} alt="Exported preview image" /><span class="muted">default.png</span></div>
+      )}
+    </div>
+  );
+}
