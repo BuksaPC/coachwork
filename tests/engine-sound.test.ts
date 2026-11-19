@@ -19,10 +19,11 @@ describe('engine sound waveform', () => {
     expect(mag(w, 1) + mag(w, 2) + mag(w, 3) + mag(w, 5)).toBeLessThan(strong * 0.02);
   });
 
-  it('odd-fire V6 has extra low orders', () => {
-    const odd = wave({ 'layout.type': 'v', 'layout.cylinders': 6, 'layout.fire': 'odd', 'layout.bankAngle': 90 });
-    const even = wave({ 'layout.type': 'v', 'layout.cylinders': 6, 'layout.fire': 'even', 'manifold': 'equal', 'exh.manifold': 'equal' });
-    const low = (w: ReturnType<typeof wave>) => mag(w, 1) + mag(w, 2) + mag(w, 4) + mag(w, 5);
+  it('odd-fire V6 has extra orders (3, 9) that even-fire lacks', () => {
+    const base = { 'layout.type': 'v', 'layout.cylinders': 6, 'layout.bankAngle': 90, 'exh.manifold': 'equal' };
+    const odd = wave({ ...base, 'layout.fire': 'odd' });
+    const even = wave({ ...base, 'layout.fire': 'even' });
+    const low = (w: ReturnType<typeof wave>) => mag(w, 3) + mag(w, 9);
     expect(low(odd)).toBeGreaterThan(low(even) * 5 + 0.01);
   });
 

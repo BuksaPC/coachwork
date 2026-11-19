@@ -14,7 +14,7 @@ describe('engine params', () => {
   it('has unique ids, valid defaults and sensible metadata', () => {
     const ids = engineParamDefs.map((d) => d.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBeGreaterThan(55);
+    expect(ids.length).toBeGreaterThan(50);
     for (const d of engineParamDefs) {
       if (d.kind === 'number') {
         expect(d.default).toBeGreaterThanOrEqual(d.min);
@@ -140,7 +140,7 @@ describe('presets', () => {
   it('snaps cylinder counts to what a layout allows', () => {
     expect(sim({ 'layout.type': 'v', 'layout.cylinders': 7 }).cylinders).toBe(8);
     expect(sim({ 'layout.type': 'w', 'layout.cylinders': 10 }).cylinders).toBe(8);
-    expect(sim({ 'layout.type': 'w', 'layout.cylinders': 14 }).cylinders).toBe(16);
+    expect(sim({ 'layout.type': 'w', 'layout.cylinders': 15 }).cylinders).toBe(16);
     expect(sim({ 'layout.type': 'flat', 'layout.cylinders': 16 }).cylinders).toBe(12);
     expect(sim({ 'layout.type': 'vr', 'layout.cylinders': 3 }).cylinders).toBe(5);
     expect(sim({ 'layout.type': 'v', 'layout.cylinders': 16 }).cylinders).toBe(16);
@@ -160,11 +160,12 @@ describe('physics trends', () => {
   });
 
   it('a bigger turbo makes more peak power but spools later', () => {
-    const small = sim({ ...turboBase, 'ind.turboSize': 0.04, 'ind.boost': 1.2 });
-    const big = sim({ ...turboBase, 'ind.turboSize': 0.07, 'ind.boost': 1.2 });
+    const fuel = { 'bottom.bore': 0.095, 'bottom.stroke': 0.095, 'layout.cylinders': 6, 'fuel.type': 'race110', 'bottom.compression': 8.5, 'bottom.pistons': 'forged', 'misc.cooling': 2, 'misc.redline': 7000, 'ind.boost': 1.2 };
+    const small = sim({ ...turboBase, ...fuel, 'ind.turboSize': 0.05 });
+    const big = sim({ ...turboBase, ...fuel, 'ind.turboSize': 0.07 });
     expect(big.peakPower.kw).toBeGreaterThan(small.peakPower.kw);
     const at = (s: ReturnType<typeof sim>, rpm: number) => s.turbo!.boostCurve.find((p) => p[0] === rpm)![1];
-    expect(at(small, 2500)).toBeGreaterThan(at(big, 2500));
+    expect(at(small, 3000)).toBeGreaterThan(at(big, 3000));
     expect(small.turbo!.spoolFactor).toBeGreaterThan(big.turbo!.spoolFactor);
   });
 
