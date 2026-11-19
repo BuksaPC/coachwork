@@ -174,7 +174,7 @@ export const grille = defFixture({
   category: 'Intakes',
   mirrorable: false,
   anchor: { u: 0.003, v: 0.08 },
-  conform: 0.03,
+  conform: 0.02,
   params: GRILLE_PARAMS({ w: 0.6, h: 0.16, style: 'mesh' }),
   make: (k, v) => buildGrille(k, grilleOpts(v))
 });
@@ -207,7 +207,7 @@ export const mirror = defFixture({
     cParam('style', 'Style', 'Mirror', 'classic', [['classic', 'Classic stalk'], ['aero', 'Aero blade'], ['door', 'Door-mounted']]),
     mm('width', 'Width', 'Mirror', 0.08, 0.4, 0.2, 0.005),
     mm('height', 'Height', 'Mirror', 0.05, 0.3, 0.12, 0.005),
-    mm('stalk', 'Stalk length', 'Mirror', 0.01, 0.2, 0.09, 0.005),
+    mm('stalk', 'Stalk length', 'Mirror', 0.01, 0.2, 0.05, 0.005),
     cParam('housing', 'Housing', 'Mirror', 'body', [['body', 'Body colour'], ['black', 'Black'], ['carbon', 'Carbon']])
   ],
   make(k, v) {

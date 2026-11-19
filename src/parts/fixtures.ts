@@ -1,5 +1,5 @@
 /** Fixture registry, placement on the body surface, and sensible default sets per body type. */
-import type { BodySurface, CarLayout } from '../core/contracts';
+import type { BodySurface, SurfacePoint } from '../core/contracts';
 import type { CarDesign, FixtureInstance } from '../core/design';
 import { computeNormals, type MeshData } from '../core/mesh';
 import { resolveParams } from '../core/params';
@@ -33,7 +33,7 @@ export function fixtureFrame(surface: BodySurface, u: number, v: number, rotatio
   const b = surface.pointAt(clamp(u + e, 0, 1), v).position;
   let Y = sub(b, a);
   Y = sub(Y, mul(N, dot(Y, N)));
-  if (Math.abs(N[1]) > 0.7 || len(Y) < 1e-6) {
+  if (Math.abs(N[1]) > 0.4 || len(Y) < 1e-6) {
     Y = sub([0, 0, 1], mul(N, N[2]));
     if (len(Y) < 1e-3) Y = sub([0, 1, 0], mul(N, N[1]));
   }
@@ -135,48 +135,170 @@ export function buildFixtures(design: CarDesign, surface: BodySurface): MeshData
 // ---------------------------------------------------------------------------------------------------------------
 // Defaults
 
-let counter = 0;
-void counter;
 
-/** A sensible starting set of fixtures for a body-type template (ids are stable per type). */
-export function defaultFixtures(template: string, layout?: CarLayout): FixtureInstance[] {
+type Vec = V3;
+const hitOf = (s: BodySurface, o: Vec, d: Vec): SurfacePoint | null => s.raycast(o, d);
+
+interface Face {
+  zLo: number;
+  zHi: number;
+  /** Half-width of the face (m) at height z. */
+  halfWidth(z: number): number;
+  /** Anchor on the face at lateral x, height z (null when the ray misses). */
+  at(x: number, z: number): { u: number; v: number } | null;
+}
+
+/** Finds the steep, end-facing part of the nose (front) or tail (rear) from rays shot along the car's length. */
+function endFace(s: BodySurface, front: boolean): Face | null {
+  const { min, max } = s.bounds;
+  const y0 = front ? min[1] - 1 : max[1] + 1;
+  const dir: Vec = [0, front ? 1 : -1, 0];
+  const steep = (h: SurfacePoint | null, lim: number) => !!h && Math.abs(h.normal[1]) > lim && (front ? h.normal[1] < 0 : h.normal[1] > 0);
+  const ray = (x: number, z: number) => hitOf(s, [x, y0, z], dir);
+  let zLo = NaN,
+    zHi = NaN,
+    miss = 0,
+    prevY = NaN;
+  for (let z = min[2] + 0.04; z < max[2]; z += 0.02) {
+    const h = ray(0, z);
+    if (steep(h, 0.55) && (Number.isNaN(prevY) || Math.abs(h!.position[1] - prevY) < 0.12)) {
+      if (Number.isNaN(zLo)) zLo = z;
+      zHi = z;
+      miss = 0;
+      prevY = h!.position[1];
+    } else if (!Number.isNaN(zLo) && ++miss > 1) break;
+  }
+  if (Number.isNaN(zLo) || zHi - zLo < 0.05) return null;
+  return {
+    zLo,
+    zHi,
+    halfWidth(z) {
+      let w = 0;
+      for (let x = 0; x < max[0]; x += 0.03) {
+        const h = ray(x, z);
+        if (!steep(h, 0.35)) break;
+        w = x;
+      }
+      return w;
+    },
+    at(x, z) {
+      const h = ray(x, z);
+      return h ? { u: h.u, v: h.v } : null;
+    }
+  };
+}
+
+/**
+ * A sensible starting set of fixtures for a body-type template. With a real body surface the anchors are found
+ * semantically by shooting rays at the nose, tail, flanks and roof line; without one, rough parameter guesses are used.
+ */
+export function defaultFixtures(template: string, surface?: BodySurface): FixtureInstance[] {
   const t = template.toLowerCase();
-  const sporty = /coupe|sport|super|roadster|gt|race|spider/.test(t);
-  const tall = /suv|truck|pickup|van|wagon|off|jeep|bus/.test(t);
-  const notch = /sedan|saloon|hatch|wagon|suv|van/.test(t);
-  const L = layout?.length ?? 4.4;
-  const uOf = (y: number) => clamp((y + L / 2) / L, 0, 1);
-  const cabinFront = layout ? layout.cabin.min[1] : -0.8;
-  const cabinBack = layout ? layout.cabin.max[1] : 1.2;
-  const uHandle = uOf(cabinFront + (cabinBack - cabinFront) * 0.3);
-  const uMirror = uOf(cabinFront + 0.05);
-  const uWiper = uOf(cabinFront - 0.1);
-  const inst = (id: string, type: string, u: number, v: number, o: Partial<FixtureInstance> & { values?: FixtureInstance['values'] } = {}): FixtureInstance => ({
+  const sporty = /coupe|sport|super|proto|roadster|convertible|gt|race/.test(t);
+  const exotic = /super|proto/.test(t);
+  const tall = /suv|truck|pickup|van|off|kei/.test(t);
+  const open = /convertible|roadster/.test(t);
+  const inst = (id: string, type: string, a: { u: number; v: number }, o: Partial<FixtureInstance> = {}): FixtureInstance => ({
     id,
     type,
     values: o.values ?? {},
-    anchor: { u, v },
+    anchor: a,
     offset: o.offset ?? 0,
     rotation: o.rotation ?? 0,
     scale: o.scale ?? [1, 1, 1],
     mirror: o.mirror ?? false
   });
-  const list: FixtureInstance[] = [
-    inst('headlight', 'headlight', 0.012, 0.3, { mirror: true, values: { style: sporty ? 'projector' : tall ? 'round' : 'rectangular', width: tall ? 0.2 : 0.3, height: tall ? 0.2 : 0.11 } }),
-    inst('taillight', 'taillight', 0.988, 0.3, { mirror: true, values: sporty ? { style: 'strip', width: 0.4, height: 0.07 } : { style: 'cluster' } }),
-    inst('indicator_f', 'indicator', 0.02, 0.2, { mirror: true }),
-    inst('foglight', 'foglight', 0.01, 0.12, { mirror: true }),
-    inst('grille', 'grille', 0.003, 0.08, { values: { style: sporty ? 'honeycomb' : 'bars', width: sporty ? 0.7 : 0.55, height: sporty ? 0.14 : 0.16 } }),
-    inst('badge_front', 'badge', 0.003, 0.2, { values: { shape: 'ring', size: 0.09 } }),
-    inst('plate_front', 'license_plate', 0.0, 0.0, {}),
-    inst('plate_rear', 'license_plate', 1.0, 0.0, {}),
-    inst('mirror', 'mirror', uMirror, 0.36, { mirror: true, values: { style: sporty ? 'aero' : 'classic' } }),
-    inst('door_handle', 'door_handle', uHandle, 0.3, { mirror: true }),
-    inst('exhaust', 'exhaust_tip', 0.995, 0.03, { mirror: true, values: { style: sporty ? 'oval' : 'round' } }),
-    inst('wiper', 'wiper', uWiper, 0.46, {})
-  ];
-  if (notch) list.push(inst('brakelight3', 'brakelight3', 0.93, 0.5, {}));
-  if (sporty && !/roadster|spider/.test(t)) list.push(inst('spoiler', 'spoiler', 0.93, 0.5, { values: { style: 'ducktail', span: 1.3, chord: 0.16 } }));
-  if (/pickup|truck|suv|off/.test(t)) list.push(inst('tow_hook', 'tow_hook', 0.0, 0.04, { mirror: false }));
+  if (!surface) {
+    const A = (u: number, v: number) => ({ u, v });
+    return [
+      inst('headlight', 'headlight', A(0.012, 0.3), { mirror: true }),
+      inst('taillight', 'taillight', A(0.988, 0.3), { mirror: true }),
+      inst('grille', 'grille', A(0.003, 0.08)),
+      inst('plate_front', 'license_plate', A(0.0, 0.0)),
+      inst('plate_rear', 'license_plate', A(1.0, 0.0)),
+      inst('mirror', 'mirror', A(0.36, 0.38), { mirror: true }),
+      inst('door_handle', 'door_handle', A(0.43, 0.3), { mirror: true }),
+      inst('exhaust', 'exhaust_tip', A(0.995, 0.03), { mirror: true })
+    ];
+  }
+  const { min, max } = surface.bounds;
+  const lay = surface.layout;
+  const bw = max[0] - min[0];
+  const list: FixtureInstance[] = [];
+  const front = endFace(surface, true);
+  const rear = endFace(surface, false);
+  const lampW = clamp(bw * 0.17, 0.14, 0.34);
+
+  if (front) {
+    const rg = front.zHi - front.zLo;
+    const zAt = (f: number) => front.zLo + f * rg;
+    const put = (id: string, type: string, xf: number, zf: number, o: Partial<FixtureInstance> = {}, absX?: number) => {
+      const z = Math.min(zAt(zf), front.zLo + 0.5);
+      const x = absX ?? xf * front.halfWidth(z);
+      const a = front.at(x, z);
+      if (a) list.push(inst(id, type, a, o));
+    };
+    put('headlight', 'headlight', 0.68, 0.72, { mirror: true, values: { style: exotic ? 'led_strip' : sporty ? 'projector' : /kei|hatch/.test(t) ? 'round' : 'rectangular', width: lampW, height: exotic ? 0.06 : lampW * 0.4 } });
+    put('indicator_f', 'indicator', 0.82, 0.42, { mirror: true });
+    put('foglight', 'foglight', 0.6, 0.18, { mirror: true });
+    put('grille', 'grille', 0, 0.45, { offset: 0.006, values: { style: sporty ? 'honeycomb' : 'bars', width: clamp(bw * 0.3, 0.3, 0.7), height: clamp(rg * 0.28, 0.07, 0.18) } }, 0);
+    put('badge_front', 'badge', 0, 0.88, { values: { shape: 'ring', size: 0.08 } }, 0);
+    put('plate_front', 'license_plate', 0, 0.12, {}, 0);
+    if (/pickup|suv/.test(t)) put('tow_hook', 'tow_hook', 0.35, 0.05, {});
+  }
+  if (rear) {
+    const rg = rear.zHi - rear.zLo;
+    const zAt = (f: number) => rear.zLo + f * rg;
+    const put = (id: string, type: string, xf: number, zf: number, o: Partial<FixtureInstance> = {}, absX?: number) => {
+      const z = Math.min(zAt(zf), rear.zLo + (type === 'taillight' ? 0.42 : 0.4));
+      const x = absX ?? xf * rear.halfWidth(z);
+      const a = rear.at(x, z);
+      if (a) list.push(inst(id, type, a, o));
+    };
+    put('taillight', 'taillight', 0.72, 0.62, { mirror: true, values: exotic ? { style: 'strip', width: lampW * 1.2, height: 0.07 } : sporty ? { style: 'strip', width: lampW * 1.3, height: 0.08 } : { style: 'cluster', width: lampW * 0.9, height: lampW * 0.4 } });
+    put('plate_rear', 'license_plate', 0, exotic ? 0.55 : 0.36, {}, 0);
+    put('exhaust', 'exhaust_tip', exotic ? 0.35 : 0.6, 0.0, { mirror: true, values: { style: sporty ? 'oval' : 'round' } });
+  }
+  // flanks: A-pillar base mirror and door handle
+  const belt = lay.cabin.min[2] + 0.6 * (lay.cabin.max[2] - lay.cabin.min[2]);
+  const side = (y: number, z: number) => hitOf(surface, [max[0] + 1, y, z], [-1, 0, 0]);
+  // windscreen base: first station behind the nose where the top surface climbs steeply
+  let yBase = lay.cabin.min[1];
+  {
+    let prev: number | null = null;
+    for (let y = min[1] + 0.8; y < lay.cabin.max[1]; y += 0.02) {
+      const h = hitOf(surface, [bw * 0.2, y, max[2] + 1], [0, 0, -1]);
+      if (!h) continue;
+      if (prev !== null && h.position[2] - prev > 0.012) {
+        yBase = y;
+        break;
+      }
+      prev = h.position[2];
+    }
+  }
+  const mh = side(yBase + 0.3, belt + 0.02);
+  if (mh) list.push(inst('mirror', 'mirror', { u: mh.u, v: mh.v }, { mirror: true, values: { style: sporty ? 'aero' : 'classic' } }));
+  const hy = (lay.seats[0]?.[1] ?? 0.2) + 0.3;
+  const hh = side(hy, belt - 0.08);
+  if (hh) list.push(inst('door_handle', 'door_handle', { u: hh.u, v: hh.v }, { mirror: true }));
+  const wh = hitOf(surface, [bw * 0.12, yBase + 0.05, max[2] + 1], [0, 0, -1]);
+  if (wh) list.push(inst('wiper', 'wiper', { u: wh.u, v: wh.v }, { values: { length: clamp(bw * 0.28, 0.3, 0.6) } }));
+  // trailing edge of the deck / roof for spoilers
+  const wantsSpoiler = !open && !/pickup|van|suv|kei|sedan|wagon/.test(t) ? (/hatch/.test(t) ? 'lip' : exotic ? (/proto/.test(t) ? 'swan' : 'pedestal') : 'ducktail') : /sedan/.test(t) ? 'lip' : '';
+  if (wantsSpoiler) {
+    for (let y = max[1] - 0.01; y > max[1] - 1.2; y -= 0.02) {
+      const h = hitOf(surface, [0, y, max[2] + 1], [0, 0, -1]);
+      if (h && h.normal[2] > 0.8) {
+        const back = wantsSpoiler === 'ducktail' ? 0.08 : wantsSpoiler === 'lip' ? 0.04 : 0.25;
+        const a = hitOf(surface, [0, y - back, max[2] + 1], [0, 0, -1]);
+        if (a)
+          list.push(
+            inst('spoiler', 'spoiler', { u: a.u, v: a.v }, { offset: wantsSpoiler === 'ducktail' || wantsSpoiler === 'lip' ? -0.008 : 0, values: { style: wantsSpoiler, span: clamp(bw * (wantsSpoiler === 'pedestal' || wantsSpoiler === 'swan' ? 0.85 : 0.7), 0.6, 1.6), chord: wantsSpoiler === 'ducktail' ? 0.16 : wantsSpoiler === 'lip' ? 0.08 : 0.24, height: 0.12 } })
+          );
+        break;
+      }
+    }
+  }
+  void tall;
   return list;
 }

@@ -92,7 +92,7 @@ layout.seats.push([0.37, 1.0, 0.45], [-0.37, 1.0, 0.45]);
 }
 // mock car with default fixtures
 {
-  const d = design({ fixtures: defaultFixtures('coupe', layout) });
+  const d = design({ fixtures: defaultFixtures("coupe", mockSurface()) });
   const surf = mockSurface();
   const rowsS: Vec3[][] = [];
   for (let i = 0; i <= 40; i++) rowsS.push(Array.from({ length: 48 }, (_, j) => surf.pointAt(i / 40, j / 48).position));
