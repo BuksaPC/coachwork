@@ -1,0 +1,3 @@
+[build]
+# The Linux drive is nearly full; build output lives on the larger Windows drive.
+target-dir = "/media/matko/7264F50864F4D039/coachwork-build/tauri-target"
