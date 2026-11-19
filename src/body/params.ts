@@ -48,16 +48,6 @@ export const TAIL_TYPES = ['fastback', 'notchback', 'hatch', 'kammback', 'wagon'
 export type TailType = (typeof TAIL_TYPES)[number];
 
 export const bodyParamDefs: ParamDef[] = [
-  ...group('Layout', [
-    choice('layout.enginePlacement', 'Engine placement', [['front', 'Front'], ['mid', 'Mid'], ['rear', 'Rear']], 'front'),
-    choice('layout.driverSide', 'Driver side', [['lhd', 'Left-hand drive'], ['rhd', 'Right-hand drive']], 'lhd'),
-    choice('layout.doors', 'Doors', [['2', '2 doors'], ['4', '4 doors'], ['none', 'No doors']], '2'),
-    choice('layout.doorStyle', 'Door opening', [['conventional', 'Conventional'], ['gullwing', 'Gullwing'], ['scissor', 'Scissor']], 'conventional'),
-    { id: 'layout.seatRows', label: 'Seat rows', min: 1, max: 3, step: 1, default: 2, softMax: 3 },
-    choice('layout.roof', 'Roof', [['hardtop', 'Fixed roof'], ['open', 'Open (no roof)']], 'hardtop'),
-    flag('layout.lowerTrim', 'Black lower trim', false, 'Sills and lower bumpers in black plastic'),
-    flag('layout.twoToneRoof', 'Two-tone roof', false, 'Roof in the secondary paint colour')
-  ]),
   ...group('Size', [
     m('size.length', 'Length', 2.2, 7.5, 4.45, [2.9, 5.8]),
     m('size.width', 'Width', 1.2, 2.8, 1.84, [1.42, 2.1]),
@@ -70,11 +60,21 @@ export const bodyParamDefs: ParamDef[] = [
     deg('size.rake', 'Rake (nose down)', -4, 4, 0.3, [-1.5, 2]),
     pct('size.rearWidth', 'Rear width', 0.75, 1.2, 1.0, [0.92, 1.08], 'Body width at the rear axle relative to the front')
   ]),
+  ...group('Layout', [
+    choice('layout.enginePlacement', 'Engine placement', [['front', 'Front'], ['mid', 'Mid'], ['rear', 'Rear']], 'front'),
+    choice('layout.driverSide', 'Driver side', [['lhd', 'Left-hand drive'], ['rhd', 'Right-hand drive']], 'lhd'),
+    choice('layout.doors', 'Doors', [['2', '2 doors'], ['4', '4 doors'], ['none', 'No doors']], '2'),
+    choice('layout.doorStyle', 'Door opening', [['conventional', 'Conventional'], ['gullwing', 'Gullwing'], ['scissor', 'Scissor']], 'conventional'),
+    { id: 'layout.seatRows', label: 'Seat rows', min: 1, max: 3, step: 1, default: 2, softMax: 3 },
+    choice('layout.roof', 'Roof', [['hardtop', 'Fixed roof'], ['open', 'Open (no roof)']], 'hardtop'),
+    flag('layout.lowerTrim', 'Black lower trim', false, 'Sills and lower bumpers in black plastic'),
+    flag('layout.twoToneRoof', 'Two-tone roof', false, 'Roof in the secondary paint colour')
+  ]),
   ...group('Nose', [
-    m('nose.height', 'Nose tip height', 0.05, 1.4, 0.3, [0.15, 0.8], 'Height of the forward-most point of the nose above the floor'),
+    m('nose.height', 'Nose tip height', 0.05, 1.4, 0.33, [0.15, 0.8], 'Height of the forward-most point of the nose above the floor'),
     m('nose.length', 'Nose taper length', 0.1, 2.0, 0.7, [0.3, 1.2]),
     pct('nose.bluntness', 'Bluntness', 0, 1, 0.45, undefined, 'Flat face (100%) or pointed nose (0%)'),
-    deg('nose.hoodSlope', 'Hood slope', -10, 45, 9, [0, 25]),
+    deg('nose.hoodSlope', 'Hood slope', -10, 45, 7.5, [0, 25]),
     mm('nose.hoodBulge', 'Hood bulge', -0.05, 0.2, 0.015, [0, 0.08]),
     mm('nose.hoodCamber', 'Hood camber', 0, 0.2, 0.035),
     mm('nose.fenderPeak', 'Fender peak height', -0.08, 0.3, 0.025, [-0.02, 0.16], 'How far the fender tops rise above the hood edge'),
@@ -157,7 +157,7 @@ export const bodyParamDefs: ParamDef[] = [
   ...group('Underbody', [
     mm('under.floorTuck', 'Floor centre raise', -0.05, 0.2, 0.02),
     pct('under.flatness', 'Floor flatness', 0, 1, 0.8),
-    m('under.frontLip', 'Front underside rise', 0, 0.6, 0.1),
+    m('under.frontLip', 'Front underside rise', 0, 0.6, 0.07),
     deg('under.diffuserAngle', 'Diffuser angle', 0, 30, 5, [0, 18]),
     m('under.diffuserLength', 'Diffuser length', 0, 2.0, 0.55),
     m('under.rearLip', 'Rear underside rise', 0, 0.8, 0.14)
@@ -201,7 +201,7 @@ const PRESETS: Record<string, Values> = {
   sedan: {
     'size.length': 4.8, 'size.width': 1.84, 'size.height': 1.3, 'size.wheelbase': 2.84, 'size.frontOverhang': 0.93,
     'size.rideHeight': 0.14, 'layout.doors': '4', 'layout.seatRows': 2,
-    'nose.height': 0.36, 'nose.hoodSlope': 7, 'nose.faceLean': 20,
+    'nose.height': 0.4, 'nose.hoodSlope': 5, 'nose.faceLean': 20,
     'cabin.windscreenAngle': 28, 'cabin.aPillar': 0.74, 'cabin.roofLength': 1.05, 'cabin.roofCrown': 0.04, 'cabin.tumblehome': 20,
     'cabin.cPillarWidth': 0.16, 'cabin.bPillar': 0.5,
     'rear.tailType': 'notchback', 'rear.windowAngle': 26, 'rear.deckHeight': 0.82, 'rear.deckLength': 0.42, 'rear.ducktail': 0.015,
@@ -212,7 +212,7 @@ const PRESETS: Record<string, Values> = {
     'nose.faceLean': 22,
     'size.length': 4.8, 'size.width': 1.84, 'size.height': 1.36, 'size.wheelbase': 2.84, 'size.frontOverhang': 0.93,
     'size.rideHeight': 0.14, 'layout.doors': '4',
-    'nose.height': 0.36, 'nose.hoodSlope': 7,
+    'nose.height': 0.4, 'nose.hoodSlope': 5,
     'cabin.windscreenAngle': 29, 'cabin.aPillar': 0.72, 'cabin.roofLength': 2.15, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 18,
     'cabin.cPillarWidth': 0.1, 'cabin.bPillar': 0.4, 'cabin.roofTaper': 0.06,
     'rear.tailType': 'wagon', 'rear.windowAngle': 68, 'rear.deckHeight': 0.78, 'rear.deckLength': 0.02, 'rear.faceLean': 6,
