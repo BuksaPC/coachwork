@@ -45,6 +45,8 @@ export interface SimResult {
   axleSag: { front: number; rear: number };
   lowestBodyZ: number;
   notes: string[];
+  /** Final node positions (debugging / tests). */
+  finalPositions?: Map<string, Vec3>;
 }
 
 export function simulate(vehicle: BeamNGVehicle, opt: SimOptions): SimResult {
@@ -346,7 +348,8 @@ export function simulateLoaded(lv: LoadedVehicle, opt: SimOptions): SimResult {
     upright,
     axleSag,
     lowestBodyZ: lowest,
-    notes
+    notes,
+    finalPositions: new Map(ids.map((id, i) => [id, [x[i * 3], x[i * 3 + 1], x[i * 3 + 2]] as Vec3]))
   };
   return res;
 }

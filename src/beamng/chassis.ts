@@ -138,12 +138,9 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       for (let j = i + 1; j < list.length; j++) {
         const props: Props = { ...RIGID, breakGroup: `wheel_${name}` };
         if ((list[i] === ids.n2 && list[j] === ids.low) || (list[i] === ids.low && list[j] === ids.n2)) props.name = `axle_${name}`;
-        // on a steered solid axle the knuckle must rotate about the kingpin (low-up): no rigid beams across it
-        if (solid && steered) {
-          const kp = new Set([ids.low, ids.up]);
-          const rot = new Set([ids.n1, ids.n2, ids.tie, ids.arm]);
-          if (!((kp.has(list[i]) && rot.has(list[j])) || (rot.has(list[i]) && rot.has(list[j])) || (kp.has(list[i]) && kp.has(list[j])))) continue;
-        }
+        // A rigid knuckle pinned at the two kingpin nodes (low, up) still rotates about that line, so a steered
+        // solid axle keeps every pair too; only the low-up pair is left to the housing (avoids a duplicate beam).
+        if (solid && ((list[i] === ids.low && list[j] === ids.up) || (list[i] === ids.up && list[j] === ids.low))) continue;
         beam(list[i], list[j], props);
       }
     corners.push({ side, name, s, k: ids });
@@ -463,8 +460,8 @@ function buildRocker(
   if (n1[0] * s < 0) n1 = v3.scale(n1, -1);
   const bc1 = `${P}bc1${x}`,
     bc2 = `${P}bc2${x}`;
-  node(bc1, v3.add(piv, v3.scale(n1, r)), 1.5);
-  node(bc2, v3.add(piv, [0, 0, r]), 1.5);
+  node(bc1, v3.add(piv, v3.scale(n1, r)), 4);
+  node(bc2, v3.add(piv, [0, 0, r]), 4);
   const rig = { beamSpring: 2501000, beamDamp: 120, beamDeform: 80000, beamStrength: 300000 };
   for (const a of [bc1, bc2]) {
     part.beam(a, p1, rig);
