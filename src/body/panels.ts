@@ -1,0 +1,500 @@
+/**
+ * Default panel cuts, glass openings, recesses and trim regions, all as (u,v) regions.
+ *
+ * Most lines follow fixed stations/rows (so they are stable across sliders), lines given in metres along the car
+ * (door edges, B-pillar) are converted to u with a probe over the unsculpted surface.
+ */
+import type { PanelCut } from '../core/design';
+import type { MaterialId } from '../core/mesh';
+import { num, str, bool } from '../core/params';
+import { KH, NS, ROW, ST, type CageInfo } from './cage';
+import { stationUV } from './build';
+import type { SurfaceGrid } from './grid';
+import type { GlassPane, Op, Region, UV } from './mesher';
+
+const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** Queries on the unsculpted surface used to place cut lines given in metres. */
+export class Probe {
+  constructor(
+    readonly g: SurfaceGrid,
+    readonly info: CageInfo
+  ) {}
+  /** u where the line at parameter v first reaches y (front to back). */
+  uAtY(v: number, y: number): number {
+    const { U, V, pos, us, vs } = this.g;
+    let j = 0;
+    while (j < V - 1 && vs[j + 1] <= v) j++;
+    const j1 = (j + 1) % V;
+    const v1 = j1 === 0 ? 1 : vs[j1];
+    const t = clamp((v - vs[j]) / Math.max(1e-9, v1 - vs[j]), 0, 1);
+    const line = (jj: number) => {
+      for (let i = 0; i < U - 1; i++) {
+        const a = pos[(i * V + jj) * 3 + 1],
+          b = pos[((i + 1) * V + jj) * 3 + 1];
+        if (a <= y && b > y) return us[i] + ((us[i + 1] - us[i]) * (y - a)) / (b - a);
+      }
+      return y < pos[jj * 3 + 1] ? 0 : 1;
+    };
+    return lerp(line(j), line(j1), t);
+  }
+  /** v on the left side (rows 0..13) where the section at u reaches height z (search between rows k0..k1). */
+  vAtZ(u: number, z: number, k0: number, k1: number): number {
+    const { U, V, pos, us } = this.g;
+    let i = 0;
+    while (i < U - 2 && us[i + 1] <= u) i++;
+    const f = (V / 26) | 0;
+    const { sv } = stationUV();
+    let prev = pos[(i * V + k0 * f) * 3 + 2];
+    for (let k = k0 * f + 1; k <= k1 * f; k++) {
+      const zz = pos[(i * V + k) * 3 + 2];
+      if ((prev - z) * (zz - z) <= 0 && zz !== prev) {
+        const t = (z - prev) / (zz - prev);
+        const va = this.vOfLine(k - 1),
+          vb = this.vOfLine(k);
+        return lerp(va, vb, t);
+      }
+      prev = zz;
+    }
+    return z < pos[(i * V + k0 * f) * 3 + 2] ? sv[k0] : sv[k1];
+  }
+  vOfLine(j: number): number {
+    return this.g.vs[j];
+  }
+}
+
+const mirrorLoop = (loop: UV[]): UV[] => loop.map(([u, v]) => [u, 1 - v] as UV).reverse();
+
+export interface Layout2D {
+  cuts: PanelCut[];
+  ops: Op[];
+  panes: GlassPane[];
+}
+
+/** Row parameter: V(k) for the left side, Vm(k, t) between rows k and k+1. */
+const Vk = (k: number) => stationUV().sv[k];
+const Vm = (k: number, t: number) => lerp(Vk(k), Vk(Math.min(KH - 1, k + 1)), t);
+const Us = (s: number) => stationUV().su[clamp(s, 0, NS - 1)];
+const Um = (s: number, t: number) => lerp(Us(s), Us(s + 1), t);
+
+/** Rounded rectangle-ish loop helper (chamfered corners) in uv. */
+function chamfer(loop: UV[], c: number): UV[] {
+  if (c <= 0) return loop;
+  const out: UV[] = [];
+  const n = loop.length;
+  for (let i = 0; i < n; i++) {
+    const p = loop[(i + n - 1) % n],
+      q = loop[i],
+      r = loop[(i + 1) % n];
+    const d1 = Math.hypot(q[0] - p[0], q[1] - p[1]),
+      d2 = Math.hypot(r[0] - q[0], r[1] - q[1]);
+    const k1 = Math.min(c, d1 * 0.45) / (d1 || 1),
+      k2 = Math.min(c, d2 * 0.45) / (d2 || 1);
+    out.push([q[0] + (p[0] - q[0]) * k1, q[1] + (p[1] - q[1]) * k1], [q[0] + (r[0] - q[0]) * k2, q[1] + (r[1] - q[1]) * k2]);
+  }
+  return out;
+}
+
+interface DoorSpan {
+  id: string;
+  yFront: number;
+  yRear: number;
+  yRearTop: number;
+}
+
+/** Positions (metres) of doors, pillars and windows along the car. */
+function sideLayout(info: CageInfo) {
+  const P = info.values;
+  const n = (id: string) => num(P, id);
+  const [aF, aR] = info.arches;
+  const pins = info.pins;
+  const doors = str(P, 'layout.doors');
+  const open = info.open;
+  // side window (DLO) span
+  const dloFront = pins.cowl;
+  const cpw = n('cabin.cPillarWidth');
+  const dloRearTop = open ? pins.roofEnd : Math.max(pins.header + 0.2, pins.roofEnd - cpw * 0.6);
+  const dloRearBottom = open ? pins.roofEnd : clamp(pins.roofEnd - cpw + 0.55 * (pins.deckStart - pins.roofEnd), dloRearTop - 0.25, pins.deckStart - cpw * 0.7);
+  const yDF = Math.max(aF.y + aF.ra + 0.1, pins.cowl + 0.04) + n('panels.doorFront');
+  const archRearFront = aR.y - aR.ra - 0.07;
+  const spans: DoorSpan[] = [];
+  const bpw = n('cabin.bPillarWidth');
+  let bPillar = 0;
+  if (doors === '2') {
+    const len = clamp(1.12 * (n('size.length') / 4.45) + 0.05, 0.8, 1.6);
+    const yR = Math.min(yDF + len, archRearFront, dloRearBottom + 0.12) + n('panels.doorRear');
+    spans.push({ id: 'door_F', yFront: yDF, yRear: yR, yRearTop: Math.min(yR + 0.02, dloRearTop + 0.08) });
+    bPillar = yR;
+  } else if (doors === '4') {
+    const yB = lerp(yDF, Math.min(dloRearBottom, archRearFront), n('cabin.bPillar'));
+    bPillar = yB;
+    spans.push({ id: 'door_F', yFront: yDF, yRear: yB - bpw * 0.3, yRearTop: yB - bpw * 0.3 });
+    const yRr = Math.min(archRearFront, Math.max(yB + 0.45, dloRearBottom + 0.05)) + n('panels.doorRear');
+    spans.push({ id: 'door_R', yFront: yB + bpw * 0.5, yRear: yRr, yRearTop: Math.max(yB + 0.4, Math.min(yRr, dloRearTop + 0.06)) });
+  }
+  return { dloFront, dloRearTop, dloRearBottom, spans, bPillar, bpw, yDF };
+}
+
+export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout2D {
+  const info = probe.info;
+  const P = info.values;
+  const n = (id: string) => num(P, id);
+  const tail = info.tail;
+  const open = info.open;
+  const gap = n('details.panelGap');
+  const flange = n('details.flangeDepth');
+  const frameless = bool(P, 'panels.frameless') || open;
+  const side = sideLayout(info);
+  const vb = lerp(Vk(ROW.lip), Vk(ROW.rocker), 0.35 + 0.55 * n('panels.doorBottom'));
+  const vTopDoor = frameless ? Vm(ROW.belt, 0.75) : Vm(ROW.glassMid, 0.82);
+  const vHoodSide = Vm(ROW.belt, 0.4);
+  const vLip = Vm(ROW.sillBottom, 0.55);
+  const sampleV = (a: number, b: number, count: number) => Array.from({ length: count + 1 }, (_, i) => lerp(a, b, i / count));
+
+  // ------------------------------------------------------------------ cuts
+  const cuts: PanelCut[] = [];
+  const hingeDoor = str(P, 'layout.doorStyle');
+  // hood
+  {
+    const u0 = Um(ST.hoodFront, 0.15),
+      u1 = Um(ST.cowl - 1, 0.35);
+    const loop = chamfer(
+      [
+        [u0, vHoodSide],
+        [u1, vHoodSide],
+        [u1, 1 - vHoodSide],
+        [u0, 1 - vHoodSide]
+      ],
+      0.006
+    );
+    cuts.push({ id: 'hood', kind: 'hood', side: 'C', loop, hinge: 'rear', gap });
+  }
+  // front bumper (wraps the whole nose)
+  const vBL = lerp(Vk(ROW.rocker), Vk(ROW.belt), 0.25 + 0.6 * n('panels.bumperLineFront'));
+  const uBt = Um(ST.hoodFront, 0.6);
+  const uHf = Um(ST.hoodFront, 0.15);
+  {
+    const uU = Us(4),
+      u5 = Um(ST.fSupF, 0.5),
+      u6 = Um(ST.fArch0, 0.15);
+    const left: UV[] = [
+      [uU, Vk(1)],
+      [u5, Vk(1)],
+      [u5, Vk(ROW.lip)],
+      [u6, Vk(ROW.lip)],
+      [u6, vBL],
+      [uBt, vBL],
+      [uBt, vHoodSide],
+      [uHf, vHoodSide]
+    ];
+    const right = mirrorLoop(left);
+    const loop: UV[] = [[0, 0], [uU, 0], ...left, ...right, [uU, 1], [0, 1]];
+    cuts.push({ id: 'bumper_F', kind: 'bumper_front', side: 'C', loop, hinge: 'none', gap });
+  }
+  // rear bumper
+  const zBumper = info.zb(info.yR) + n('rear.bumperHeight');
+  const vBR = clamp(probe.vAtZ(Us(ST.tailFace), zBumper, ROW.floorEdge, ROW.belt), Vk(ROW.lip) + 0.01, Vk(ROW.belt) - 0.01);
+  {
+    const uU = Us(37),
+      u36 = Um(ST.rSupR - 1, 0.5),
+      u35 = Um(ST.rArch1, 0.85);
+    const left: UV[] = [
+      [uU, Vk(1)],
+      [u36, Vk(1)],
+      [u36, Vk(ROW.lip)],
+      [u35, Vk(ROW.lip)],
+      [u35, vBR],
+      [1, vBR]
+    ];
+    const loopL = left.slice().reverse();
+    // (1, vBR) -> ... -> (uU, V1) then underside to v=0
+    const loop: UV[] = [[1, 0], [1, vBR].slice() as UV, ...[]];
+    void loop;
+    const full: UV[] = [[uU, 0], ...left.slice(0, -1), [1, vBR], [1, 1 - vBR], ...mirrorLoop(left).slice(1), [uU, 1], [1, 1], [1, 0]];
+    void loopL;
+    cuts.push({ id: 'bumper_R', kind: 'bumper_rear', side: 'C', loop: full.reverse(), hinge: 'none', gap });
+  }
+  // trunk / hatch / tailgate
+  {
+    const vFace = lerp(Vk(ROW.belt), vBR, clamp(n('panels.trunkFace'), 0, 1)) + 0.004;
+    const vF = Math.max(vFace, vBR + 0.006);
+    const u39 = Us(ST.tailCorner);
+    let loop: UV[] | null = null;
+    let hinge: PanelCut['hinge'] = 'top';
+    const deckLen = info.pins.tailTop - info.pins.deckStart;
+    if (tail === 'bed') {
+      loop = [
+        [Um(ST.tailTop, 0.5), vF],
+        [1, vF],
+        [1, 1 - vF],
+        [Um(ST.tailTop, 0.5), 1 - vF]
+      ];
+      hinge = 'bottom';
+    } else if (open || tail === 'notchback' || (tail === 'fastback' && deckLen > 0.45)) {
+      const u0 = Um(ST.deckStart, 0.3);
+      loop = [
+        [u0, vHoodSide],
+        [u39, vHoodSide],
+        [u39, vF],
+        [1, vF],
+        [1, 1 - vF],
+        [u39, 1 - vF],
+        [u39, 1 - vHoodSide],
+        [u0, 1 - vHoodSide]
+      ];
+    } else {
+      // hatch / liftback / tailgate from the roof end
+      const u0 = Um(ST.roofEnd, 0.35);
+      const vs = Vm(ROW.glassMid, 0.55);
+      loop = [
+        [u0, vs],
+        [Us(ST.deckStart), Vm(ROW.glassBase, 0.2)],
+        [Us(ST.tailTop), vHoodSide],
+        [u39, vHoodSide],
+        [u39, vF],
+        [1, vF],
+        [1, 1 - vF],
+        [u39, 1 - vF],
+        [u39, 1 - vHoodSide],
+        [Us(ST.tailTop), 1 - vHoodSide],
+        [Us(ST.deckStart), 1 - Vm(ROW.glassBase, 0.2)],
+        [u0, 1 - vs]
+      ];
+    }
+    if (loop) cuts.push({ id: 'trunk', kind: 'trunk', side: 'C', loop, hinge, gap });
+  }
+  // doors
+  const doorHinge: PanelCut['hinge'] = hingeDoor === 'gullwing' ? 'gullwing' : hingeDoor === 'scissor' ? 'scissor' : 'front';
+  for (const d of side.spans) {
+    const vsF = sampleV(vb, vTopDoor, 8);
+    const front: UV[] = vsF.map((v) => [probe.uAtY(v, d.yFront), v]);
+    const rear: UV[] = vsF
+      .map((v) => {
+        const t = clamp((v - Vk(ROW.belt)) / Math.max(1e-6, vTopDoor - Vk(ROW.belt)), 0, 1);
+        return [probe.uAtY(v, lerp(d.yRear, d.yRearTop, t)), v] as UV;
+      })
+      .reverse();
+    const loop: UV[] = [...front.slice().reverse().reverse()];
+    const lp: UV[] = [front[0], rear[rear.length - 1], ...rear.slice(0, -1).reverse().reverse()];
+    void lp;
+    void loop;
+    // counter-clockwise: bottom front -> bottom rear -> up the rear edge -> top front -> down the front edge
+    const ccw: UV[] = [front[0], ...rear.slice().reverse(), ...front.slice(1).reverse()];
+    const fixed = ccw.filter((p, i) => i === 0 || Math.hypot(p[0] - ccw[i - 1][0], p[1] - ccw[i - 1][1]) > 1e-6);
+    const left = chamfer(fixed, 0.004);
+    cuts.push({ id: `${d.id}L`, kind: 'door', side: 'L', loop: left, hinge: doorHinge, gap });
+    cuts.push({ id: `${d.id}R`, kind: 'door', side: 'R', loop: mirrorLoop(left), hinge: doorHinge, gap });
+  }
+  // front fenders
+  {
+    const u6 = Um(ST.fArch0, 0.15);
+    const u13 = Um(ST.fSupR, 0.2);
+    const yDoor = side.spans.length ? side.spans[0].yFront : side.yDF;
+    const vsF = sampleV(vb, vHoodSide, 6);
+    const doorEdge: UV[] = vsF.map((v) => [probe.uAtY(v, yDoor), v]);
+    const left: UV[] = [
+      [u6, vLip],
+      [u13, vLip],
+      [u13, vb],
+      ...doorEdge,
+      [uBt, vHoodSide],
+      [uBt, vBL],
+      [u6, vBL]
+    ];
+    cuts.push({ id: 'fender_FL', kind: 'fender', side: 'L', loop: left, hinge: 'none', gap });
+    cuts.push({ id: 'fender_FR', kind: 'fender', side: 'R', loop: mirrorLoop(left), hinge: 'none', gap });
+  }
+
+  const cuts2 = cutsIn && cutsIn.length ? cutsIn : cuts;
+
+  // ------------------------------------------------------------------ glass
+  const panes: GlassPane[] = [];
+  const ops: Op[] = [];
+  const holes: { name: string; region: Region; doorOf?: string }[] = [];
+  const apw = n('cabin.aPillarWidth');
+  const vRail = Vk(ROW.rail);
+  // windscreen
+  {
+    const fAp = clamp(apw / 0.22, 0.12, 0.9);
+    const vL = lerp(vRail, Vk(ROW.roofSide), fAp);
+    const u0 = Um(ST.cowl, 0.12),
+      u1 = Um(ST.header - 1, open ? 0.85 : 0.72);
+    holes.push({
+      name: 'glass_windscreen',
+      region: {
+        loops: [
+          chamfer(
+            [
+              [u0, vL],
+              [u1, vL],
+              [u1, 1 - vL],
+              [u0, 1 - vL]
+            ],
+            0.008
+          )
+        ]
+      }
+    });
+  }
+  if (!open) {
+    const cpw = n('cabin.cPillarWidth');
+    // rear window
+    if (tail === 'bed') {
+      const vL = Vm(ROW.rail, 0.45);
+      holes.push({
+        name: 'glass_rear',
+        region: { loops: [chamfer([[Um(ST.roofEnd, 0.2), vL], [Um(ST.roofEnd, 0.8), vL], [Um(ST.roofEnd, 0.8), 1 - vL], [Um(ST.roofEnd, 0.2), 1 - vL]], 0.003)] }
+      });
+    } else {
+      const fC = clamp(cpw / 0.4, 0.15, 0.85);
+      const vL = lerp(vRail, Vk(ROW.roofSide), fC * 0.8);
+      const u0 = Um(ST.roofEnd, 0.3),
+        u1 = Um(ST.deckStart - 1, 0.75);
+      holes.push({ name: 'glass_rear', region: { loops: [chamfer([[u0, vL], [u1, vL], [u1, 1 - vL], [u0, 1 - vL]], 0.008)] } });
+    }
+    // side windows: split by the door spans
+    const vbG = Vm(ROW.glassBase, 0.22);
+    const vtG = Vm(ROW.glassMid, 0.62);
+    const vsG = sampleV(vbG, vtG, 6);
+    const edge = (y0: number, y1: number): UV[] => vsG.map((v, i) => [probe.uAtY(v, lerp(y0, y1, i / (vsG.length - 1))), v]);
+    const win = (name: string, yF0: number, yF1: number, yR0: number, yR1: number, doorOf?: string) => {
+      const fr = edge(yF0, yF1);
+      const rr = edge(yR0, yR1);
+      const loop: UV[] = [fr[0], rr[0], ...rr.slice(1), ...fr.slice(1).reverse()];
+      // reorder to ccw: bottom-front, bottom-rear, up rear, back along top, down front
+      const ccw: UV[] = [fr[0], ...rr, ...fr.slice(1).reverse()];
+      void loop;
+      if (rr[0][0] - fr[0][0] < 0.004 && rr[rr.length - 1][0] - fr[fr.length - 1][0] < 0.004) return;
+      holes.push({ name, region: { loops: [chamfer(ccw, 0.005)] }, doorOf });
+    };
+    const frame = 0.035;
+    const doorsL = cuts2.filter((c) => c.kind === 'door' && c.side === 'L');
+    const fDoor = side.spans[0];
+    const rDoor = side.spans[1];
+    const yFront0 = side.dloFront + 0.02;
+    const qw = bool(P, 'cabin.quarterWindow');
+    if (fDoor) {
+      const yB = fDoor.yRear - frame;
+      win('glass_side_FL', Math.max(yFront0, fDoor.yFront + frame), side.dloFront + 0.01, yB, Math.min(yB, fDoor.yRearTop - frame), doorsL[0]?.id);
+      if (rDoor) {
+        win('glass_side_RL', rDoor.yFront + frame, rDoor.yFront + frame, Math.min(rDoor.yRear - frame, side.dloRearBottom), Math.min(rDoor.yRearTop - frame, side.dloRearTop), doorsL[1]?.id);
+        if (qw && side.dloRearBottom - rDoor.yRear > 0.12) win('glass_quarter_L', rDoor.yRear + frame, rDoor.yRearTop + frame, side.dloRearBottom, side.dloRearTop);
+      } else if (qw) {
+        win('glass_quarter_L', fDoor.yRear + side.bpw, Math.min(fDoor.yRearTop, side.dloRearTop - 0.15) + side.bpw, side.dloRearBottom, side.dloRearTop);
+      }
+    } else {
+      win('glass_side_L', yFront0, side.dloFront + 0.01, side.dloRearBottom, side.dloRearTop);
+    }
+    // mirror side windows
+    const leftWins = holes.filter((h) => h.name.endsWith('L') && h.name.startsWith('glass_'));
+    for (const h of leftWins) {
+      const loops = (h.region as { loops: UV[][] }).loops.map(mirrorLoop);
+      holes.push({ name: h.name.slice(0, -1) + 'R', region: { loops }, doorOf: h.doorOf ? h.doorOf.slice(0, -1) + 'R' : undefined });
+    }
+  }
+  const glassMat: MaterialId = 'glass';
+  for (const h of holes) {
+    ops.push({ type: 'hole', region: h.region, sealDepth: 0.022, sealMaterial: 'trim_black' });
+    let part = 'glass';
+    if (h.doorOf) part = h.doorOf;
+    else if (h.name === 'glass_rear') {
+      const tr = cuts2.find((c) => c.kind === 'trunk');
+      if (tr && containsCentroid(tr.loop, (h.region as { loops: UV[][] }).loops[0])) part = partName(tr);
+    }
+    panes.push({ name: h.name, part, region: h.region, overlap: 0.014, inset: 0.008, material: glassMat });
+  }
+
+  // ------------------------------------------------------------------ panels
+  for (const c of cuts2) {
+    if (!c.loop || c.loop.length < 3) continue;
+    ops.push({ type: 'panel', region: { loops: [c.loop] }, part: partName(c), gap: Math.max(0.001, c.gap || gap), depth: flange });
+  }
+
+  // ------------------------------------------------------------------ recesses
+  const grille = n('nose.grilleSize');
+  if (grille > 0.02) {
+    const c = n('nose.grilleHeight');
+    const vMid = lerp(Vk(ROW.rocker) + 0.01, vBL + 0.02, c);
+    const h = 0.03 + 0.05 * grille;
+    const va = clamp(vMid - h * 0.5, Vk(ROW.lip) + 0.01, vHoodSide - 0.03),
+      vb2 = clamp(vMid + h * 0.5, va + 0.01, vHoodSide - 0.012);
+    const uw = Um(ST.noseFace, 0.3 + 0.65 * grille);
+    const lp: UV[] = chamfer([[0, va], [uw, va], [uw, vb2], [0, vb2]], 0.004);
+    ops.push({ type: 'recess', region: { loops: [lp, mirrorLoop(lp)] }, depth: n('details.grilleDepth'), material: 'grille_mesh' });
+  }
+  const intake = n('nose.intakeSize');
+  if (intake > 0.02) {
+    const va = Vm(ROW.sillBottom, 0.9),
+      vb2 = lerp(va, Vk(ROW.rocker), 0.35 + 0.55 * intake);
+    const uw = Um(ST.noseFace, 0.25 + 0.7 * intake);
+    const lp: UV[] = chamfer([[0, va], [uw, va], [uw, vb2], [0, vb2]], 0.004);
+    ops.push({ type: 'recess', region: { loops: [lp, mirrorLoop(lp)] }, depth: 0.04, material: 'grille_mesh' });
+  }
+  if (n('sides.sideIntake') > 0.015) {
+    const aR = info.arches[1];
+    const y1 = aR.y - aR.ra - 0.13,
+      y0 = y1 - n('sides.intakeLength') * 0.8;
+    const va = Vm(ROW.rocker, 0.6),
+      vb2 = Vm(ROW.char, 0.7);
+    const lp: UV[] = chamfer([[probe.uAtY(va, y0 + 0.15), va], [probe.uAtY(va, y1), va], [probe.uAtY(vb2, y1), vb2], [probe.uAtY(vb2, y0), vb2]], 0.004);
+    ops.push({ type: 'recess', region: { loops: [lp, mirrorLoop(lp)] }, depth: 0.06, material: 'trim_black' });
+  }
+
+  // ------------------------------------------------------------------ materials
+  const vUnder = Vm(ROW.floorEdge, 0.6);
+  ops.push({ type: 'material', region: { fn: (_u, v) => (Math.min(v, 1 - v) - vUnder) * 4 }, material: 'trim_black', cellwise: true });
+  // wheel well liners: below the lip inside the arch stations
+  const vLiner = Vm(ROW.sillBottom, 0.82);
+  const wells: [number, number][] = [
+    [Um(ST.fSupF, 0.3), Um(ST.fSupR - 1, 0.7)],
+    [Um(ST.rSupF, 0.3), Um(ST.rSupR - 1, 0.7)]
+  ];
+  ops.push({
+    type: 'material',
+    region: {
+      fn: (u, v) => {
+        const vv = Math.min(v, 1 - v);
+        let best = 1;
+        for (const [a, b] of wells) best = Math.min(best, Math.max(a - u, u - b));
+        return Math.max(best * 6, (vv - vLiner) * 4);
+      }
+    },
+    material: 'trim_black',
+    cellwise: true
+  });
+  if (bool(P, 'layout.lowerTrim')) {
+    const vT = Vm(ROW.lip, 0.75);
+    ops.push({ type: 'material', region: { fn: (_u, v) => (Math.min(v, 1 - v) - vT) * 4 }, material: 'trim_black', cellwise: true });
+  }
+  if (bool(P, 'layout.twoToneRoof') && !open) {
+    const u0 = Um(ST.header, 0.05),
+      u1 = Um(ST.roofEnd, 0.1);
+    const vR = Vm(ROW.rail, 0.35);
+    ops.push({ type: 'material', region: { loops: [[[u0, vR], [u1, vR], [u1, 1 - vR], [u0, 1 - vR]]] }, material: 'paint2' });
+  }
+
+  return { cuts, ops, panes };
+}
+
+export function partName(c: PanelCut): string {
+  return c.id;
+}
+
+function containsCentroid(loop: [number, number][], other: [number, number][]): boolean {
+  let cu = 0,
+    cv = 0;
+  for (const p of other) {
+    cu += p[0];
+    cv += p[1];
+  }
+  cu /= other.length;
+  cv /= other.length;
+  let inside = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const a = loop[i],
+      b = loop[j];
+    if (a[1] > cv !== b[1] > cv && cu < ((b[0] - a[0]) * (cv - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}

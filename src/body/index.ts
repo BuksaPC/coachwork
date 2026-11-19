@@ -1,55 +1,200 @@
 /**
- * STUB — replaced by the body module. Public API (keep these names and signatures):
- *   BODY_TYPES, bodyParamDefs, bodyPreset(type), buildBody(design), applyBrush(design, body, stroke), defaultCuts(design)
+ * Body module: a subdivision-surface car body driven by sliders and freeform sculpt, split into panels.
+ *
+ * Public API: BODY_TYPES, bodyParamDefs, bodyPreset(type), buildBody(design, opts?), applyBrush(design, body, stroke),
+ * moveCagePoints(design, body, indices, delta, symmetric), defaultCuts(design), BrushKind, BrushStroke.
+ * See docs/body.md.
  */
-import type { BodyResult } from '../core/contracts';
-import type { CarDesign, PanelCut, SculptLayer, Values } from '../core/design';
-import type { ParamDef } from '../core/params';
-import type { Vec3 } from '../core/mesh';
-import { box } from '../core/shapes';
-import { mockSurface } from '../core/mock-surface';
+import type { BodyResult, PanelInfo } from '../core/contracts';
+import type { CarDesign, PanelCut, SculptLayer } from '../core/design';
+import type { MeshData, Vec3 } from '../core/mesh';
+import { NS, RING } from './cage';
+import { buildShape, SCULPT_LEVEL, TOPOLOGY, type ShapeBuild } from './build';
+import { computeLayout } from './layout';
+import { buildMeshes } from './mesher';
+import { computeLayout2D, partName, Probe } from './panels';
+import { brush, moveCage, type BrushStroke } from './sculpt';
+import { makeSurface } from './surface';
 
-export const BODY_TYPES: { id: string; label: string }[] = [{ id: 'coupe', label: 'Coupe' }];
+export { BODY_TYPES, bodyParamDefs, bodyPreset, TAIL_TYPES } from './params';
+export type { BrushKind, BrushStroke } from './sculpt';
+export { TOPOLOGY as SCULPT_TOPOLOGY } from './build';
 
-export const bodyParamDefs: ParamDef[] = [
-  { kind: 'number', id: 'size.wheelbase', label: 'Wheelbase', group: 'Size', min: 1.5, max: 4.5, step: 0.01, default: 2.65, unit: 'm', softMin: 2, softMax: 3.4 }
-];
-
-export function bodyPreset(_type: string): Values {
-  return { 'size.wheelbase': 2.65 };
+export interface BuildBodyOptions {
+  /** 'preview' (default) for interactive editing, 'export' for one more subdivision level. */
+  quality?: 'preview' | 'export';
 }
 
-export type BrushKind = 'grab' | 'smooth' | 'inflate' | 'flatten' | 'crease' | 'pinch';
+// level-2 shape data behind a BodyResult, reused by the brushes
+const cache = new WeakMap<BodyResult, ShapeBuild>();
 
-export interface BrushStroke {
-  kind: BrushKind;
-  /** World-space hit point and normal under the cursor at the stroke start. */
-  point: Vec3;
-  normal: Vec3;
-  /** For grab: world-space drag delta since the stroke start. Others: ignored. */
-  delta: Vec3;
-  radius: number; // metres
-  strength: number; // 0..1
-  symmetric: boolean;
-  /** Invert the brush (e.g. deflate, sharpen). */
-  invert: boolean;
+function probeFor(sb: ShapeBuild): Probe {
+  const { U, V, us, vs } = sb.grid;
+  return new Probe({ U, V, pos: sb.base, nrm: sb.grid.nrm, us, vs }, sb.cage.info);
 }
 
-export function buildBody(_design: CarDesign): BodyResult {
-  const surface = mockSurface();
-  return {
-    meshes: [box('body_shell', 'body', 'paint', surface.bounds.min, surface.bounds.max)],
-    surface,
-    panels: [],
-    cage: { positions: new Float32Array(), edges: new Uint32Array() },
-    warnings: ['Body module not built yet (stub)']
+/** Default panel cut lines of the design (doors, hood, trunk/hatch/tailgate, bumpers, front fenders). */
+export function defaultCuts(design: CarDesign): PanelCut[] {
+  const sb = buildShape({ ...design, body: { ...design.body, sculpt: { topology: '', offsets: {} } } }, 1);
+  return computeLayout2D(probeFor(sb), null).cuts;
+}
+
+export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyResult {
+  const level = opts.quality === 'export' ? SCULPT_LEVEL + 1 : SCULPT_LEVEL;
+  const sb = buildShape(design, level);
+  const warnings = [...sb.warnings];
+  const userCuts = Array.isArray(design.body.cuts) && design.body.cuts.length ? design.body.cuts : null;
+  const l2 = computeLayout2D(probeFor(sb), userCuts);
+  const cuts = userCuts ?? l2.cuts;
+  const { meshes } = buildMeshes(sb.grid, l2.ops, l2.panes);
+  const layout = computeLayout(sb.cage.info, sb.grid);
+  const surface = makeSurface(sb.grid, layout);
+  const panels = panelInfos(cuts, meshes, surface.pointAt);
+  if (sb.pushed > 0 && sb.sculptApplied) warnings.push(`Sculpt pushed ${sb.pushed} points out of the wheel clearance`);
+  const result: BodyResult = { meshes, surface, panels, cage: cageOut(sb), warnings };
+  if (level === SCULPT_LEVEL) cache.set(result, sb);
+  return result;
+}
+
+function shapeFor(design: CarDesign, body: BodyResult): ShapeBuild {
+  return cache.get(body) ?? buildShape(design, SCULPT_LEVEL);
+}
+
+/**
+ * Applies one brush dab and returns the new sculpt layer. Grab is evaluated against the given design/body (call it
+ * with the design from the stroke start and the cumulative drag delta); the other brushes are incremental dabs.
+ */
+export function applyBrush(design: CarDesign, body: BodyResult, stroke: BrushStroke): SculptLayer {
+  return brush(design, shapeFor(design, body), stroke);
+}
+
+/**
+ * Moves control-cage points (indices into BodyResult.cage.positions / 3) by a world-space delta, as sculpt.
+ * Like grab, call it with the design from the drag start and the cumulative delta.
+ */
+export function moveCagePoints(design: CarDesign, body: BodyResult, indices: number[], delta: Vec3, symmetric: boolean): SculptLayer {
+  return moveCage(design, shapeFor(design, body), indices, delta, symmetric);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+function cageOut(sb: ShapeBuild): { positions: Float32Array; edges: Uint32Array } {
+  const positions = new Float32Array(NS * RING * 3);
+  const { U, V, pos } = sb.grid;
+  const f = (U - 1) / (NS - 1);
+  // show the cage moved along with the sculpt: displacement of the matching fine vertex, scaled by the
+  // approximate self-response of a cage point under two subdivision levels
+  const selfW = (s: number, m: number) => {
+    const w1 = (sh: number) => (sh >= 2 ? 1 : sh <= 0 ? 0.6875 : 0.6875 + (1 - 0.6875) * (sh / 2));
+    return w1(sb.cage.sharpU[s * RING + m]) * w1(sb.cage.sharpV[s * RING + m]);
   };
+  for (let s = 0; s < NS; s++)
+    for (let m = 0; m < RING; m++) {
+      const c = s * RING + m;
+      const g = (s * f * V + m * (V / RING)) * 3;
+      for (let k = 0; k < 3; k++) {
+        const d = sb.sculptApplied ? (pos[g + k] - sb.base[g + k]) / Math.max(0.3, Math.min(1, selfW(s, m) * (f === 4 ? 1 : 1))) : 0;
+        positions[c * 3 + k] = sb.cage.pos[c * 3 + k] + d;
+      }
+    }
+  const edges: number[] = [];
+  for (let s = 0; s < NS; s++)
+    for (let m = 0; m < RING; m++) {
+      edges.push(s * RING + m, s * RING + ((m + 1) % RING));
+      if (s < NS - 1) edges.push(s * RING + m, (s + 1) * RING + m);
+    }
+  return { positions, edges: new Uint32Array(edges) };
 }
 
-export function applyBrush(design: CarDesign, _body: BodyResult, _stroke: BrushStroke): SculptLayer {
-  return design.body.sculpt;
+type PointAt = (u: number, v: number) => { position: Vec3; normal: Vec3 };
+
+function panelInfos(cuts: PanelCut[], meshes: MeshData[], pointAt: PointAt): PanelInfo[] {
+  const out: PanelInfo[] = [];
+  for (const c of cuts) {
+    const id = partName(c);
+    const own = meshes.filter((m) => m.part === id);
+    if (!own.length) continue;
+    const min: Vec3 = [Infinity, Infinity, Infinity],
+      max: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const m of own)
+      for (let i = 0; i < m.positions.length; i += 3)
+        for (let k = 0; k < 3; k++) {
+          min[k] = Math.min(min[k], m.positions[i + k]);
+          max[k] = Math.max(max[k], m.positions[i + k]);
+        }
+    const side: PanelInfo['side'] = c.side === 'LR' ? 'L' : c.side;
+    const info: PanelInfo = { id, kind: c.kind, side, hinge: c.hinge, bounds: { min, max } };
+    const axis = hingeAxis(c, pointAt);
+    if (axis) info.hingeAxis = axis;
+    out.push(info);
+  }
+  return out;
 }
 
-export function defaultCuts(_design: CarDesign): PanelCut[] {
-  return [];
+/** Extreme u of the loop along the line v (crossings), or null. */
+function uAt(loop: [number, number][], v: number, pick: 'min' | 'max'): number | null {
+  let best: number | null = null;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const a = loop[i],
+      b = loop[j];
+    if (a[1] > v !== b[1] > v) {
+      const u = a[0] + ((b[0] - a[0]) * (v - a[1])) / (b[1] - a[1]);
+      if (best === null || (pick === 'min' ? u < best : u > best)) best = u;
+    }
+  }
+  return best;
 }
+
+function hingeAxis(c: PanelCut, pointAt: PointAt): [Vec3, Vec3] | undefined {
+  if (c.hinge === 'none' || !c.loop || c.loop.length < 3) return undefined;
+  let v0 = Infinity,
+    v1 = -Infinity,
+    u0 = Infinity,
+    u1 = -Infinity;
+  for (const [u, v] of c.loop) {
+    v0 = Math.min(v0, v);
+    v1 = Math.max(v1, v);
+    u0 = Math.min(u0, u);
+    u1 = Math.max(u1, u);
+  }
+  const inset = (p: { position: Vec3; normal: Vec3 }): Vec3 => [p.position[0] - p.normal[0] * 0.02, p.position[1] - p.normal[1] * 0.02, p.position[2] - p.normal[2] * 0.02];
+  const at = (v: number, pick: 'min' | 'max') => {
+    const u = uAt(c.loop, v, pick);
+    return u === null ? null : inset(pointAt(u, v));
+  };
+  const centred = c.side === 'C';
+  const span = v1 - v0;
+  const vs = centred ? [0.5 - 0.4 * (0.5 - v0), 0.5 + 0.4 * (v1 - 0.5)] : [v0 + 0.15 * span, v0 + 0.7 * span];
+  switch (c.hinge) {
+    case 'front':
+    case 'top': {
+      const a = at(vs[0], 'min'),
+        b = at(vs[1], 'min');
+      return a && b ? [a, b] : undefined;
+    }
+    case 'rear': {
+      const a = at(vs[0], 'max'),
+        b = at(vs[1], 'max');
+      return a && b ? [a, b] : undefined;
+    }
+    case 'bottom': {
+      const a = at(v0 + 0.002, 'min'),
+        b = at(v1 - 0.002, 'min');
+      return a && b ? [a, b] : undefined;
+    }
+    case 'gullwing': {
+      const a = inset(pointAt(u0 + 0.2 * (u1 - u0), 0.5)),
+        b = inset(pointAt(u0 + 0.8 * (u1 - u0), 0.5));
+      return [a, b];
+    }
+    case 'scissor': {
+      const a = at(v0 + 0.1 * span, 'min');
+      if (!a) return undefined;
+      const sx = a[0] >= 0 ? -1 : 1;
+      return [a, [a[0] + sx * 0.3, a[1], a[2]]];
+    }
+  }
+  return undefined;
+}
+
+export { TOPOLOGY };
