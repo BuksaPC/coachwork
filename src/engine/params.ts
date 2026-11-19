@@ -1,0 +1,108 @@
+/** Engine designer parameter definitions. Lengths are stored in metres, volumes in litres. */
+import type { ChoiceParam, NumberParam, ParamDef, ParamValue } from '../core/params';
+
+type V = Record<string, ParamValue>;
+const opt = (...pairs: string[]): { value: string; label: string }[] =>
+  pairs.map((p) => {
+    const i = p.indexOf(':');
+    return { value: p.slice(0, i), label: p.slice(i + 1) };
+  });
+
+const TURBO_ASP = ['turbo', 'twin_turbo', 'twin_scroll', 'sequential', 'compound', 'quad_turbo', 'twincharge'];
+const SC_ASP = ['roots', 'twin_screw', 'centrifugal', 'twincharge'];
+const PD_ASP = ['roots', 'twin_screw', 'twincharge'];
+const g = (v: V, id: string): string => String(v[id]);
+const isRotary = (v: V) => g(v, 'layout.type') === 'rotary';
+const isRecip = (v: V) => g(v, 'layout.type') !== 'rotary';
+const forced = (v: V) => g(v, 'ind.aspiration') !== 'na';
+
+const num = (p: Omit<NumberParam, 'kind'>): NumberParam => ({ kind: 'number', ...p });
+const choice = (p: Omit<ChoiceParam, 'kind'>): ChoiceParam => ({ kind: 'choice', ...p });
+
+export const engineParamDefs: ParamDef[] = [
+  // ------------------------------------------------------------------------------------------------- Layout
+  choice({ id: 'layout.type', label: 'Layout', group: 'Layout', default: 'inline', help: 'Cylinder arrangement',
+    options: opt('inline:Inline', 'v:V', 'flat:Flat (boxer)', 'w:W', 'vr:VR (narrow staggered V)', 'rotary:Rotary (Wankel)', 'single:Single cylinder') }),
+  num({ id: 'layout.cylinders', label: 'Cylinders', group: 'Layout', min: 1, max: 16, step: 1, default: 4, softMin: 2, softMax: 12,
+    help: 'Snapped to what the layout allows (V: even, flat: even up to 12, W: 8/12/16/18, VR: 5-8)',
+    visible: (v) => !['rotary', 'single'].includes(g(v, 'layout.type')) }),
+  num({ id: 'layout.bankAngle', label: 'Bank angle', group: 'Layout', min: 15, max: 180, step: 1, default: 90, unit: '°', softMin: 40, softMax: 120,
+    help: 'Angle between the cylinder banks', visible: (v) => ['v', 'w'].includes(g(v, 'layout.type')) }),
+  choice({ id: 'layout.crank', label: 'V8 crank', group: 'Layout', default: 'crossplane',
+    options: opt('crossplane:Cross-plane (rumble)', 'flatplane:Flat-plane (scream)'),
+    visible: (v) => ['v', 'flat'].includes(g(v, 'layout.type')) && Number(v['layout.cylinders']) >= 7 && Number(v['layout.cylinders']) <= 9 }),
+  choice({ id: 'layout.fire', label: 'Firing', group: 'Layout', default: 'even',
+    options: opt('even:Even-fire (split pins)', 'odd:Odd-fire'),
+    help: 'Odd-fire gives an uneven exhaust beat',
+    visible: (v) => g(v, 'layout.type') === 'v' && [6, 10].includes(Number(v['layout.cylinders'])) }),
+  num({ id: 'rotary.rotors', label: 'Rotors', group: 'Layout', min: 1, max: 4, step: 1, default: 2, visible: isRotary }),
+  num({ id: 'rotary.size', label: 'Chamber volume per rotor', group: 'Layout', min: 0.1, max: 1.5, step: 0.01, default: 0.654, unit: 'cc',
+    displayScale: 1000, softMin: 0.25, softMax: 1.0, visible: isRotary }),
+
+  // ------------------------------------------------------------------------------------------------- Bottom end
+  num({ id: 'bottom.bore', label: 'Bore', group: 'Bottom end', min: 0.03, max: 0.2, step: 0.0005, default: 0.086, unit: 'mm', displayScale: 1000, softMin: 0.055, softMax: 0.115, visible: isRecip }),
+  num({ id: 'bottom.stroke', label: 'Stroke', group: 'Bottom end', min: 0.03, max: 0.25, step: 0.0005, default: 0.086, unit: 'mm', displayScale: 1000, softMin: 0.045, softMax: 0.11, visible: isRecip }),
+  num({ id: 'bottom.deck', label: 'Deck height', group: 'Bottom end', min: 0.1, max: 0.45, step: 0.001, default: 0.225, unit: 'mm', displayScale: 1000, softMin: 0.17, softMax: 0.32,
+    help: 'Crank centre to block deck; sets rod length (rod ratio)', visible: isRecip, advanced: true }),
+  num({ id: 'bottom.compression', label: 'Compression ratio', group: 'Bottom end', min: 4, max: 30, step: 0.1, default: 10.5, unit: ':1', softMin: 7, softMax: 19 }),
+  choice({ id: 'bottom.block', label: 'Block material', group: 'Bottom end', default: 'aluminium',
+    options: opt('iron:Cast iron', 'aluminium:Aluminium', 'cgi:Compacted graphite iron', 'magnesium:Magnesium') }),
+  choice({ id: 'bottom.crank', label: 'Crankshaft', group: 'Bottom end', default: 'forged', options: opt('cast:Cast', 'forged:Forged steel', 'billet:Billet'), visible: isRecip }),
+  choice({ id: 'bottom.rods', label: 'Connecting rods', group: 'Bottom end', default: 'forged', options: opt('cast:Cast', 'forged:Forged steel', 'titanium:Titanium'), visible: isRecip }),
+  choice({ id: 'bottom.pistons', label: 'Pistons', group: 'Bottom end', default: 'hypereutectic', options: opt('cast:Cast', 'hypereutectic:Hypereutectic', 'forged:Forged'), visible: isRecip }),
+  { kind: 'boolean', id: 'bottom.balance', label: 'Balance shafts', group: 'Bottom end', default: false, help: 'Smoother, slightly heavier and more friction', visible: isRecip },
+
+  // ------------------------------------------------------------------------------------------------- Top end
+  choice({ id: 'top.head', label: 'Head material', group: 'Top end', default: 'aluminium', options: opt('iron:Cast iron', 'aluminium:Aluminium', 'magnesium:Magnesium'), visible: isRecip }),
+  choice({ id: 'top.valvetrain', label: 'Valvetrain', group: 'Top end', default: 'dohc',
+    options: opt('ohv:OHV pushrod', 'sohc:SOHC', 'dohc:DOHC', 'desmo:Desmodromic DOHC', 'pneumatic:Pneumatic (race)'), visible: isRecip }),
+  num({ id: 'top.valves', label: 'Valves per cylinder', group: 'Top end', min: 2, max: 5, step: 1, default: 4, softMin: 2, softMax: 5, visible: isRecip }),
+  choice({ id: 'top.vvt', label: 'Variable valve timing', group: 'Top end', default: 'none', options: opt('none:None', 'intake:Intake cam', 'both:Intake + exhaust'), visible: (v) => isRecip(v) && g(v, 'top.valvetrain') !== 'ohv' }),
+  { kind: 'boolean', id: 'top.vvl', label: 'Variable valve lift', group: 'Top end', default: false, help: 'Switches to a wild cam profile at high rpm', visible: isRecip },
+  choice({ id: 'top.cam', label: 'Cam profile', group: 'Top end', default: 'road', options: opt('economy:Economy', 'road:Road', 'sport:Sport', 'race:Race', 'extreme:Extreme'), visible: isRecip }),
+  choice({ id: 'top.springs', label: 'Valve springs', group: 'Top end', default: 'stock', options: opt('soft:Soft', 'stock:Stock', 'stiff:Stiff', 'race:Race'), visible: (v) => isRecip(v) && g(v, 'top.valvetrain') !== 'pneumatic' && g(v, 'top.valvetrain') !== 'desmo' }),
+
+  // ------------------------------------------------------------------------------------------------- Forced induction
+  choice({ id: 'ind.aspiration', label: 'Aspiration', group: 'Forced induction', default: 'na',
+    options: opt('na:Naturally aspirated', 'turbo:Single turbo', 'twin_turbo:Twin turbo', 'twin_scroll:Twin-scroll turbo', 'sequential:Sequential turbos', 'compound:Compound turbos',
+      'quad_turbo:Quad turbo', 'roots:Roots supercharger', 'twin_screw:Twin-screw supercharger', 'centrifugal:Centrifugal supercharger', 'twincharge:Turbo + supercharger') }),
+  num({ id: 'ind.turboSize', label: 'Compressor inducer size', group: 'Forced induction', min: 0.025, max: 0.14, step: 0.001, default: 0.05, unit: 'mm', displayScale: 1000, softMin: 0.035, softMax: 0.085,
+    help: 'Bigger = more peak flow but later spool (per turbo)', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) || g(v, 'ind.aspiration') === 'centrifugal' }),
+  num({ id: 'ind.turboAR', label: 'Turbine A/R', group: 'Forced induction', min: 0.3, max: 1.6, step: 0.01, default: 0.7, softMin: 0.4, softMax: 1.2, help: 'Small = quick spool, big = top-end flow', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) }),
+  num({ id: 'ind.boost', label: 'Max boost', group: 'Forced induction', min: 0.05, max: 5, step: 0.05, default: 1, unit: 'bar', softMin: 0.3, softMax: 2.5, help: 'Wastegate / bypass limit (gauge)', visible: forced }),
+  { kind: 'boolean', id: 'ind.extWastegate', label: 'External wastegate', group: 'Forced induction', default: false, help: 'Better boost control and flow', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) },
+  { kind: 'boolean', id: 'ind.bov', label: 'Blow-off valve', group: 'Forced induction', default: true, visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) },
+  { kind: 'boolean', id: 'ind.antiLag', label: 'Anti-lag', group: 'Forced induction', default: false, help: 'Keeps the turbine spinning off-throttle. Harsh on parts.', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) },
+  num({ id: 'ind.blowerSize', label: 'Blower displacement', group: 'Forced induction', min: 0.2, max: 7, step: 0.05, default: 1.7, unit: 'L/rev', softMin: 0.6, softMax: 4, visible: (v) => PD_ASP.includes(g(v, 'ind.aspiration')) }),
+  num({ id: 'ind.blowerPulley', label: 'Blower drive ratio', group: 'Forced induction', min: 0.5, max: 6, step: 0.05, default: 2, softMin: 1, softMax: 4.5, help: 'Blower revs per crank rev', visible: (v) => SC_ASP.includes(g(v, 'ind.aspiration')) }),
+  choice({ id: 'ind.intercooler', label: 'Intercooler', group: 'Forced induction', default: 'air_air', options: opt('none:None', 'air_air:Air-to-air', 'water_air:Water-to-air'), visible: forced }),
+  num({ id: 'ind.intercoolerSize', label: 'Intercooler size', group: 'Forced induction', min: 0.3, max: 2.5, step: 0.05, default: 1, softMin: 0.6, softMax: 1.6, visible: (v) => forced(v) && g(v, 'ind.intercooler') !== 'none' }),
+
+  // ------------------------------------------------------------------------------------------------- Intake
+  choice({ id: 'intake.type', label: 'Throttle arrangement', group: 'Intake', default: 'single', options: opt('single:Single throttle body', 'carbs:Carburettors', 'itb:Individual throttle bodies') }),
+  num({ id: 'intake.carbCount', label: 'Carburettors', group: 'Intake', min: 1, max: 8, step: 1, default: 2, visible: (v) => g(v, 'intake.type') === 'carbs' }),
+  num({ id: 'intake.barrels', label: 'Barrels per carb', group: 'Intake', min: 1, max: 4, step: 1, default: 2, visible: (v) => g(v, 'intake.type') === 'carbs' }),
+  num({ id: 'intake.runner', label: 'Runner length', group: 'Intake', min: 0.05, max: 0.9, step: 0.005, default: 0.3, unit: 'mm', displayScale: 1000, softMin: 0.12, softMax: 0.6, help: 'Long = low-rpm torque, short = high-rpm power' }),
+  num({ id: 'intake.plenum', label: 'Plenum volume', group: 'Intake', min: 0.1, max: 5, step: 0.05, default: 1, unit: '× disp.', softMin: 0.4, softMax: 2.5, visible: (v) => g(v, 'intake.type') !== 'itb' }),
+  choice({ id: 'intake.filter', label: 'Air filter', group: 'Intake', default: 'paper', options: opt('paper:Paper airbox', 'foam:Performance panel', 'cone:Open cone', 'none:None / trumpets') }),
+
+  // ------------------------------------------------------------------------------------------------- Fuel & ignition
+  choice({ id: 'fuel.system', label: 'Fuel system', group: 'Fuel & ignition', default: 'port', options: opt('carb:Carburettor', 'tbi:Throttle-body injection', 'port:Port injection', 'direct:Direct injection', 'port_direct:Port + direct') }),
+  choice({ id: 'fuel.type', label: 'Fuel', group: 'Fuel & ignition', default: 'gas95',
+    options: opt('gas91:Gasoline 91', 'gas95:Gasoline 95', 'gas98:Gasoline 98', 'gas100:Gasoline 100', 'race110:Race gasoline 110', 'e85:E85', 'methanol:Methanol', 'diesel:Diesel') }),
+  num({ id: 'fuel.mixture', label: 'Mixture richness', group: 'Fuel & ignition', min: 0.7, max: 1.4, step: 0.01, default: 1.0, softMin: 0.9, softMax: 1.2, help: '1.0 = tuned for power. Rich cools and protects, lean saves fuel.' }),
+  num({ id: 'fuel.timing', label: 'Ignition timing aggression', group: 'Fuel & ignition', min: -1, max: 1, step: 0.05, default: 0.25, softMin: -0.5, softMax: 0.8, help: '0.25 is near MBT; more risks knock' }),
+
+  // ------------------------------------------------------------------------------------------------- Exhaust
+  choice({ id: 'exh.manifold', label: 'Manifold', group: 'Exhaust', default: 'cast', options: opt('cast:Cast manifold', 'short:Short tubular headers', 'long:Long tubular headers', 'equal:Equal-length headers') }),
+  num({ id: 'exh.diameter', label: 'Pipe diameter', group: 'Exhaust', min: 0.03, max: 0.14, step: 0.0005, default: 0.055, unit: 'mm', displayScale: 1000, softMin: 0.04, softMax: 0.09 }),
+  num({ id: 'exh.cats', label: 'Catalytic converters', group: 'Exhaust', min: 0, max: 4, step: 1, default: 1 }),
+  choice({ id: 'exh.muffler', label: 'Muffler', group: 'Exhaust', default: 'stock', options: opt('stock:Stock', 'sport:Sport', 'straight:Straight-through', 'none:None') }),
+
+  // ------------------------------------------------------------------------------------------------- Other
+  choice({ id: 'misc.lube', label: 'Lubrication', group: 'Other', default: 'wet', options: opt('wet:Wet sump', 'dry:Dry sump') }),
+  num({ id: 'misc.cooling', label: 'Cooling capacity', group: 'Other', min: 0.4, max: 4, step: 0.05, default: 1, softMin: 0.7, softMax: 2.5, help: '1.0 is sized for a normal engine of this displacement' }),
+  num({ id: 'misc.redline', label: 'Redline / rev limiter', group: 'Other', min: 1500, max: 20000, step: 50, default: 6800, unit: 'rpm', softMin: 3000, softMax: 10000 }),
+  num({ id: 'misc.flywheel', label: 'Flywheel mass', group: 'Other', min: 1, max: 40, step: 0.5, default: 8, unit: 'kg', softMin: 3, softMax: 20 }),
+  num({ id: 'misc.tune', label: 'Build / tune quality', group: 'Other', min: 0.4, max: 1, step: 0.01, default: 0.85, softMin: 0.6, softMax: 1, unit: '%', displayScale: 100, help: 'Precision of assembly and calibration: power, friction and reliability' })
+];
