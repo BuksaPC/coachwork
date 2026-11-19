@@ -273,7 +273,7 @@ export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
     warnings.push(`Engine "${e.name}" doesn't fit: ${parts.join('; ')}.`);
   }
   const wheels = buildWheels(design, layout);
-  const fixtures = buildFixtures(design, body.surface);
+  const fixtures = buildFixtures(design, body.surface, body.panels);
   const interior = buildInterior(design, layout);
   const meshes = uniqueNames([...body.meshes, ...fixtures, ...wheels.meshes, ...active.meshes, ...interior]);
   const vehicle = buildVehicle({

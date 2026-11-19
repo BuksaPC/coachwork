@@ -288,7 +288,7 @@ describe('catalogue', () => {
       expect(v.label.length).toBeGreaterThan(2);
       expect(v.description?.length ?? 0).toBeGreaterThan(5);
     }
-    for (const x of ['front_lights', 'rear_lights', 'grilles', 'front_lips', 'spoilers', 'diffusers', 'side_skirts', 'mirrors', 'exhausts']) expect(FIXTURE_CATEGORIES.find((c) => c.id === x)!.exclusive).toBe(true);
+    for (const x of ['grilles', 'front_lips', 'spoilers', 'diffusers', 'side_skirts', 'mirrors', 'exhausts']) expect(FIXTURE_CATEGORIES.find((c) => c.id === x)!.exclusive).toBe(true);
   });
   it('preview meshes are valid for every variant', () => {
     for (const v of FIXTURE_VARIANTS) {
@@ -303,7 +303,9 @@ describe('catalogue', () => {
       const installed: FixtureInstance[] = [];
       const problems: string[] = [];
       for (const v of FIXTURE_VARIANTS) {
-        const insts = installFixture(v.id, surf, installed);
+        // This is the catalogue smoke test, not an attempt to install the entire catalogue on one car. Multi-install
+        // packing is exercised separately below with realistic sets of lamps.
+        const insts = installFixture(v.id, surf, []);
         if (insts.length === 0) problems.push(`${v.id}: does not install`);
         for (const i of insts) {
           if (fixtureCategoryOf(i) !== v.category) problems.push(`${i.id}: wrong category`);
@@ -330,14 +332,77 @@ describe('catalogue', () => {
     });
   it('exclusive installs replace the same category and keep ids unique', () => {
     const surf = surfaces.get('coupe')!;
-    const a = installFixture('hl_round', surf, []);
-    const b = installFixture('hl_wedge', surf, a);
-    expect(b.every((i) => fixtureCategoryOf(i) === 'front_lights')).toBe(true);
-    const c = installFixture('hl_round', surf, a); // same id allowed because the old one is replaced
+    const a = installFixture('mirror_classic', surf, []);
+    const b = installFixture('mirror_aero', surf, a);
+    expect(b.every((i) => fixtureCategoryOf(i) === 'mirrors')).toBe(true);
+    const c = installFixture('mirror_classic', surf, a); // same id allowed because the old one is replaced
     expect(c[0].id).toBe(a[0].id);
     const d1 = installFixture('flaps_rear', surf, a);
     const d2 = installFixture('flaps_rear', surf, [...a, ...d1]);
     expect(d2[0].id).not.toBe(d1[0].id);
-    expect(fixtureCategoryOf({ ...a[0], values: {} })).toBe('front_lights');
+    expect(fixtureCategoryOf({ ...a[0], values: {} })).toBe('mirrors');
+  });
+});
+
+describe('multiple lights and cut-away', () => {
+  it('front and rear light categories are non-exclusive; other exclusive categories stay unchanged', () => {
+    expect(FIXTURE_CATEGORIES.find((c) => c.id === 'front_lights')!.exclusive).toBe(false);
+    expect(FIXTURE_CATEGORIES.find((c) => c.id === 'rear_lights')!.exclusive).toBe(false);
+    expect(FIXTURE_CATEGORIES.find((c) => c.id === 'indicators_fog')!.exclusive).toBe(false);
+    expect(FIXTURE_CATEGORIES.find((c) => c.id === 'grilles')!.exclusive).toBe(true);
+  });
+  it('several headlights, taillights, indicators and fog lights get non-overlapping mirrored spots', () => {
+    for (const body of ['coupe', 'pickup', 'kei']) {
+      const surf = buildBody(createDefaultDesign(body)).surface;
+      for (const set of [['hl_round', 'hl_projector', 'hl_slim_led'], ['tl_cluster', 'tl_round_twin', 'tl_strip'], ['ind_lens', 'fog_round_black', 'fog_rect']]) {
+        let all: FixtureInstance[] = [];
+        for (const v of set) all = [...all, ...installFixture(v, surf, all)];
+        expect(all.length).toBe(set.length);
+        expect(all.every((f) => f.mirror)).toBe(true);
+        const bounds = all.map((f) => meshBounds(buildFixtures(design({ fixtures: [{ ...f, mirror: false }] }), surf)));
+        for (let i = 0; i < all.length; i++)
+          for (let j = i + 1; j < all.length; j++) {
+            const a = surf.pointAt(all[i].anchor.u, all[i].anchor.v).position,
+              b = surf.pointAt(all[j].anchor.u, all[j].anchor.v).position;
+            expect(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), `${body} ${all[i].id}/${all[j].id}`).toBeGreaterThan(0.08);
+            const overlapX = Math.min(bounds[i].max[0], bounds[j].max[0]) - Math.max(bounds[i].min[0], bounds[j].min[0]);
+            const overlapZ = Math.min(bounds[i].max[2], bounds[j].max[2]) - Math.max(bounds[i].min[2], bounds[j].min[2]);
+            expect(Math.min(overlapX, overlapZ), `${body} ${all[i].id}/${all[j].id} mesh overlap`).toBeLessThanOrEqual(0.002);
+          }
+      }
+    }
+  });
+  it('skips fixtures in circular, rotated rectangular and polygon holes on several bodies', () => {
+    for (const template of ['coupe', 'pickup', 'suv']) {
+      const d = createDefaultDesign(template);
+      const body = buildBody(d);
+      const surf = body.surface;
+      const hl = installFixture('hl_rect', surf, []);
+      const withFx = { ...d, fixtures: hl };
+      expect(buildFixtures(withFx, surf, body.panels).length).toBeGreaterThan(0);
+      const { u, v } = hl[0].anchor;
+      for (const hole of [
+        { id: 'circle', shape: 'circle' as const, center: { u, v }, size: [0.3, 0.2] as [number, number], rotation: 0, corner: 0, mirror: false, rim: 0.02 },
+        { id: 'rect', shape: 'rect' as const, center: { u, v }, size: [0.24, 0.1] as [number, number], rotation: 37, corner: 0.7, mirror: false, rim: 0.02 },
+        { id: 'slot', shape: 'slot' as const, center: { u, v }, size: [0.3, 0.08] as [number, number], rotation: -25, corner: 1, mirror: false, rim: 0.02 },
+        { id: 'mirrored', shape: 'rect' as const, center: { u, v: 1 - v }, size: [0.24, 0.12] as [number, number], rotation: 31, corner: 0.4, mirror: true, rim: 0.02 },
+        { id: 'poly', shape: 'polygon' as const, center: { u, v }, size: [0, 0] as [number, number], rotation: 0, corner: 0, mirror: false, rim: 0.02, loop: [[u - 0.03, v - 0.03], [u + 0.03, v - 0.03], [u + 0.03, v + 0.03], [u - 0.03, v + 0.03]] as [number, number][] }
+      ]) {
+        const holed = { ...withFx, body: { ...d.body, holes: [hole] } };
+        expect(buildFixtures(holed, surf, body.panels), `${template}/${hole.id}`).toHaveLength(0);
+      }
+    }
+  });
+  it('skips fixtures on removed panels on several bodies', () => {
+    for (const template of ['coupe', 'pickup', 'suv']) {
+      const d = createDefaultDesign(template);
+      const body = buildBody(d);
+      const surf = body.surface;
+      const onHood = installFixture('hood_scoop_ramp', surf, []);
+      expect(onHood).toHaveLength(1);
+      expect(buildFixtures({ ...d, fixtures: onHood }, surf, body.panels).length).toBeGreaterThan(0);
+      const gone = { ...d, fixtures: onHood, body: { ...d.body, removedPanels: ['hood'] } };
+      expect(buildFixtures(gone, surf, body.panels), template).toHaveLength(0);
+    }
   });
 });

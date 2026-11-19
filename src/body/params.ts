@@ -107,6 +107,36 @@ export const bodyParamDefs: ParamDef[] = [
     pct('cabin.headerRadius', 'Header roundness', 0, 1, 0.5),
     flag('cabin.quarterWindow', 'Rear quarter window', true)
   ]),
+  ...group('Pillars', [
+    m('pillars.a.base', 'A-pillar base position', -0.8, 0.8, 0, undefined, 'Fore/aft offset from the cowl'),
+    m('pillars.a.top', 'A-pillar top position / rake', -0.8, 0.8, 0, undefined, 'Fore/aft offset at the roof'),
+    mm('pillars.a.thickness', 'A-pillar thickness adjustment', -0.06, 0.3, 0),
+    m('pillars.b.base', 'B-pillar base position', -0.8, 0.8, 0),
+    m('pillars.b.top', 'B-pillar top position / rake', -0.8, 0.8, 0),
+    mm('pillars.b.thickness', 'B-pillar thickness adjustment', -0.08, 0.3, 0),
+    m('pillars.c.base', 'C-pillar base position', -0.8, 0.8, 0),
+    m('pillars.c.top', 'C-pillar top position / rake', -0.8, 0.8, 0),
+    mm('pillars.c.thickness', 'C-pillar thickness adjustment', -0.1, 0.45, 0),
+    m('pillars.d.base', 'D-pillar base position', -0.8, 0.8, 0, undefined, 'Used by long-roof wagon, van and SUV bodies'),
+    m('pillars.d.top', 'D-pillar top position / rake', -0.8, 0.8, 0),
+    mm('pillars.d.thickness', 'D-pillar thickness adjustment', -0.1, 0.45, 0),
+    flag('pillars.bPillarless', 'B-pillarless hardtop', false, 'Removes the B-pillar between adjoining side glass'),
+    ...(['a', 'b', 'c', 'd'] as const).flatMap((p) =>
+      (['L', 'R'] as const).flatMap((side) => [
+        adv(m(`pillars.${p}.base${side}`, `${p.toUpperCase()}-pillar ${side} base trim`, -0.5, 0.5, 0)),
+        adv(m(`pillars.${p}.top${side}`, `${p.toUpperCase()}-pillar ${side} top trim`, -0.5, 0.5, 0)),
+        adv(mm(`pillars.${p}.thickness${side}`, `${p.toUpperCase()}-pillar ${side} thickness trim`, -0.1, 0.2, 0))
+      ])
+    )
+  ]),
+  ...group('Engine bay', [
+    m('engineBay.hoodLength', 'Hood length / cowl position', -0.8, 1.2, 0, undefined, 'Positive moves the cowl and windscreen base rearward'),
+    mm('engineBay.hoodHeightCowl', 'Hood height at cowl', -0.25, 0.5, 0),
+    mm('engineBay.hoodHeightFront', 'Hood height at front', -0.25, 0.5, 0),
+    m('engineBay.noseLength', 'Nose length adjustment', -0.6, 1.0, 0),
+    m('engineBay.frontOverhang', 'Front overhang adjustment', -0.5, 1.0, 0),
+    mm('engineBay.bulge', 'Engine-bay hood bulge', -0.1, 0.4, 0)
+  ]),
   ...group('Rear', [
     choice('rear.tailType', 'Tail', TAIL_TYPES.map((t) => [t, t[0].toUpperCase() + t.slice(1)] as [string, string]), 'fastback'),
     deg('rear.windowAngle', 'Rear window angle', 5, 90, 22, [10, 85], 'Measured from horizontal'),

@@ -186,8 +186,9 @@ export function buildCage(values: Values, wheels: Values): Cage {
     warnings.push('Length is shorter than the wheelbase plus minimal overhangs; using the minimum.');
     L = wb + 0.5;
   }
-  const ohF = clamp(n('size.frontOverhang'), 0.25, L - wb - 0.25);
-  if (ohF !== n('size.frontOverhang')) warnings.push('Front overhang leaves too little rear overhang; clamped.');
+  const requestedOhF = n('size.frontOverhang') + n('engineBay.frontOverhang');
+  const ohF = clamp(requestedOhF, 0.25, L - wb - 0.25);
+  if (ohF !== requestedOhF) warnings.push('Front overhang leaves too little rear overhang; clamped.');
   const yF = -wb / 2 - ohF;
   const yR = yF + L;
   const yAF = -wb / 2;
@@ -210,7 +211,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
 
   // plan half width at shoulder level, before arch flares
   const taperF = n('nose.planTaper');
-  const nl = n('nose.length');
+  const nl = Math.max(0.1, n('nose.length') + n('engineBay.noseLength'));
   const taperR = n('rear.taper');
   const tl = n('rear.tailLength');
   const rw = n('size.rearWidth');
@@ -341,10 +342,10 @@ export function buildCage(values: Values, wheels: Values): Cage {
   const tanRw = Math.tan(rad(clamp(n('rear.windowAngle'), 3, 89.5)));
   const deckH = n('rear.deckHeight');
 
-  let yc = aF.y + n('cabin.aPillar') + n('cabin.position');
+  let yc = aF.y + n('cabin.aPillar') + n('cabin.position') + n('engineBay.hoodLength');
   yc = clamp(yc, yLow[3] + 0.2, yR - 0.8);
   const beltAtCowl = zb(yc) + beltH;
-  const cowlZ = beltAtCowl + n('cabin.cowlRise');
+  const cowlZ = beltAtCowl + n('cabin.cowlRise') + n('engineBay.hoodHeightCowl');
   let roofTop = zb(yc) + height;
   if (roofTop < cowlZ + 0.12) {
     warnings.push('Roof is lower than the beltline; raised');
@@ -418,7 +419,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     fenderPeak * Math.exp(-Math.pow((y - aF.y) / (aF.ra + 0.45), 4)) * sm((y - yF) / 0.3) +
     haunch * Math.exp(-Math.pow((y - aR.y) / (aR.ra + 0.4), 4)) * sm((yR - y) / 0.3);
   const hoodSlope = Math.tan(rad(n('nose.hoodSlope')));
-  const hoodBulge = n('nose.hoodBulge');
+  const hoodBulge = n('nose.hoodBulge') + n('engineBay.bulge');
   const hoodCamber = n('nose.hoodCamber');
   const deckCamber = n('rear.deckCamber');
   const ducktail = n('rear.ducktail');
@@ -430,11 +431,17 @@ export function buildCage(values: Values, wheels: Values): Cage {
   const baseWidth = n('cabin.baseWidth');
   const glassCurve = n('cabin.sideGlassCurve');
   const wsCurve = n('cabin.windscreenCurve');
-  const noseTipRel = n('nose.height');
+  const noseTipRel = n('nose.height') + n('engineBay.hoodHeightFront');
 
-  const hoodZ0 = (y: number) => cowlZ - (yc - y) * hoodSlope; // nominal hood centre without bulge
-  const deckZ = (y: number) =>
-    deckZat(y) + ducktail * sm((y - (ytt - 0.35)) / 0.35) - tailDrop * sm((y - yds) / Math.max(0.05, ytt - yds));
+  const hoodZ0 = (y: number) => {
+    const t = clamp((y - yF) / Math.max(0.1, yc - yF), 0, 1);
+    return cowlZ - (yc - y) * hoodSlope + n('engineBay.hoodHeightFront') * (1 - t);
+  }; // nominal hood centre without bulge
+  const rearBayBulge = str(P, 'layout.enginePlacement') === 'front' ? 0 : n('engineBay.bulge');
+  const deckZ = (y: number) => {
+    const t = clamp((y - yds) / Math.max(0.05, ytt - yds), 0, 1);
+    return deckZat(y) + ducktail * sm((y - (ytt - 0.35)) / 0.35) - tailDrop * sm(t) + rearBayBulge * Math.sin(Math.PI * t);
+  };
   const roofZ = (y: number) => {
     const t = clamp((y - yh) / Math.max(0.05, yre - yh), 0, 1);
     const f = t < 0.42 ? (0.42 - t) / 0.42 : (t - 0.42) / 0.58;
