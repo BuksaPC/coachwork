@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BODY_TYPES, applyBrush, bodyParamDefs, bodyPreset, buildBody, defaultCuts, moveCagePoints, SCULPT_TOPOLOGY } from '../src/body';
+import { BODY_TYPES, applyBrush, bodyParamDefs, bodyPreset, buildBody, defaultCuts, holeOutline, moveCagePoints, movePillar, pillarHandles, SCULPT_TOPOLOGY } from '../src/body';
 import { createDefaultDesign } from '../src/core/pipeline';
 import { assertValidMesh, type MeshData, type Vec3 } from '../src/core/mesh';
-import type { CarDesign } from '../src/core/design';
+import type { BodyHole, CarDesign } from '../src/core/design';
 import type { BodyResult } from '../src/core/contracts';
 import { tireDims } from '../src/core/wheels';
 
@@ -518,6 +518,121 @@ describe('body: user cuts', () => {
     const b = buildBody({ ...d, body: { ...d.body, cuts: [{ ...door, id: 'door_F', side: 'LR' }] } });
     expect(b.panels.map((p) => p.id).sort()).toEqual(['door_FL', 'door_FR']);
     expect(b.panels.find((p) => p.id === 'door_FR')?.side).toBe('R');
+  });
+});
+
+describe('body: movable pillars', () => {
+  it('provides A/B/C handles on every type and D handles on long-roof bodies', () => {
+    for (const t of BODY_TYPES) {
+      const hs = pillarHandles(design(t.id), built(t.id));
+      expect(hs).toHaveLength(['wagon', 'van', 'suv'].includes(t.id) ? 16 : 12);
+      expect(new Set(hs.map((h) => h.id)).size).toBe(hs.length);
+      for (const h of hs) for (const x of h.position) expect(Number.isFinite(x)).toBe(true);
+    }
+  });
+
+  it('converts symmetric and one-sided 3D drags to clamped values in under 5 ms', () => {
+    const d = design('coupe');
+    const b = built('coupe');
+    const t0 = performance.now();
+    let v = d.body.values;
+    for (let i = 0; i < 200; i++) v = movePillar({ ...d, body: { ...d.body, values: v } }, b, 'A_L_top', [0.001, 0.002, 0.001], true);
+    expect((performance.now() - t0) / 200).toBeLessThan(5);
+    expect(v['pillars.a.top']).toBeCloseTo(0.4);
+    expect(v['pillars.a.thickness']).toBeCloseTo(0.2);
+    expect(v['size.height']).toBeCloseTo((d.body.values['size.height'] as number) + 0.2);
+    const one = movePillar(d, b, 'B_R_base', [-0.03, 0.12, 0], false);
+    expect(one['pillars.b.baseR']).toBeCloseTo(0.12);
+    expect(one['pillars.b.baseL']).toBe(0);
+    expect(one['pillars.b.thicknessR']).toBeCloseTo(0.03);
+  });
+
+  it('moves pillar handles and the associated glass/panel edges', () => {
+    const d = design('sedan');
+    const before = buildBody(d);
+    const oldHandle = pillarHandles(d, before).find((h) => h.id === 'B_L_top')!;
+    const oldGlass = before.meshes.find((m) => m.name === 'glass_side_FL')!;
+    const values = movePillar(d, before, 'B_L_top', [0, 0.18, 0], true);
+    const changed = { ...d, body: { ...d.body, values } };
+    const after = buildBody(changed);
+    const newHandle = pillarHandles(changed, after).find((h) => h.id === 'B_L_top')!;
+    const newGlass = after.meshes.find((m) => m.name === 'glass_side_FL')!;
+    expect(newHandle.position[1]).toBeGreaterThan(oldHandle.position[1] + 0.08);
+    let glassShift = 0;
+    for (let i = 1; i < Math.min(oldGlass.positions.length, newGlass.positions.length); i += 3) glassShift = Math.max(glassShift, Math.abs(newGlass.positions[i] - oldGlass.positions[i]));
+    expect(glassShift).toBeGreaterThan(0.04);
+    const pillarless = buildBody(design('coupe', { 'pillars.bPillarless': true }));
+    expect(pillarHandles(design('coupe', { 'pillars.bPillarless': true }), pillarless).some((h) => h.pillar === 'B')).toBe(false);
+  });
+});
+
+describe('body: removed panels and user holes', () => {
+  const circular: BodyHole = { id: 'service_port', shape: 'circle', center: { u: 0.52, v: 0.23 }, size: [0.18, 0.13], rotation: 17, corner: 0, mirror: true, rim: 0.025 };
+
+  it('removes panel meshes, adds return flanges/inner structure, and cuts a hole on all body types', () => {
+    for (const t of BODY_TYPES) {
+      const d = design(t.id);
+      const b = buildBody({ ...d, body: { ...d.body, removedPanels: ['hood'], holes: [circular] } });
+      expect(b.meshes.some((m) => m.part === 'hood')).toBe(false);
+      expect(b.panels.some((p) => p.id === 'hood')).toBe(false);
+      expect(b.meshes.some((m) => m.name === 'removed_hood_inner')).toBe(true);
+      expect(b.meshes.some((m) => m.name === 'hole_service_port_inner')).toBe(true);
+      expect(b.meshes.some((m) => m.name === 'hole_service_port_rim' && m.material === 'metal_bare')).toBe(true);
+      for (const m of b.meshes) assertValidMesh(m);
+      const outline = holeOutline(d, b, circular);
+      expect(outline.length).toBeGreaterThanOrEqual(24);
+      for (const p of outline) for (const x of p) expect(Number.isFinite(x)).toBe(true);
+    }
+  });
+
+  it('supports circle, rounded rect, slot and polygon holes that follow slider changes', () => {
+    const holes: BodyHole[] = [
+      circular,
+      { ...circular, id: 'rect', shape: 'rect', center: { u: 0.62, v: 0.28 }, size: [0.22, 0.12], corner: 0.7, mirror: false },
+      { ...circular, id: 'slot', shape: 'slot', center: { u: 0.7, v: 0.25 }, size: [0.3, 0.08], rotation: -12, mirror: false },
+      { ...circular, id: 'poly', shape: 'polygon', center: { u: 0.4, v: 0.24 }, loop: [[0.37, 0.22], [0.44, 0.23], [0.42, 0.28]], mirror: false }
+    ];
+    const d = design('coupe');
+    const a = buildBody({ ...d, body: { ...d.body, holes } });
+    for (const h of holes) expect(a.meshes.some((m) => m.name === `hole_${h.id}_inner`)).toBe(true);
+    const p0 = holeOutline(d, a, holes[1])[0];
+    const d2 = design('coupe', { 'size.wheelbase': 3.1, 'size.width': 2.1 });
+    const b = buildBody({ ...d2, body: { ...d2.body, holes } });
+    const p1 = holeOutline(d2, b, holes[1])[0];
+    expect(Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])).toBeGreaterThan(0.02);
+  });
+});
+
+describe('body: engine bays', () => {
+  it('reports real bays and a firewall for all 11 types, three placements and both orientations', () => {
+    for (const t of BODY_TYPES)
+      for (const placement of ['front', 'mid', 'rear'] as const)
+        for (const orientation of ['longitudinal', 'transverse'] as const) {
+          const d = design(t.id, { 'layout.enginePlacement': placement });
+          d.drivetrain = { ...d.drivetrain, 'engine.orientation': orientation };
+          const L = buildBody(d).surface.layout;
+          expect(L.enginePlacement).toBe(placement);
+          expect(L.firewallY).toBeTypeOf('number');
+          for (let k = 0; k < 3; k++) expect(L.engineBay.min[k]).toBeLessThan(L.engineBay.max[k]);
+          if (placement === 'front') expect(L.firewallY).toBeCloseTo(L.engineBay.max[1]);
+          else expect(L.firewallY).toBeCloseTo(L.engineBay.min[1]);
+          expect(L.engineBay.min[0]).toBeGreaterThanOrEqual(-Math.min(L.trackFront, L.trackRear) / 2);
+          expect(L.engineBay.max[0]).toBeLessThanOrEqual(Math.min(L.trackFront, L.trackRear) / 2);
+        }
+  });
+
+  it('hood length, heights, overhang and bulge enlarge the front bay and match the skin', () => {
+    const base = buildBody(design('coupe')).surface.layout;
+    const big = buildBody(design('coupe', {
+      'engineBay.hoodLength': 0.3,
+      'engineBay.hoodHeightCowl': 0.12,
+      'engineBay.hoodHeightFront': 0.1,
+      'engineBay.noseLength': 0.25,
+      'engineBay.frontOverhang': 0.2,
+      'engineBay.bulge': 0.08
+    })).surface.layout;
+    expect(big.engineBay.max[1] - big.engineBay.min[1]).toBeGreaterThan(base.engineBay.max[1] - base.engineBay.min[1] + 0.3);
+    expect(big.engineBay.max[2]).toBeGreaterThan(base.engineBay.max[2] + 0.08);
   });
 });
 
