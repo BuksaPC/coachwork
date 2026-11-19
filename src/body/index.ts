@@ -6,20 +6,24 @@
  * See docs/body.md.
  */
 import type { BodyResult, CarLayout, PanelInfo } from '../core/contracts';
-import type { CarDesign, PanelCut, SculptLayer } from '../core/design';
+import type { BodyHole, CarDesign, PanelCut, SculptLayer } from '../core/design';
 import type { MeshData, Vec3 } from '../core/mesh';
 import { NS, RING } from './cage';
 import { buildShape, SCULPT_LEVEL, TOPOLOGY, type ShapeBuild } from './build';
 import { computeLayout } from './layout';
-import { buildMeshes } from './mesher';
+import { buildMeshes, type GlassPane, type Op, type Region } from './mesher';
 import { computeLayout2D, expandCuts, partName, Probe } from './panels';
 import { brush, moveCage, type BrushStroke } from './sculpt';
 import { makeSurface } from './surface';
 import { pushClear } from './grid';
+import { holeLoops, holeOutline } from './holes';
+import { movePillar, pillarHandles, type PillarHandle } from './pillars';
 
 export { BODY_TYPES, bodyParamDefs, bodyPreset, TAIL_TYPES } from './params';
 export type { BrushKind, BrushStroke } from './sculpt';
 export { TOPOLOGY as SCULPT_TOPOLOGY } from './build';
+export { holeOutline, movePillar, pillarHandles };
+export type { PillarHandle };
 
 export interface BuildBodyOptions {
   /** 'preview' (default) for interactive editing, 'export' for one more subdivision level. */
@@ -47,7 +51,28 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
   const userCuts = Array.isArray(design.body.cuts) && design.body.cuts.length ? design.body.cuts : null;
   const l2 = computeLayout2D(probeFor(sb), userCuts);
   const cuts = expandCuts(userCuts ?? l2.cuts);
-  const { meshes } = buildMeshes(sb.grid, l2.ops, l2.panes);
+  const probe = probeFor(sb);
+  const removed = new Set(Array.isArray(design.body.removedPanels) ? design.body.removedPanels : []);
+  const panes: GlassPane[] = l2.panes.filter((p) => !removed.has(p.part));
+  const ops: Op[] = [];
+  for (const op of l2.ops) {
+    if (op.type === 'panel' && removed.has(op.part)) {
+      ops.push({ type: 'hole', region: op.region, sealDepth: Math.max(0.025, op.depth * 2), sealMaterial: 'trim_black', name: `removed_${safeId(op.part)}_flange` });
+      panes.push({ name: `removed_${safeId(op.part)}_inner`, part: 'body', region: op.region, overlap: -Math.max(0.002, op.gap), inset: Math.max(0.07, op.depth * 4), material: 'trim_black' });
+    } else ops.push(op);
+  }
+  const customOps: Op[] = [];
+  for (const hole of validHoles(design.body.holes)) {
+    const loops = holeLoops(hole, (u, v) => [probe.coordAt(u, v, 0), probe.coordAt(u, v, 1), probe.coordAt(u, v, 2)]);
+    const region: Region = { loops };
+    const rim = clampFinite(hole.rim, 0.004, 0.2, 0.02);
+    customOps.push({ type: 'hole', region, sealDepth: rim, sealMaterial: 'metal_bare', name: `hole_${safeId(hole.id)}_rim` });
+    panes.push({ name: `hole_${safeId(hole.id)}_inner`, part: 'body', region, overlap: -0.002, inset: rim + 0.035, material: 'trim_black' });
+  }
+  const firstPanel = ops.findIndex((op) => op.type === 'panel');
+  if (firstPanel < 0) ops.push(...customOps);
+  else ops.splice(firstPanel, 0, ...customOps);
+  const { meshes } = buildMeshes(sb.grid, ops, panes);
   // cut points interpolate along cell edges and can dip a few mm into a tyre near the arch: clear them too
   for (const m of meshes) pushClear(m.positions, sb.cage.info.arches);
   const surface = makeSurface(sb.grid, null as unknown as CarLayout);
@@ -58,6 +83,10 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
   if (level === SCULPT_LEVEL) cache.set(result, sb);
   return result;
 }
+
+const safeId = (s: string) => String(s || 'opening').replace(/[^A-Za-z0-9_]/g, '_');
+const clampFinite = (x: number, a: number, b: number, fallback: number) => (Number.isFinite(x) ? Math.min(b, Math.max(a, x)) : fallback);
+const validHoles = (holes: BodyHole[] | undefined): BodyHole[] => (Array.isArray(holes) ? holes.filter((h) => h && typeof h.id === 'string' && h.center && typeof h.center.u === 'number' && typeof h.center.v === 'number') : []);
 
 function shapeFor(design: CarDesign, body: BodyResult): ShapeBuild {
   return cache.get(body) ?? buildShape(design, SCULPT_LEVEL);

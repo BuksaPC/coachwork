@@ -23,7 +23,7 @@ export type UV = [number, number];
 export type Region = { loops: UV[][] } | { fn: (u: number, v: number) => number };
 
 export type Op =
-  | { type: 'hole'; region: Region; sealDepth: number; sealMaterial: MaterialId }
+  | { type: 'hole'; region: Region; sealDepth: number; sealMaterial: MaterialId; name?: string }
   | { type: 'panel'; region: Region; part: string; gap: number; depth: number }
   | { type: 'recess'; region: Region; depth: number; material: MaterialId }
   /** cellwise: decided per grid cell (use only when the border lies on grid lines) — no clipping. */
@@ -361,7 +361,7 @@ export function buildMeshes(g: SurfaceGrid, ops: Op[], panes: GlassPane[], shell
         }
       } else if (op.type === 'hole') {
         d = op.sealDepth;
-        wb = bucket(`${part === shellPart ? 'body' : part}_seal`, part, op.sealMaterial);
+        wb = bucket(op.name ?? `${part === shellPart ? 'body' : part}_seal`, part, op.sealMaterial);
       } else if (op.type === 'recess') {
         d = op.depth;
         wb = bucket(`${part === shellPart ? 'body' : part}_seal`, part, 'trim_black');

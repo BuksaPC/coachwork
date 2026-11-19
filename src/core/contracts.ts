@@ -59,6 +59,8 @@ export interface CarLayout {
   engineBay: Box3;
   cabin: Box3;
   trunk: Box3;
+  /** Longitudinal face of the cabin firewall toward the engine. */
+  firewallY?: number;
   /** Hip point of each seat, driver first (driver on the left, +x, unless the body says RHD). */
   seats: Vec3[];
   /** Eye point for the driver camera. */
