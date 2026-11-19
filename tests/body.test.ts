@@ -4,6 +4,7 @@ import { createDefaultDesign } from '../src/core/pipeline';
 import { assertValidMesh, type MeshData, type Vec3 } from '../src/core/mesh';
 import type { BodyHole, CarDesign } from '../src/core/design';
 import type { BodyResult } from '../src/core/contracts';
+import { expandCuts } from '../src/body/panels';
 import { tireDims } from '../src/core/wheels';
 
 const design = (type: string, patch: Record<string, unknown> = {}): CarDesign => {
@@ -575,13 +576,54 @@ describe('body: removed panels and user holes', () => {
       const b = buildBody({ ...d, body: { ...d.body, removedPanels: ['hood'], holes: [circular] } });
       expect(b.meshes.some((m) => m.part === 'hood')).toBe(false);
       expect(b.panels.some((p) => p.id === 'hood')).toBe(false);
-      expect(b.meshes.some((m) => m.name === 'removed_hood_inner')).toBe(true);
+      expect(b.meshes.some((m) => m.name === 'removed_hood_inner')).toBe(false);
+      expect(b.meshes.some((m) => m.name === 'removed_hood_flange')).toBe(true);
       expect(b.meshes.some((m) => m.name === 'hole_service_port_inner')).toBe(true);
       expect(b.meshes.some((m) => m.name === 'hole_service_port_rim' && m.material === 'metal_bare')).toBe(true);
       for (const m of b.meshes) assertValidMesh(m);
       const outline = holeOutline(d, b, circular);
       expect(outline.length).toBeGreaterThanOrEqual(24);
       for (const p of outline) for (const x of p) expect(Number.isFinite(x)).toBe(true);
+    }
+  });
+
+  it('a removed panel leaves an open aperture: nothing within 10 cm below the old skin at the panel centre', () => {
+    for (const type of ['coupe', 'pickup', 'hatchback', 'convertible']) {
+      const d = design(type);
+      const cuts = expandCuts(defaultCuts(d));
+      expect(cuts.length).toBeGreaterThan(4);
+      for (const cut of cuts) {
+        const b = buildBody({ ...d, body: { ...d.body, removedPanels: [cut.id] } });
+        // sample point of the loop's interior nearest its centroid (centroids of wrapped loops can fall outside)
+        const inside = (x: number, y: number) => {
+          let c = false;
+          for (let i = 0, j = cut.loop.length - 1; i < cut.loop.length; j = i++) {
+            const [xi, yi] = cut.loop[i],
+              [xj, yj] = cut.loop[j];
+            if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+          }
+          return c;
+        };
+        const cu = cut.loop.reduce((a, q) => a + q[0] / cut.loop.length, 0),
+          cv = cut.loop.reduce((a, q) => a + q[1] / cut.loop.length, 0);
+        let u = cu,
+          v = cv,
+          bestD = inside(cu, cv) ? 0 : Infinity;
+        for (let i = 0; i <= 40 && bestD > 0; i++)
+          for (let j = 0; j <= 40; j++) {
+            const x = Math.min(...cut.loop.map((q) => q[0])) + ((Math.max(...cut.loop.map((q) => q[0])) - Math.min(...cut.loop.map((q) => q[0]))) * i) / 40;
+            const y = Math.min(...cut.loop.map((q) => q[1])) + ((Math.max(...cut.loop.map((q) => q[1])) - Math.min(...cut.loop.map((q) => q[1]))) * j) / 40;
+            const dd = Math.hypot(x - cu, y - cv);
+            if (dd < bestD && inside(x, y)) [bestD, u, v] = [dd, x, y];
+          }
+        expect(bestD, `${type} ${cut.id} interior point`).toBeLessThan(Infinity);
+        const sp = b.surface.pointAt(u, v);
+        const n = sp.normal;
+        // start just above the old skin and cast straight inward through the former panel area
+        const o: Vec3 = [sp.position[0] + n[0] * 0.03, sp.position[1] + n[1] * 0.03, sp.position[2] + n[2] * 0.03];
+        const hit = rayHit(b.meshes, o, [-n[0], -n[1], -n[2]], 0.13);
+        expect(hit, `${type} ${cut.id}`).toBe(Infinity);
+      }
     }
   });
 
