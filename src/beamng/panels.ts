@@ -23,7 +23,7 @@ export interface PanelBuild {
 const FIXED_PARTS = new Set(['body', 'glass', 'engine', 'interior', 'steer', 'aero']);
 export const isPanelPart = (p: string) => !FIXED_PARTS.has(p) && !/^(wheel|hub)_/.test(p);
 
-const PANEL_MASS: Record<string, number> = { door: 22, hood: 14, trunk: 12, bumper_front: 6, bumper_rear: 6, fender: 4, roof: 9, custom: 5 };
+const PANEL_MASS: Record<string, number> = { door: 22, hood: 14, trunk: 12, bumper_front: 10, bumper_rear: 10, fender: 4, roof: 9, custom: 5 };
 
 function kindOf(id: string, info?: PanelInfo): string {
   if (info?.kind) return info.kind;
@@ -53,7 +53,7 @@ export function buildPanels(ctx: BuildCtx, surface: BodySurface, panelsInfo: Pan
     const pm = meshes.filter((m) => m.part === id);
     const bounds: Box3 = info?.bounds ?? meshBounds(pm);
     const kind = kindOf(id, info);
-    const mass = (PANEL_MASS[kind] ?? 5) * mat.panel * Math.max(0.3, Math.min(2.5, boxArea(bounds) / 1.2));
+    const mass = (PANEL_MASS[kind] ?? 5) * mat.panel * Math.max(0.3, Math.min(1.3, boxArea(bounds) / 1.2));
     out.push(buildPanel(ctx, surface, id, kind, info, bounds, mass, mat.strength * crash));
   }
   return out;
@@ -74,16 +74,20 @@ function buildPanel(ctx: BuildCtx, surface: BodySurface, id: string, kind: strin
   const ext = v3.sub(b.max, b.min);
   let axis = 0;
   if (kind === 'door' || kind === 'fender') axis = 0;
-  else if (kind === 'hood' || kind === 'trunk' || kind === 'roof') axis = 2;
   else if (kind === 'bumper_front' || kind === 'bumper_rear') axis = 1;
-  else axis = ext.indexOf(Math.min(...ext));
-  const sign = axis === 2 ? 1 : axis === 1 ? (kind === 'bumper_front' || centre[1] < 0 ? -1 : 1) : centre[0] >= 0 ? 1 : -1;
+  else if (kind === 'hood' || kind === 'roof') axis = 2;
+  else {
+    // trunk lids, hatches, tailgates and custom cuts: the thinnest direction (a tailgate is vertical, normal ±y)
+    axis = ext.indexOf(Math.min(...ext));
+    if (axis === 0 && kind === 'trunk') axis = 2;
+  }
+  const sign = axis === 2 ? 1 : axis === 1 ? (kind === 'bumper_front' || (kind !== 'bumper_rear' && centre[1] < 0) ? -1 : 1) : centre[0] >= 0 ? 1 : -1;
   const normal: Vec3 = [0, 0, 0];
   normal[axis] = sign;
   const [ua, ub] = [0, 1, 2].filter((a) => a !== axis);
   const n = Math.min(ext[ua], ext[ub]) < 0.12 ? 2 : 3;
   const grid: string[][] = [];
-  const nodeMass = Math.max(0.6, massKg / (n * n + (n - 1) * (n - 1)));
+  const nodeMass = Math.max(1.0, massKg / (n * n + (n - 1) * (n - 1)));
   const props: Props = { group, collision: true, selfCollision: true, frictionCoef: 0.5, nodeMaterial: '|NM_METAL' };
   const used = new Set<string>();
   const face = (p: Vec3): Vec3 => {
@@ -114,13 +118,14 @@ function buildPanel(ctx: BuildCtx, surface: BodySurface, id: string, kind: strin
   // second layer: one node under each grid cell, so the panel is a stiff two-layer truss (not a flapping sheet)
   const P = (id: string) => ctx.nodes.get(id)!.pos;
   const cells: string[][] = [];
+  const depth = Math.min(0.11, Math.max(0.05, 0.07 * Math.max(ext[ua], ext[ub])));
   for (let i = 0; i + 1 < n; i++) {
     const row: string[] = [];
     for (let j = 0; j + 1 < n; j++) {
       const q = [grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]];
       const cpos = v3.scale(q.map(P).reduce((a, c) => v3.add(a, c), [0, 0, 0] as Vec3), 0.25);
       const cid = `${pfx}c${i}${j}`;
-      addNode(ctx, part, cid, v3.sub(cpos, v3.scale(normal, 0.06)), nodeMass, { ...props, collision: false, selfCollision: false });
+      addNode(ctx, part, cid, v3.sub(cpos, v3.scale(normal, depth)), nodeMass, { ...props, collision: false, selfCollision: false });
       row.push(cid);
     }
     cells.push(row);
@@ -129,7 +134,7 @@ function buildPanel(ctx: BuildCtx, surface: BodySurface, id: string, kind: strin
   const inner = inners[0];
 
   const deformGroup = `${group}_damage`;
-  const skin: Props = { beamSpring: 801000, beamDamp: 60, beamDeform: Math.round(14000 * strength), beamStrength: FLT_MAX, deformGroup, deformationTriggerRatio: 0.02 };
+  const skin: Props = { beamSpring: 801000, beamDamp: 260, beamDeform: Math.round(14000 * strength), beamStrength: FLT_MAX, deformGroup, deformationTriggerRatio: 0.02 };
   const bm = (a: string, c: string, p: Props) => {
     if (v3.dist(ctx.nodes.get(a)!.pos, ctx.nodes.get(c)!.pos) > 0.02) part.beam(a, c, p);
   };
@@ -177,7 +182,7 @@ function buildPanel(ctx: BuildCtx, surface: BodySurface, id: string, kind: strin
   const pin = (nid: string, count: number, p: Props) => {
     for (const t of anchors(body, ctx.nodes.get(nid)!.pos, count)) part.beam(nid, t.id, p);
   };
-  const hingeProps = (g: string): Props => ({ beamSpring: 2001000, beamDamp: 80, beamDeform: Math.round(25000 * strength), beamStrength: Math.round(60000 * strength), breakGroup: g });
+  const hingeProps = (g: string): Props => ({ beamSpring: 2001000, beamDamp: 600, beamDeform: Math.round(25000 * strength), beamStrength: Math.round(60000 * strength), breakGroup: g });
   if (hinge !== 'none') {
     let axisPts: [Vec3, Vec3];
     if (info?.hingeAxis) axisPts = info.hingeAxis;
@@ -196,22 +201,32 @@ function buildPanel(ctx: BuildCtx, surface: BodySurface, id: string, kind: strin
     pin(h1, 3, hingeProps(`${group}_hinge_a`));
     pin(h2, 3, hingeProps(`${group}_hinge_b`));
     // latch: grid nodes on the edge farthest from the hinge axis
-    const axisMid = v3.scale(v3.add(axisPts[0], axisPts[1]), 0.5);
-    const far = [...all].sort((p, q) => v3.dist(ctx.nodes.get(q)!.pos, axisMid) - v3.dist(ctx.nodes.get(p)!.pos, axisMid)).slice(0, 2);
+    // distance from the hinge LINE (not its midpoint): on tall doors the midpoint metric picks nodes next to the hinge
+    const ax = v3.norm(v3.sub(axisPts[1], axisPts[0]));
+    const lineDist = (id: string) => {
+      const d = v3.sub(ctx.nodes.get(id)!.pos, axisPts[0]);
+      return v3.len(v3.sub(d, v3.scale(ax, v3.dot(d, ax))));
+    };
+    const sorted = [...all].sort((p, q) => lineDist(q) - lineDist(p));
+    const dMax = lineDist(sorted[0]);
+    // the whole far edge latches (≥ 2 nodes): long panels held at two points flap after impacts
+    const far = sorted.filter((id, i) => i < 2 || lineDist(id) > 0.85 * dMax).slice(0, n + 1);
     for (const l of far)
-      pin(l, 3, { beamSpring: 1501000, beamDamp: 80, beamDeform: Math.round(18000 * strength), beamStrength: Math.round(42000 * strength), breakGroup: `${group}_latch` });
+      pin(l, 3, { beamSpring: 1501000, beamDamp: 600, beamDeform: Math.round(18000 * strength), beamStrength: Math.round(42000 * strength), breakGroup: `${group}_latch` });
   } else {
     // bolt-on: outline nodes tied down; strong for a roof, weaker for bumpers/fenders
     const edge = all.filter((x) => x !== grid[1]?.[1] || n === 2);
     const s = kind === 'roof' ? 4 : 1;
+    // inner nodes act as brackets to the body too (deep or folded bumpers otherwise ring after impacts)
+    for (const ci of inners) pin(ci, 2, { beamSpring: 1001000, beamDamp: 400, beamDeform: Math.round(12000 * strength * s), beamStrength: Math.round(25000 * strength * s), breakGroup: `${group}_mount` });
     for (const e of edge)
-      pin(e, 3, { beamSpring: 1501000, beamDamp: 80, beamDeform: Math.round(15000 * strength * s), beamStrength: Math.round(30000 * strength * s), breakGroup: `${group}_mount` });
+      pin(e, 3, { beamSpring: 1501000, beamDamp: 600, beamDeform: Math.round(15000 * strength * s), beamStrength: Math.round(30000 * strength * s), breakGroup: `${group}_mount` });
   }
   // supports: resist pushing into the body only (vanilla uses |SUPPORT for this)
   const linked = new Set(part.beams.map((x) => [x.a, x.b].sort().join('|')));
-  for (const g of all) {
+  for (const g of [...all, ...inners]) {
     const t = nearest(body, ctx.nodes.get(g)!.pos, 1, 0.03)[0];
-    if (t && !linked.has([g, t.id].sort().join('|'))) part.beam(g, t.id, { beamType: '|SUPPORT', beamLongBound: 20, beamSpring: 301000, beamDamp: 40, beamDeform: Math.round(20000 * strength), beamStrength: FLT_MAX, beamPrecompression: 1, optional: true });
+    if (t && !linked.has([g, t.id].sort().join('|'))) part.beam(g, t.id, { beamType: '|SUPPORT', beamLongBound: 20, beamSpring: 301000, beamDamp: 150, beamDeform: Math.round(20000 * strength), beamStrength: FLT_MAX, beamPrecompression: 1, optional: true });
   }
   return { part, partName: id, group, slot: `${vid}_${id}`, massKg, deformGroup };
 }

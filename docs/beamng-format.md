@@ -341,7 +341,10 @@ Assumptions that could not be confirmed without BeamNG:
 14. **Panels open only by breaking**: latches are breakable beams, not couplers, so doors and hood can't be opened
     by the player.
 15. **Steering wheel does not turn**: `steer` meshes are static flexbodies because props rotate about the mesh
-    origin and our meshes are exported in vehicle coordinates.
+    origin and our meshes are exported in vehicle coordinates. The alternative is `torsionHydros`
+    (https://documentation.beamng.com/modding/vehicle/sections/torsionhydros/): `["id1:","id2:","id3:","id4:"]`,
+    `factor` in rad, `inputSource` `steering`, e.g. `["st2r","st2l","st3l","st1ll", {"factor":-0.57,"steeringWheelLock":570,…}]`.
+    It is only usable if BeamNG tracks angles beyond ±π; check that before using it for a ±495° steering wheel.
 16. **MacPherson approximation**: the strut slider is a long high upper link (no rails/slidenodes). Check the camber
     curve and that nothing binds at full travel.
 17. **Stability at 2000 Hz**: our index (per-node 3×3 stiffness/damping estimate) is not BeamNG's integrator.

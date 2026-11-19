@@ -4,11 +4,12 @@
 import type { BeamNGVehicle, EngineSpec } from '../core/contracts';
 import type { MeshData, Vec3 } from '../core/mesh';
 import { materialLook } from '../parts';
-import { applyStabilityBudget, makeCtx, MATERIALS, STRUCTURES, nearest, v3, type BuildCtx, type MaterialKey, type StructureKey } from './ctx';
+import { anchors, applyStabilityBudget, makeCtx, MATERIALS, STRUCTURES, nearest, v3, type BuildCtx, type MaterialKey, type StructureKey } from './ctx';
 import { buildAxle, type AxleBuild, type SpringInfo } from './chassis';
 import { FLT_MAX, Part, loadVehicle, writeJbeam, stringifyCompactRows, type Props } from './jbeam';
 import { simulateLoaded } from './sim';
 import { buildPanels, isPanelPart, type PanelBuild } from './panels';
+import { buildFixtures, groupOfFixtureMesh } from './fixtures';
 import { buildEngine, buildFuelTank, buildTransmission, energyType, type EngineBuild } from './powertrain';
 import { buildBodyStructure } from './structure';
 import type { VehicleBuildInput } from './index';
@@ -46,6 +47,8 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   ctx.parts.push(bodyS.part);
   const panels = buildPanels(ctx, body.surface, body.panels, input.meshes);
   ctx.parts.push(...panels.map((p) => p.part));
+  const fixtureParts = buildFixtures(ctx, input.meshes);
+  ctx.parts.push(...fixtureParts.map((f) => f.part));
 
   const drive = ctx.drivetrain.drive as string;
   const axles: Record<'F' | 'R', AxleBuild> = {
@@ -95,6 +98,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   const slots: unknown[] = [['type', 'default', 'description']];
   slots.push([`${vid}_body`, bodyS.part.name, 'Body', { coreSlot: true }]);
   for (const p of panels) slots.push([p.slot, p.part.name, p.partName.replace(/_/g, ' ')]);
+  for (const f of fixtureParts) slots.push([f.slot, f.part.name, `${f.category.replace(/_/g, ' ')} (fixture)`]);
   slots.push([`${vid}_engine`, activeEngine.part.name, 'Engine']);
   slots.push([`${vid}_transmission`, trans.part.name, 'Transmission']);
   slots.push([`${vid}_suspension_F`, axles.F.part.name, 'Front Suspension']);
@@ -127,7 +131,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   ];
   // driver camera at the eye point, held by six nearby structure nodes
   const eye = layout.driverEye;
-  const camNodes = nearest(ctx.bodyNodes, eye, 6, 0.1).map((n) => n.id);
+  const camNodes = anchors(ctx.bodyNodes, eye, 6).map((n) => n.id);
   bodyS.part.data.camerasInternal = [
     ['type', 'x', 'y', 'z', 'fov', 'id1:', 'id2:', 'id3:', 'id4:', 'id5:', 'id6:'],
     { nodeWeight: 1.5 },
@@ -156,6 +160,12 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   const corners = new Set([...axles.F.wheelNames, ...axles.R.wheelNames]);
   for (const mesh of input.meshes) {
     if (mesh.part === 'engine' && engineMeshNames.has(mesh.name)) continue; // written by its variant part
+    const fx = fixtureParts.find((f) => f.meshes.has(mesh.name));
+    if (fx) {
+      // removable fixture part; aero pieces ride on their own breakable node box, the rest on the body
+      addFlex(fx.part, mesh, [groupOfFixtureMesh(fx, mesh.name) ?? bodyS.group]);
+      continue;
+    }
     const wm = /^(wheel|hub)_(.+)$/.exec(mesh.part);
     if (wm) {
       const corner = wm[2];
@@ -264,6 +274,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   files[`${vid}.jbeam`] = writeJbeam([main]);
   files[`${vid}_body.jbeam`] = writeJbeam([bodyS.part]);
   if (panels.length) files[`${vid}_panels.jbeam`] = writeJbeam(panels.map((p) => p.part));
+  if (fixtureParts.length) files[`${vid}_fixtures.jbeam`] = writeJbeam(fixtureParts.map((f) => f.part));
   files[`${vid}_suspension.jbeam`] = writeJbeam([axles.F.part, axles.R.part]);
   files[`${vid}_engine.jbeam`] = writeJbeam(engineBuilds.map((e) => e.part));
   files[`${vid}_drivetrain.jbeam`] = writeJbeam([trans.part, ...tankFor.values()]);
