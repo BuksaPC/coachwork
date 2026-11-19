@@ -12,17 +12,20 @@ import { optionalExport } from '../state/optional';
 import type { BuiltLite, Request } from './types';
 
 export class BuildHost {
+  /** Last live (preview-quality) build: the viewport, brushes and surface queries use it. */
   private last: { car: BuiltCar; rev: number } | null = null;
+  /** Last export-quality build (ride height trimmed): packaging, settle test and preview image use it. */
+  private exported: { car: BuiltCar; rev: number } | null = null;
   private base: { design: CarDesign; car: BuiltCar } | null = null;
 
   private ensure(design: CarDesign, rev: number): BuiltCar {
-    if (!this.last || this.last.rev !== rev) this.last = { car: buildCar(design), rev };
-    return this.last.car;
+    if (!this.exported || this.exported.rev !== rev) this.exported = { car: buildCar(design, { quality: 'export' }), rev };
+    return this.exported.car;
   }
 
   build(design: CarDesign, rev: number, clone: boolean): { car: BuiltLite; ms: number } {
     const t0 = performance.now();
-    const car = buildCar(design);
+    const car = buildCar(design, { quality: 'preview' });
     this.last = { car, rev };
     const cp = <T extends ArrayBufferView>(a: T): T => (clone ? ((a as unknown as { slice(): T }).slice()) : a);
     const meshes = car.meshes.map((m) => ({

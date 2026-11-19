@@ -83,9 +83,18 @@ function uniqueNames(meshes: MeshData[]): MeshData[] {
   });
 }
 
-export function buildCar(design: CarDesign): BuiltCar {
+export interface BuildOptions {
+  /**
+   * 'preview' for live editing: skips the ride-height settle run in the BeamNG generator (about 140 ms) and asks the
+   * body for its preview subdivision. 'export' (default) builds exactly what gets written to the mod.
+   */
+  quality?: 'preview' | 'export';
+}
+
+export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
+  const quality = opts.quality ?? 'export';
   const warnings: string[] = [];
-  const body = buildBody(design);
+  const body = (buildBody as (d: CarDesign, o?: { quality: 'preview' | 'export' }) => ReturnType<typeof buildBody>)(design, { quality });
   warnings.push(...body.warnings);
   const layout = body.surface.layout;
   const transverse = design.drivetrain['engine.orientation'] === 'transverse';
@@ -106,7 +115,8 @@ export function buildCar(design: CarDesign): BuiltCar {
     engines: engineVariants.map((e) => e.spec),
     wheels,
     meshes,
-    engineMeshes: engineVariants.map((e) => e.meshes)
+    engineMeshes: engineVariants.map((e) => e.meshes),
+    trimRideHeight: quality === 'export'
   });
   warnings.push(...vehicle.issues.filter((i) => i.level === 'warning').map((i) => `${i.where}: ${i.message}`));
   return { design, body, engine: active.spec, engineVariants, wheels, meshes, vehicle, warnings };
