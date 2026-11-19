@@ -5,8 +5,9 @@ import type { BeamNGVehicle, EngineSpec } from '../core/contracts';
 import type { MeshData, Vec3 } from '../core/mesh';
 import { materialLook } from '../parts';
 import { applyStabilityBudget, makeCtx, MATERIALS, STRUCTURES, nearest, v3, type BuildCtx, type MaterialKey, type StructureKey } from './ctx';
-import { buildAxle, type AxleBuild } from './chassis';
-import { FLT_MAX, Part, writeJbeam, stringifyCompactRows, type Props } from './jbeam';
+import { buildAxle, type AxleBuild, type SpringInfo } from './chassis';
+import { FLT_MAX, Part, loadVehicle, writeJbeam, stringifyCompactRows, type Props } from './jbeam';
+import { simulateLoaded } from './sim';
 import { buildPanels, isPanelPart, type PanelBuild } from './panels';
 import { buildEngine, buildFuelTank, buildTransmission, energyType, type EngineBuild } from './powertrain';
 import { buildBodyStructure } from './structure';
@@ -212,6 +213,11 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   const wb = layout.rearAxleY - layout.frontAxleY;
   const frontFrac = Math.min(0.95, Math.max(0.05, (layout.rearAxleY - cg[1]) / wb));
   const unsprungOf = (ax: AxleBuild) => ax.unsprungKg + wheelKg(ax);
+  const preload = new Map<SpringInfo, number>();
+  const writePreload = () => {
+    for (const ax of [axles.F, axles.R])
+      for (const s of ax.springs) s.beam.props.precompressionRange = `$=${round(preload.get(s) ?? 0, 10)}/$spring_${ax.axle}+$springheight_${ax.axle}`;
+  };
   for (const ax of [axles.F, axles.R]) {
     const axleKg = totalKg * (ax.axle === 'F' ? frontFrac : 1 - frontFrac);
     const sprungCorner = Math.max(20, (axleKg - unsprungOf(ax)) / 2);
@@ -220,10 +226,11 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
       const side = s.corner.endsWith('L') ? 1 : -1;
       const track = ax.axle === 'F' ? layout.trackFront : layout.trackRear;
       const lat = 1 + (2 * side * cg[0]) / Math.max(0.5, track);
-      const F = (sprungCorner * lat * G) / s.motionRatio;
-      s.beam.props.precompressionRange = `$=${round(F, 10)}/$spring_${ax.axle}+$springheight_${ax.axle}`;
+      preload.set(s, (sprungCorner * lat * G) / s.motionRatio);
     }
   }
+
+  writePreload();
 
   // ---- 2000 Hz stability budget (active configuration, then each inactive engine against it) ----
   applyStabilityBudget(ctx);
@@ -307,6 +314,24 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
     defaultPaintName3: 'Design Paint',
     paints: { 'Design Paint': paintOf(paint), 'Design Paint 2': paintOf(paint2) }
   });
+
+  // ---- ride-height trim: the analytic motion ratio ignores link geometry, so settle the car once and add the
+  // missing spring preload per axle (pure statics; carries over to BeamNG) ----
+  if (input.trimRideHeight !== false) {
+    for (let iter = 0; iter < 2; iter++) {
+      const r = simulateLoaded(loadVehicle(files, 'default.pc'), { seconds: 1.2, brakes: true });
+      if (!r.ok) break;
+      let worst = 0;
+      for (const ax of [axles.F, axles.R]) {
+        const sag = ax.axle === 'F' ? r.axleSag.front : r.axleSag.rear;
+        worst = Math.max(worst, Math.abs(sag));
+        for (const sp of ax.springs) preload.set(sp, Math.max(0, (preload.get(sp) ?? 0) + sp.kBeam * sag * sp.motionRatio * 0.95));
+      }
+      writePreload();
+      files[`${vid}_suspension.jbeam`] = writeJbeam([axles.F.part, axles.R.part]);
+      if (worst < 0.004) break;
+    }
+  }
 
   const vehicle: BeamNGVehicle = { files, flexbodies, massKg: 0, issues: [] };
   const lm = vehicleMass(vehicle);

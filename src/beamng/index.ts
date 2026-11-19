@@ -27,6 +27,8 @@ export interface VehicleBuildInput {
   meshes: MeshData[];
   /** Placed meshes of every engine variant (design.engines order); each variant becomes its own engine part. */
   engineMeshes: MeshData[][];
+  /** Settle the car once in the built-in simulator and add the missing spring preload (default true). */
+  trimRideHeight?: boolean;
 }
 
 export function buildVehicle(input: VehicleBuildInput): BeamNGVehicle {

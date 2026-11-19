@@ -26,6 +26,9 @@ export interface SimOptions {
   /** Hold the car with the brakes (settle). */
   brakes?: boolean;
   configPath?: string;
+  /** Called every `traceEvery` steps with the time, node positions and wheel states (debugging). */
+  trace?: (t: number, pos: (id: string) => Vec3, wheels: { name: string; omega: number; load: number }[]) => void;
+  traceEvery?: number;
   /** Integration step (default BeamNG's 1/2000 s). */
   dt?: number;
 }
@@ -47,6 +50,8 @@ export interface SimResult {
   notes: string[];
   /** Final node positions (debugging / tests). */
   finalPositions?: Map<string, Vec3>;
+  /** Per wheel at the end: spin (rad/s) and vertical tyre load (N). */
+  wheels?: { name: string; omega: number; load: number; driven: boolean }[];
 }
 
 export function simulate(vehicle: BeamNGVehicle, opt: SimOptions): SimResult {
@@ -163,7 +168,8 @@ export function simulateLoaded(lv: LoadedVehicle, opt: SimOptions): SimResult {
         omega: 0,
         dir: w.wheelDir,
         brake: Number(w.props.brakeTorque ?? 0) + Number(w.props.parkingTorque ?? 0),
-        driven: lv.devices.some((d) => d.type === 'shaft' && d.props.connectedWheel === w.name)
+        driven: lv.devices.some((d) => d.type === 'shaft' && d.props.connectedWheel === w.name),
+        load: 0
       };
     });
   for (let i = 0; i < N; i++) if (!(m[i] > 0)) m[i] = 0.05;
@@ -286,6 +292,8 @@ export function simulateLoaded(lv: LoadedVehicle, opt: SimOptions): SimResult {
         x[j] += v[j] * DT;
       }
     }
+    if (opt.trace && step % (opt.traceEvery ?? 100) === 0)
+      opt.trace(step * DT, (id) => { const i = index.get(id)!; return [x[i * 3], x[i * 3 + 1], x[i * 3 + 2]]; }, wheels.map((w) => ({ name: w.name, omega: w.omega, load: w.load })));
     if (step % 200 === 0 && !Number.isFinite(x[0] + x[x.length - 1] + v[0])) {
       nan = true;
       break;
@@ -349,6 +357,7 @@ export function simulateLoaded(lv: LoadedVehicle, opt: SimOptions): SimResult {
     axleSag,
     lowestBodyZ: lowest,
     notes,
+    wheels: wheels.map((w) => ({ name: w.name, omega: w.omega, load: w.load, driven: w.driven })),
     finalPositions: new Map(ids.map((id, i) => [id, [x[i * 3], x[i * 3 + 1], x[i * 3 + 2]] as Vec3]))
   };
   return res;
@@ -366,6 +375,7 @@ type Wheel = {
   dir: number;
   brake: number;
   driven: boolean;
+  load: number;
 };
 
 function wheelForces(w: Wheel, x: Float64Array, v: Float64Array, f: Float64Array, drive: number, hold: boolean, dt: number): void {
@@ -395,10 +405,12 @@ function wheelForces(w: Wheel, x: Float64Array, v: Float64Array, f: Float64Array
     vcy = (v[a + 1] + v[b + 1]) / 2,
     vcz = (v[a + 2] + v[b + 2]) / 2;
   let torque = w.driven ? drive * w.dir : 0;
+  w.load = 0;
   if (pz < 0) {
     const pen = -pz;
     let Nf = w.kT * pen - w.cT * vcz;
     if (Nf < 0) Nf = 0;
+    w.load = Nf;
     // rolling direction s = a × d
     const sx = ay * dz - az * dy,
       sy = az * dx - ax * dz;

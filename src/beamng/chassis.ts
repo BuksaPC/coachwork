@@ -252,7 +252,9 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       linkBeam(c.k.low, m1);
       springTargets[c.name] = { from: c.k.low, top: [s * Math.max(0.2, kx - 0.08), y, zc + 0.36] };
       if (!steered) {
-        // lock knuckle rotation for a non-steered solid axle (rigid already) – nothing to do
+        // the knuckle is pinned to the housing only at the kingpin nodes (low, up): without this it would be free to
+        // rotate about that line. Tie it to the housing centre and top nodes (a non-steered axle end is rigid).
+        for (const kn of [c.k.n2, c.k.tie, c.k.arm]) for (const hn of [diffNode, top]) beam(kn, hn, { ...RIGID, beamDeform: 120000 });
       }
     }
     const um = mount(`${P}x3`, [0, y - dir * (leaf ? 0.55 : 0.45), zc + 0.2]);
@@ -267,11 +269,40 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
 
   // ---- steering / toe ----
   const factorFor = (rackLen: number) => (0.13 * Math.sin((chassis['steering.lock'] as number) * (Math.PI / 180))) / rackLen;
+  if (solid && steered) {
+    // Steered solid axle: a tie rod across the axle keeps toe constant as the axle moves, and the steering input is
+    // a drag link (hydro) from the left steering arm to a body node, parallel to the panhard rod so the axle's
+    // lateral arc does not steer it (classic solid-axle steering geometry).
+    const tl = pos(L.k.tie),
+      tr = pos(R.k.tie);
+    const tie = beam(L.k.tie, R.k.tie, { ...LINK, beamSpring: 3001000, name: `tierod_${A}` });
+    toeBeams.push(tie);
+    const Lt = v3.dist(tl, tr);
+    pToe = 1 + (2 * 0.13 * Math.sin(toeRad)) / Lt;
+    const ph = pos(`${P}x5r`);
+    const dl = mount(`${P}dl`, [ph[0], tl[1], tl[2]]);
+    const len = v3.dist(tl, pos(dl));
+    const ratio = chassis['steering.ratio'] as number;
+    const lock = chassis['steering.lock'] as number;
+    const h = part.hydro(L.k.tie, dl, {
+      beamSpring: 4001000,
+      beamDamp: 60,
+      beamDeform: FLT_MAX,
+      beamStrength: 250000,
+      factor: round6(factorFor(len)),
+      steeringWheelLock: Math.round(ratio * lock),
+      inRate: 1.25,
+      outRate: 1.25,
+      name: `draglink_${A}`
+    });
+    ctx.protectedBeams.add(h);
+  }
   for (const c of corners) {
     const s = c.s,
       x = sfx(c.side);
     const tp = pos(c.k.tie);
     const rackX = Math.max(0.16, Math.abs(tp[0]) - 0.32);
+    if (solid && steered) continue;
     if (steered) {
       const rk = `${P}rk${x}`;
       node(rk, [s * rackX, tp[1], tp[2]], 3);
