@@ -128,6 +128,8 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .list li { display: flex; align-items: center; gap: 6px; background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius); padding-right: 6px; }
 .list li.sel { border-color: var(--accent); background: var(--accent-soft); }
 .list-main { flex: 1; display: flex; gap: 8px; align-items: center; background: none; border: 0; padding: 7px 10px; cursor: pointer; text-align: left; min-width: 0; }
+.list-main .name { flex-shrink: 0; }
+.list-main .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .brushes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .brushes button, .chip { background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 8px 4px; cursor: pointer; }

@@ -282,14 +282,19 @@ describe('physics trends', () => {
 
   it('simulateEngine is fast', () => {
     for (const p of ENGINE_PRESETS) simulateEngine(p.values);
-    let worst = 0;
+    // Median per preset over a few runs, so a busy machine (the suite runs files in parallel) doesn't fail it.
+    const times: number[] = [];
     for (const p of ENGINE_PRESETS) {
-      const vals = { ...p.values, 'misc.tune': 0.8 + Math.random() * 0.01 }; // avoid the geometry cache
-      const t0 = performance.now();
-      simulateEngine(vals);
-      worst = Math.max(worst, performance.now() - t0);
+      const runs: number[] = [];
+      for (let k = 0; k < 5; k++) {
+        const vals = { ...p.values, 'misc.tune': 0.8 + Math.random() * 0.01 }; // avoid the geometry cache
+        const t0 = performance.now();
+        simulateEngine(vals);
+        runs.push(performance.now() - t0);
+      }
+      times.push(runs.sort((a, b) => a - b)[2]);
     }
-    expect(worst).toBeLessThan(20);
+    expect(Math.max(...times)).toBeLessThan(20);
   });
 });
 

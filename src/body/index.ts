@@ -58,7 +58,8 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
   for (const op of l2.ops) {
     if (op.type === 'panel' && removed.has(op.part)) {
       ops.push({ type: 'hole', region: op.region, sealDepth: Math.max(0.025, op.depth * 2), sealMaterial: 'trim_black', name: `removed_${safeId(op.part)}_flange` });
-      panes.push({ name: `removed_${safeId(op.part)}_inner`, part: 'body', region: op.region, overlap: -Math.max(0.002, op.gap), inset: Math.max(0.07, op.depth * 4), material: 'trim_black' });
+      // no inner pane: a removed panel leaves an open aperture (only the narrow return flange), so whatever lies
+      // below (engine bay, cabin) stays visible instead of a lid across the opening
     } else ops.push(op);
   }
   const customOps: Op[] = [];

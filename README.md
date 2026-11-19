@@ -6,8 +6,12 @@ Design a car in 3D, its body, engine, chassis and drivetrain, then export it as 
   112 sliders change the proportions, nose, cabin, rear, sides, arches and underbody. You can also sculpt the body
   directly in the 3D view (grab, smooth, inflate, flatten, crease, pinch, with left/right symmetry) or drag its
   control cage. Limits are wide on purpose: unrealistic shapes are allowed, and only warned about.
+- **Pillars:** move the A, B, C and D pillars with 3D handles or sliders. There is also a pillarless hardtop option.
 - **Panels:** the hood, trunk, doors, bumpers and fenders are separate panels with gaps and hinges (normal,
-  gullwing, scissor). In BeamNG each panel dents and breaks off on its own.
+  gullwing, scissor). In BeamNG each panel dents and breaks off on its own. You can remove any panel completely,
+  for example to show the engine or to leave the doors off.
+- **Holes:** cut circles, rectangles, slots or freeform outlines through the body anywhere, with a rolled edge.
+  They can be mirrored to the other side and follow the body when you change sliders.
 - **Fixtures:** new cars start bare, and you install parts yourself from a catalogue of about 135 variants in 16
   categories: front and rear lights, indicators and fog lights, grilles, front lips and splitters, spoilers and
   wings, diffusers, side skirts, fenders (flares, arch trims, vents), hood (scoops, vents, louvres), mirrors,
@@ -15,10 +19,18 @@ Design a car in 3D, its body, engine, chassis and drivetrain, then export it as 
   as a mirrored pair where it makes sense. Then you can move it in 3D and adjust its settings. Parts follow the
   body when you change sliders. In BeamNG each installed category is its own part that can be removed in the
   parts menu, and aero parts can break off.
-- **Engine fit:** the engine is placed as low as ground clearance allows and slid under the cowl if needed. If it
-  still breaks through the hood you get the exact overhang and a one-click "raise hood bulge" fix.
+- **Engine installation:** front, mid or rear, transverse or longitudinal. The engine is checked against the real
+  body: the hood, the nose or tail, the body sides, the wheels and the firewall. It is placed as low as ground
+  clearance allows and slid toward the cabin if needed. If it still doesn't fit, you see where and by how much,
+  with one-click fixes: raise the hood bulge, lengthen the hood, move the cabin back or widen the track. Six
+  engine-bay sliders make room for bigger engines. Each new car starts with an engine that fits.
 - **Wheels:** 9 rim styles, 5 tyre types and compounds, brakes with drilled or slotted discs and calipers.
-- **Engines:** inline, V, flat, W, VR, rotary and single-cylinder layouts, with 53 settings: bore and stroke,
+- **Engines:** the presets are calibrated against about 20 real production engines, each within ±10 % of its peak
+  kW and Nm, and every engine shows its real-world reference. Engines can have a hybrid system (mild 48 V, full or
+  plug-in), with the motor on the crank or on its own front or rear axle, battery capacity and voltage, chemistry
+  and regenerative braking. Fuels are petrol (by octane), diesel, LPG, CNG, E85 and methanol, with one-click
+  conversion between petrol, diesel and gas. Layouts are inline, V, flat, W, VR, rotary and single-cylinder,
+  with a direct displacement slider and these settings: bore and stroke,
   materials, valvetrain, VVT and VVL, cams, intake (carburettors or individual throttle bodies), turbos (single,
   twin, twin-scroll, sequential, compound or quad), superchargers, intercoolers, fuel and octane, exhaust.
   A physics-based model computes the torque and power curves, boost, knock limit, reliability, mass and size.
