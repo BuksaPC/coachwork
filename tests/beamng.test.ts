@@ -230,3 +230,20 @@ describe('beamng: extreme slider values stay buildable and stable', () => {
     if ((chassis as Record<string, unknown>)['mass.mode'] === 'manual') expect(Math.abs(vehicleMass(v).totalKg - 2600)).toBeLessThan(30);
   });
 });
+
+describe('beamng: every real engine preset as a variant of one car', () => {
+  it('builds one engine part and config per preset without lint errors and settles', async () => {
+    const { ENGINE_PRESETS } = await import('../src/engine');
+    const d = createDefaultDesign();
+    d.engines = ENGINE_PRESETS.map((p, i) => ({ id: `e${i}_${p.id}`.replace(/[^a-z0-9_]/g, '_'), name: p.label, values: { ...d.engines[0].values, ...p.values } }));
+    d.activeEngine = d.engines[0].id;
+    const car = buildCar(d);
+    const v = car.vehicle;
+    expect(fmt(v)).toEqual([]);
+    const lv = loadVehicle(v.files, 'default.pc');
+    expect(Object.values(lv.allParts).filter((s) => s === `${d.meta.vehicleId}_engine`).length).toBe(d.engines.length);
+    for (const cfg of Object.keys(v.files).filter((f) => f.endsWith('.pc'))) expect(loadVehicle(v.files, cfg).errors, cfg).toEqual([]);
+    for (const m of car.engineVariants.flatMap((e) => e.meshes)) expect(v.flexbodies[m.name], m.name).toBeTruthy();
+    expect(settleTest(v, 1.5).stable).toBe(true);
+  });
+});

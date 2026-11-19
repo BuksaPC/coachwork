@@ -77,6 +77,18 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   ctx.parts.push(trans.part);
   const tank = buildFuelTank(ctx, activeSpec);
   ctx.parts.push(tank.part);
+  // engine variants may burn a different fuel: one tank part per energy type, same slot and nodes
+  const tankFor = new Map<string, Part>([[energyType(activeSpec.fuel).type, tank.part]]);
+  for (const spec of input.engines) {
+    const t = energyType(spec.fuel).type;
+    if (tankFor.has(t)) continue;
+    const alt = new Part(`${vid}_fueltank_${t}`, `${vid}_fueltank`, { name: `${String(ctx.chassis['fuel.tankLitres'])} L Fuel Tank (${t})`, authors: design.meta.author || 'Coachwork', value: 300 });
+    Object.assign(alt.data, JSON.parse(JSON.stringify(tank.part.data)), { information: (alt.data as Props).information, slotType: `${vid}_fueltank` });
+    (alt.data.mainTank as Props).energyType = t;
+    alt.nodes.push(...tank.part.nodes);
+    alt.beams.push(...tank.part.beams);
+    tankFor.set(t, alt);
+  }
 
   // ---- main part ----
   const main = new Part(vid, 'main', { name: design.meta.name, authors: design.meta.author || 'Coachwork', value: 30000 });
@@ -254,7 +266,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   if (panels.length) files[`${vid}_panels.jbeam`] = writeJbeam(panels.map((p) => p.part));
   files[`${vid}_suspension.jbeam`] = writeJbeam([axles.F.part, axles.R.part]);
   files[`${vid}_engine.jbeam`] = writeJbeam(engineBuilds.map((e) => e.part));
-  files[`${vid}_drivetrain.jbeam`] = writeJbeam([trans.part, tank.part]);
+  files[`${vid}_drivetrain.jbeam`] = writeJbeam([trans.part, ...tankFor.values()]);
 
   const baseParts: Record<string, string> = {};
   for (const row of slots.slice(1) as unknown[][]) baseParts[String(row[0])] = String(row[1]);
@@ -267,7 +279,11 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
     if (i !== activeIdx) configs.push({ name: e.id, idx: i });
   });
   for (const c of configs) {
-    const parts = { ...baseParts, [`${vid}_engine`]: engineBuilds[c.idx].part.name };
+    const parts = {
+      ...baseParts,
+      [`${vid}_engine`]: engineBuilds[c.idx].part.name,
+      [`${vid}_fueltank`]: tankFor.get(energyType((input.engines[c.idx] ?? activeSpec).fuel).type)!.name
+    };
     files[`${c.name}.pc`] = JSON.stringify({ format: 2, model: vid, parts, vars: {} }, null, 2);
     const spec = input.engines[c.idx] ?? activeSpec;
     const perf = performance(ctx, spec, totalKg - activeEngine.massKg + Math.max(40, spec.massKg), trans.drive, frontFrac);
