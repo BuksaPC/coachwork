@@ -13,12 +13,12 @@ import { defaultsOf, resolveParams } from './params';
 
 export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): CarDesign {
   const engine = ENGINE_PRESETS[0];
-  return {
+  const design: CarDesign = {
     format: DESIGN_FORMAT,
     version: DESIGN_VERSION,
     meta: { name: 'Untitled Coupe', brand: 'Coachwork', vehicleId: 'cw_untitled', author: '', year: 2026, bodyStyle: 'Coupe' },
     body: { template, values: { ...defaultsOf(bodyParamDefs), ...bodyPreset(template) }, sculpt: { topology: '', offsets: {} }, cuts: [] },
-    fixtures: defaultFixtures(template),
+    fixtures: [],
     wheels: defaultsOf(wheelParamDefs),
     chassis: defaultsOf(chassisParamDefs),
     drivetrain: defaultsOf(drivetrainParamDefs),
@@ -27,6 +27,9 @@ export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): Ca
     interior: defaultsOf(interiorParamDefs),
     paint: defaultsOf(paintParamDefs)
   };
+  // Default fixtures are placed by looking at the real body surface (raycasts onto nose, tail and flanks).
+  const body = (buildBody as (d: CarDesign, o?: { quality: 'preview' | 'export' }) => ReturnType<typeof buildBody>)(design, { quality: 'preview' });
+  return { ...design, fixtures: defaultFixtures(template, body.surface) };
 }
 
 /** Validates and upgrades a loaded design (missing params get defaults, unknown ones are dropped). */
