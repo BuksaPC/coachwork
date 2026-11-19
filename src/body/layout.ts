@@ -58,7 +58,22 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid): CarLayout {
   const hipToHeel = 0.85;
   const driverY = Math.min(firewall + hipToHeel + 0.1, (pins.header + pins.roofEnd) / 2);
   const rowPitch = 0.82;
-  const seatX = Math.min(0.38, innerHalf * 0.55);
+  // usable width at shoulder height inside the greenhouse (narrow canopies, tumblehome)
+  const widthAt = (z0: number) => {
+    let h = 0;
+    for (let k = 0; k < g.U * g.V; k++) {
+      const y = g.pos[k * 3 + 1],
+        z = g.pos[k * 3 + 2];
+      if (Math.abs(y - driverY) > 0.15 || Math.abs(z - z0) > 0.05) continue;
+      h = Math.max(h, Math.abs(g.pos[k * 3]));
+    }
+    return h || innerHalf + 0.08;
+  };
+  const roofed = !info.open;
+  const shoulderHalf = roofed ? Math.min(widthAt(seatZ + 0.5), widthAt(seatZ + 0.62)) : innerHalf + 0.08;
+  const headHalf = roofed ? widthAt(Math.min(seatZ + 0.78, roofInner(driverY) - 0.05)) : innerHalf + 0.08;
+  const cabinHalf = Math.max(0.3, Math.min(innerHalf, shoulderHalf - 0.06, headHalf + 0.1));
+  const seatX = Math.min(0.38, Math.max(0.2, Math.min(innerHalf * 0.55, shoulderHalf - 0.28, headHalf - 0.13)));
   const seats: Vec3[] = [];
   for (let r = 0; r < rows; r++) {
     const y = driverY + r * rowPitch;
@@ -69,7 +84,7 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid): CarLayout {
   const lastSeatY = driverY + (rows - 1) * rowPitch;
   const cabinRear = lastSeatY + 0.35;
   const cabinTop = info.open ? seatZ + 0.75 : Math.max(seatZ + 0.6, roofInner(driverY));
-  const cabin: Box3 = { min: [-innerHalf, firewall, floorZ], max: [innerHalf, cabinRear, cabinTop] };
+  const cabin: Box3 = { min: [-cabinHalf, firewall, floorZ], max: [cabinHalf, cabinRear, cabinTop] };
 
   const eyeZ = info.open ? seats[0][2] + 0.68 : Math.max(seats[0][2] + 0.4, Math.min(seats[0][2] + 0.68, roofInner(driverY) - 0.08));
   const driverEye: Vec3 = [seats[0][0], driverY + 0.1, eyeZ];

@@ -722,6 +722,14 @@ export function buildCage(values: Values, wheels: Values): Cage {
     return [c2, c1, c0];
   };
   const [f0, f1, f2] = capFront(rowPts[3]);
+  // splitter: the lowest face rows run forward as a lip
+  const splitter = n('nose.splitter');
+  if (splitter > 0) {
+    for (const ring of [f0, f1, f2]) {
+      for (const [k, w] of [[0, 1], [1, 1], [2, 1], [3, 0.25]] as const) ring[k].y -= splitter * w;
+    }
+    for (const k of [0, 1, 2]) rowPts[3][k].y -= splitter * 0.5;
+  }
   rowPts[0] = f0;
   rowPts[1] = f1;
   rowPts[2] = f2;
@@ -805,6 +813,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
   crossTop(ST.tailTop, Math.min(3, (0.8 + ducktail * 30) * cx), 8);
   crossTop(ST.hoodFront, 0.6 * cx, 8);
   crossTop(ST.tailCorner, isBed ? 3 : 0, 9);
+  if (splitter > 0.005) for (let s = 0; s <= 3; s++) setV(s, 2, 3);
 
   const info: CageInfo = {
     values: P,

@@ -286,20 +286,20 @@ const PRESETS: Record<string, Values> = {
     'details.cornerFront': 0.4, 'details.cornerRear': 0.2, 'details.edgeTop': 0.12
   },
   prototype: {
-    'size.length': 4.95, 'size.width': 2.0, 'size.height': 0.98, 'size.wheelbase': 3.05, 'size.frontOverhang': 1.0,
+    'size.length': 4.95, 'size.width': 2.0, 'size.height': 1.02, 'size.wheelbase': 3.05, 'size.frontOverhang': 1.0,
     'size.trackFront': 1.65, 'size.trackRear': 1.62, 'size.rideHeight': 0.07, 'layout.enginePlacement': 'mid',
     'layout.seatRows': 1, 'layout.doorStyle': 'gullwing',
-    'nose.height': 0.08, 'nose.hoodSlope': 6, 'nose.bluntness': 0.2, 'nose.faceLean': 55, 'nose.fenderPeak': 0.15, 'nose.length': 1.1,
+    'nose.height': 0.08, 'nose.hoodSlope': 11, 'nose.bluntness': 0.2, 'nose.faceLean': 62, 'nose.fenderPeak': 0.15, 'nose.length': 1.1,
     'nose.planTaper': 0.18, 'nose.hoodCamber': 0.0, 'nose.splitter': 0.06, 'nose.grilleSize': 0.06, 'nose.hoodBulge': 0.02,
-    'cabin.windscreenAngle': 20, 'cabin.aPillar': 0.45, 'cabin.roofLength': 0.55, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 32,
-    'cabin.baseWidth': 0.55, 'cabin.roofWidth': 0.95, 'cabin.cPillarWidth': 0.12, 'cabin.quarterWindow': false, 'cabin.roofCamber': 0.07,
+    'cabin.windscreenAngle': 20, 'cabin.aPillar': 0.45, 'cabin.roofLength': 0.6, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 24,
+    'cabin.baseWidth': 0.64, 'cabin.roofWidth': 0.97, 'cabin.cPillarWidth': 0.12, 'cabin.quarterWindow': false, 'cabin.roofCamber': 0.06,
     'rear.tailType': 'fastback', 'rear.windowAngle': 9, 'rear.deckHeight': 0.7, 'rear.deckLength': 0.6, 'rear.ducktail': 0.01,
     'rear.haunch': 0.16, 'rear.tailHeight': 0.6, 'rear.bluntness': 0.95, 'rear.faceLean': 0, 'rear.taper': 0.04,
     'sides.beltline': 0.58, 'sides.beltRise': 0.1, 'sides.charHeight': 0.31, 'sides.sillHeight': 0.13, 'sides.shoulderDrop': 0.12,
     'sides.sideIntake': 0.12, 'sides.intakeLength': 0.8, 'sides.doorCurvature': 0.14, 'sides.waist': 0.08,
     'arches.flareFront': 0.02, 'arches.flareRear': 0.03, 'arches.wheelGap': 0.02, 'arches.band': 0.09,
     'under.diffuserAngle': 12, 'under.diffuserLength': 1.0, 'under.frontLip': 0.03, 'under.rearLip': 0.2,
-    'details.cornerFront': 0.45, 'details.cornerRear': 0.1, 'details.edgeTop': 0.12, 'details.edgeTopRear': 0.03
+    'details.cornerFront': 0.75, 'details.cornerRear': 0.1, 'details.edgeTop': 0.12, 'details.edgeTopRear': 0.03
   },
   kei: {
     'size.length': 3.39, 'size.width': 1.47, 'size.height': 1.5, 'size.wheelbase': 2.45, 'size.frontOverhang': 0.5,
