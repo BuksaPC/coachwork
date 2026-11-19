@@ -77,22 +77,10 @@ export function removeFixture(design: CarDesign, id: string): CarDesign {
   return { ...design, fixtures: design.fixtures.filter((f) => f.id !== id) };
 }
 
-/** Optional additive export of src/parts: starter fixtures for a body template. */
-export function starterFixtures(template: string): FixtureInstance[] {
-  const fn = optionalExport<(t: string) => unknown>(partsMod, 'defaultFixtures');
-  if (!fn) return [];
-  try {
-    const r = fn(template);
-    return Array.isArray(r) ? (r as FixtureInstance[]) : [];
-  } catch {
-    return [];
-  }
-}
-
 export function newCar(template: string): CarDesign {
   const base = createDefaultDesign(template);
   const label = bodyMod.BODY_TYPES.find((b) => b.id === template)?.label ?? template;
-  return { ...base, meta: { ...base.meta, name: `Untitled ${label}`, bodyStyle: label }, fixtures: starterFixtures(template) };
+  return { ...base, meta: { ...base.meta, name: `Untitled ${label}`, bodyStyle: label } };
 }
 
 /** Cuts to edit: the design's own, else the template defaults. */

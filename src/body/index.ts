@@ -5,7 +5,7 @@
  * moveCagePoints(design, body, indices, delta, symmetric), defaultCuts(design), BrushKind, BrushStroke.
  * See docs/body.md.
  */
-import type { BodyResult, PanelInfo } from '../core/contracts';
+import type { BodyResult, CarLayout, PanelInfo } from '../core/contracts';
 import type { CarDesign, PanelCut, SculptLayer } from '../core/design';
 import type { MeshData, Vec3 } from '../core/mesh';
 import { NS, RING } from './cage';
@@ -50,8 +50,8 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
   const { meshes } = buildMeshes(sb.grid, l2.ops, l2.panes);
   // cut points interpolate along cell edges and can dip a few mm into a tyre near the arch: clear them too
   for (const m of meshes) pushClear(m.positions, sb.cage.info.arches);
-  const layout = computeLayout(sb.cage.info, sb.grid);
-  const surface = makeSurface(sb.grid, layout);
+  const surface = makeSurface(sb.grid, null as unknown as CarLayout);
+  surface.layout = computeLayout(sb.cage.info, sb.grid, surface);
   const panels = panelInfos(cuts, meshes, surface.pointAt);
   if (sb.pushed > 0 && sb.sculptApplied) warnings.push(`Sculpt pushed ${sb.pushed} points out of the wheel clearance`);
   const result: BodyResult = { meshes, surface, panels, cage: cageOut(sb), warnings };

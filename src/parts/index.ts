@@ -6,3 +6,12 @@ export { wheelParamDefs, buildWheels } from './wheels';
 export { interiorParamDefs, buildInterior } from './interior';
 export { paintParamDefs, materialLook } from './paint';
 export { FIXTURE_TYPES, buildFixtures, defaultFixtures, fixtureFrame, type FixtureType, type FixtureFrame } from './fixtures';
+export {
+  FIXTURE_CATEGORIES,
+  FIXTURE_VARIANTS,
+  installFixture,
+  fixtureCategoryOf,
+  variantPreviewMeshes,
+  type FixtureCategory,
+  type FixtureVariant
+} from './catalog';

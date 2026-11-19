@@ -520,3 +520,42 @@ describe('body: user cuts', () => {
     expect(b.panels.find((p) => p.id === 'door_FR')?.side).toBe('R');
   });
 });
+
+describe('body: seats fit the greenhouse', () => {
+  for (const t of BODY_TYPES) {
+    it(`${t.id}: every seat hip point plus a 0.9 m head envelope is inside the body`, () => {
+      const b = built(t.id);
+      const L = b.surface.layout;
+      const open = b.surface.layout && design(t.id).body.values['layout.roof'] === 'open';
+      expect(L.seats.length).toBeGreaterThanOrEqual(2);
+      for (const [x, y, z] of L.seats) {
+        for (const yy of [y - 0.05, y + 0.12]) {
+          const upHit = b.surface.raycast([x, yy, z], [0, 0, 1]);
+          if (!open) {
+            expect(upHit, `${t.id} seat ${[x, y, z]} has a roof above`).not.toBeNull();
+            expect((upHit as { position: Vec3 }).position[2] - z, `${t.id} headroom at ${[x, y, z]}`).toBeGreaterThanOrEqual(0.9 - 1e-6);
+          } else if (upHit) {
+            expect(upHit.position[2] - z).toBeGreaterThan(0.3);
+          }
+          expect(b.surface.raycast([x, yy, z], [0, 0, -1]), 'floor below').not.toBeNull();
+          for (const h of open ? [0.45] : [0.45, 0.8, 0.9 - 0.02]) {
+            for (const sx of [1, -1]) expect(b.surface.raycast([x, yy, z + h], [sx, 0, 0]), `${t.id} side at +${h}`).not.toBeNull();
+          }
+        }
+        const c = L.cabin;
+        expect(x).toBeGreaterThan(c.min[0]);
+        expect(x).toBeLessThan(c.max[0]);
+        expect(y).toBeGreaterThanOrEqual(c.min[1]);
+        expect(y).toBeLessThanOrEqual(c.max[1]);
+      }
+    });
+  }
+  it('respects layout.seatRows within what fits', () => {
+    const one = buildBody(design('sedan', { 'layout.seatRows': 1 })).surface.layout.seats;
+    expect(one).toHaveLength(2);
+    const two = buildBody(design('sedan', { 'layout.seatRows': 2 })).surface.layout.seats;
+    expect(two).toHaveLength(4);
+    const van = buildBody(design('van', { 'layout.seatRows': 3 })).surface.layout.seats;
+    expect(van).toHaveLength(6);
+  });
+});

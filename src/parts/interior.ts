@@ -27,7 +27,18 @@ export const interiorParamDefs: ParamDef[] = [
 
 type SeatStyle = 'bucket' | 'comfort' | 'bench' | 'racing';
 
-function seat(k: Kit, style: SeatStyle, x: number, w: number, hip: V3, recline: number, headrests: number[]): void {
+function seat(k: Kit, style: SeatStyle, x0: number, w0: number, hip: V3, recline0: number, headrests: number[], cab: CarLayout['cabin']): void {
+  // fit inside the cabin box: width, back-rest height (shrinks) and recline (reduced when the rear wall is close)
+  const x = x0;
+  const w = Math.max(0.3, Math.min(w0, 2 * Math.min(cab.max[0] - x, x - cab.min[0]) - 0.04));
+  const bh0 = style === 'racing' ? 0.42 : 0.38;
+  let recline = recline0;
+  const availZ = cab.max[2] - (hip[2] - 0.05) - 0.05;
+  const sc = Math.min(1, Math.max(0.55, availZ / ((2 * bh0 + 0.16) * Math.cos(recline * RAD))));
+  const topLen = (2 * bh0 + 0.16) * sc;
+  const availY = cab.max[1] - 0.02 - (hip[1] + 0.19);
+  if (Math.sin(recline * RAD) * topLen > availY) recline = Math.max(2, Math.asin(Math.max(0, availY) / topLen) / RAD);
+  const bhS = bh0 * sc;
   const fabric = k.m('interior_seat');
   const shell = k.m(style === 'racing' ? 'carbon' : 'interior_seat');
   const frame = k.m('metal_bare');
@@ -40,7 +51,7 @@ function seat(k: Kit, style: SeatStyle, x: number, w: number, hip: V3, recline: 
   for (const sx of [-1, 1]) boxC(frame, [x + sx * w * 0.3, hip[1] - 0.17, cz - 0.09], [0.03, depth * 0.8, 0.05]);
   // backrest
   const r = recline * RAD;
-  const bh = style === 'racing' ? 0.42 : 0.38;
+  const bh = bhS;
   const m = mmul(mTrans(x, hip[1] + 0.07, hip[2] - 0.05), mRotX(Math.PI / 2 - r));
   fabric.at(m, () => slab(fabric, { cx: 0, cy: bh, z0: -0.05, hx: w / 2 - 0.005, hy: bh, depth: style === 'comfort' ? 0.12 : 0.1, p: 3.2, fillet: 0.04, n: 20 }));
   if (style === 'bucket' || style === 'racing') {
@@ -51,7 +62,7 @@ function seat(k: Kit, style: SeatStyle, x: number, w: number, hip: V3, recline: 
   // headrests
   for (const hx of headrests) {
     const integrated = style === 'bucket' || style === 'racing';
-    fabric.at(m, () => slab(fabric, { cx: hx - x, cy: bh * 2 + (integrated ? 0.0 : 0.09), z0: -0.045, hx: integrated ? w * 0.28 : 0.1, hy: 0.075, depth: 0.1, p: 3, fillet: 0.035, n: 16 }));
+    fabric.at(m, () => slab(fabric, { cx: hx - x, cy: bh * 2 + (integrated ? 0.0 : 0.09 * sc), z0: -0.045, hx: integrated ? w * 0.28 : 0.1, hy: 0.075 * sc, depth: 0.1, p: 3, fillet: 0.035, n: 16 }));
     if (!integrated) for (const sx of [-0.05, 0.05]) frame.at(m, () => bar(frame, [hx - x + sx, bh * 2 - 0.05, 0], [hx - x + sx, bh * 2 + 0.04, 0], 0.006, 5));
   }
 }
@@ -193,8 +204,8 @@ export function buildInterior(design: CarDesign, layout: CarLayout): MeshData[] 
       const lo = Math.min(...xs) - 0.25,
         hi = Math.max(...xs) + 0.25;
       const hip = row[0];
-      seat(k, 'bench', (lo + hi) / 2, hi - lo, hip, recline, xs);
-    } else for (const s of row) seat(k, style, s[0], style === 'racing' ? 0.46 : style === 'bucket' ? 0.5 : 0.54, s, recline, [s[0]]);
+      seat(k, 'bench', (lo + hi) / 2, hi - lo, hip, recline, xs, layout.cabin);
+    } else for (const s of row) seat(k, style, s[0], style === 'racing' ? 0.46 : style === 'bucket' ? 0.5 : 0.54, s, recline, [s[0]], layout.cabin);
   }
   // dashboard
   const sw = layout.steeringWheel;
