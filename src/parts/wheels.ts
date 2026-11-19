@@ -217,6 +217,7 @@ interface RimOpts {
 interface RimGeo {
   rim: MB;
   chrome: MB;
+  black: MB;
   zFace: number;
   hubR: number;
   zHub: number;
@@ -244,6 +245,7 @@ function buildRim(o: RimOpts, mat: 'rim' | 'trim_chrome' | 'trim_black' | 'carbo
   const rh = dims.rimWidth / 2;
   const rim = new MB(mat);
   const chrome = new MB('trim_chrome');
+  const black = new MB('trim_black');
   const style = o.style;
   const dish = style === 'dished' ? Math.max(o.dish, 0.07) : o.dish;
   const rl = Math.min(rimR + 0.011 + o.lip + (style === 'dished' ? 0.006 : 0), rimR + 0.4 * (dims.radius - rimR));
@@ -258,7 +260,7 @@ function buildRim(o: RimOpts, mat: 'rim' | 'trim_chrome' | 'trim_black' | 'carbo
   const zf = clamp(rh - dish, -rh + 0.06, rh - 0.005);
   const innerR = (zf <= rh - 0.045 ? rw - 0.003 : rimR - 0.007) + 0.004;
   const hubR = clamp(rimR * 0.27, 0.045, 0.075);
-  const k = 0.012 + Math.min(0.03, 0.2 * dish);
+  const k = 0.006 + Math.min(0.03, 0.2 * dish);
   const flat = style === 'monoblock';
   const zs = (t: number) => zf - (flat ? 0.004 : k) * Math.pow(1 - t, 1.4);
   const r0 = hubR * 0.7;
@@ -305,9 +307,19 @@ function buildRim(o: RimOpts, mat: 'rim' | 'trim_chrome' | 'trim_black' | 'carbo
       for (let i = 0; i < nsp; i++)
         sweepSpoke((i / nsp) * Math.PI * 2, (twist || 40 * RAD) , (_t, r) => Math.min(wmax(r) * 0.95, 0.012 + wmax(r) * wf * 1.4), 0.006, 0.001);
       break;
-    case 'steelie':
-      plate(nsp > 5 ? nsp : 8, true);
+    case 'steelie': {
+      const holes = nsp > 5 ? nsp : 8;
+      plate(holes, false);
+      const rh2 = (r0 + innerR) * 0.55;
+      const tHole = clamp((rh2 - r0) / (innerR - r0), 0, 1);
+      for (let i = 0; i < holes; i++) {
+        const a = (i / holes) * Math.PI * 2;
+        black.at([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, rh2 * Math.cos(a), rh2 * Math.sin(a), zs(tHole) + 0.0015, 1], () => {
+          lathe(black, [[0.024, 0], [0.019, 0.001], [0, 0.001]], { n: 16 });
+        });
+      }
       break;
+    }
     case 'monoblock':
       for (let i = 0; i < nsp; i++) sweepSpoke((i / nsp) * Math.PI * 2, twist, (_t, r) => Math.min(wmax(r) * 0.8, 0.03 + wf * 0.06), 0.022, 0.006);
       break;
@@ -323,8 +335,10 @@ function buildRim(o: RimOpts, mat: 'rim' | 'trim_chrome' | 'trim_black' | 'carbo
       break;
     }
     default: // fivespoke, dished
-      for (let i = 0; i < nsp; i++)
-        sweepSpoke((i / nsp) * Math.PI * 2, twist, (t, r) => Math.min(wmax(r) * 0.92, lerp(wmax(r0) * wf * 0.8, wmax(r) * wf * 0.9, t)), 0.017, 0.004);
+      for (let i = 0; i < nsp; i++) {
+        const w0 = 0.018 + 0.05 * wf;
+        sweepSpoke((i / nsp) * Math.PI * 2, twist, (t, r) => Math.min(wmax(r) * 0.9, lerp(w0 * 0.9, w0 * 1.25, t)), 0.024, 0.006);
+      }
   }
   // hub boss
   const zh = zs(0);
@@ -344,7 +358,7 @@ function buildRim(o: RimOpts, mat: 'rim' | 'trim_chrome' | 'trim_black' | 'carbo
       lathe(chrome, [[c * 1.3, 0.0], [c * 1.3, 0.006], [c * 1.1, 0.014], [c * 0.5, 0.02], [0, 0.022]], { n: 28 })
     );
   }
-  return { rim, chrome, zFace: zf, hubR, zHub: zh, innerR };
+  return { rim, chrome, black, zFace: zf, hubR, zHub: zh, innerR };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -449,6 +463,7 @@ export function buildWheels(design: CarDesign, layout: CarLayout): WheelBuild {
       push(wall, `tirewall_${corner}`, wheelPart);
       push(rimGeo.rim, `rim_${corner}`, wheelPart);
       push(rimGeo.chrome, `lugs_${corner}`, wheelPart);
+      push(rimGeo.black, `rimdark_${corner}`, wheelPart);
       push(disc, `disc_${corner}`, wheelPart);
       const ang = nm('brake.caliperAngle') * RAD;
       const { cal, pis } = buildCaliper(dR, zd, left ? ang : Math.PI - ang, nm('brake.pistons'));

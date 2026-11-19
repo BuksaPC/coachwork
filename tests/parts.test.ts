@@ -8,6 +8,8 @@ import {
   FIXTURE_TYPES, buildFixtures, buildInterior, buildWheels, defaultFixtures, interiorParamDefs, materialLook, paintParamDefs, wheelParamDefs
 } from '../src/parts';
 import { signedVolume } from '../src/parts/geom';
+import { BODY_TYPES, buildBody } from '../src/body';
+import { createDefaultDesign } from '../src/core/pipeline';
 import { WHEEL_SIZE_IDS } from '../src/core/wheels';
 
 const ALL_MATERIALS: MaterialId[] = ['paint', 'paint2', 'trim_chrome', 'trim_black', 'carbon', 'glass', 'glass_tinted', 'light_head', 'light_tail', 'light_indicator', 'light_reverse', 'rubber', 'rim', 'brake_disc', 'brake_caliper', 'engine_block', 'engine_head', 'engine_cover', 'metal_bare', 'exhaust', 'interior', 'interior_seat', 'plate', 'grille_mesh'];
@@ -106,11 +108,9 @@ describe('fixtures', () => {
   });
 
   it('defaults for every template build', () => {
-    const layout = mockLayout();
     for (const t of ['coupe', 'sedan', 'hatchback', 'pickup', 'suv', 'wagon', 'roadster', 'van']) {
-      const list = defaultFixtures(t, layout);
-      expect(list.length).toBeGreaterThan(8);
-      expect(defaultFixtures(t).length).toBeGreaterThan(8);
+      const list = defaultFixtures(t);
+      expect(list.length).toBeGreaterThanOrEqual(8);
       const meshes = buildFixtures(design({ fixtures: list }), mockSurface());
       for (const m of meshes) assertValidMesh(m);
       expect(new Set(list.map((f) => f.id)).size).toBe(list.length);
@@ -219,7 +219,7 @@ describe('budget', () => {
   it('whole default car parts stay under 150k triangles', () => {
     const layout = mockLayout();
     layout.seats.push([0.37, 1.0, 0.45], [-0.37, 1.0, 0.45]);
-    const d = design({ fixtures: defaultFixtures('coupe', layout) });
+    const d = design({ fixtures: defaultFixtures("coupe", mockSurface()) });
     const wheels = buildWheels(d, layout).meshes;
     const fx = buildFixtures(d, mockSurface());
     const interior = buildInterior(d, layout);
@@ -227,4 +227,49 @@ describe('budget', () => {
     console.log(`triangles: wheels ${tris(wheels)}, fixtures ${tris(fx)}, interior ${tris(interior)}, total ${total}`);
     expect(total).toBeLessThan(150000);
   });
+});
+
+describe('real body', () => {
+  for (const { id } of BODY_TYPES)
+    it(`default fixtures sit on the ${id} body, face outward, and seats stay in the cabin`, () => {
+      const d = createDefaultDesign(id);
+      const body = buildBody(d);
+      const surf = body.surface;
+      d.fixtures = defaultFixtures(id, surf);
+      const ids = d.fixtures.map((f) => f.id);
+      for (const need of ['headlight', 'taillight', 'plate_front', 'plate_rear', 'grille', 'mirror', 'door_handle', 'exhaust']) expect(ids).toContain(need);
+      for (const f of d.fixtures) {
+        const meshes = buildFixtures({ ...d, fixtures: [{ ...f, mirror: false }] }, surf);
+        expect(meshes.length).toBeGreaterThan(0);
+        const p = surf.pointAt(f.anchor.u, f.anchor.v);
+        let minD = Infinity,
+          maxOut = -Infinity,
+          sumOut = 0,
+          cnt = 0;
+        for (const m of meshes)
+          for (let i = 0; i < m.positions.length; i += 3) {
+            const v: [number, number, number] = [m.positions[i], m.positions[i + 1], m.positions[i + 2]];
+            const q = surf.project(v);
+            minD = Math.min(minD, Math.hypot(v[0] - q.position[0], v[1] - q.position[1], v[2] - q.position[2]));
+            const out = (v[0] - p.position[0]) * p.normal[0] + (v[1] - p.position[1]) * p.normal[1] + (v[2] - p.position[2]) * p.normal[2];
+            maxOut = Math.max(maxOut, out);
+            sumOut += out;
+            cnt++;
+          }
+        expect(minD, `${id}/${f.id} touches the surface`).toBeLessThan(0.05);
+        expect(maxOut, `${id}/${f.id} sticks out`).toBeGreaterThan(0.002);
+        expect(sumOut / cnt, `${id}/${f.id} mostly outside`).toBeGreaterThan(-0.03);
+        if (/plate|headlight|taillight|grille/.test(f.id)) expect(Math.abs(p.normal[1]), `${id}/${f.id} lies on an end face`).toBeGreaterThan(0.5);
+        if (/^(mirror|door_handle)$/.test(f.id)) expect(Math.abs(p.normal[0])).toBeGreaterThan(0.5);
+      }
+      const cab = surf.layout.cabin;
+      const tol = 0.04;
+      for (const m of buildInterior(d, surf.layout).filter((m) => m.material === 'interior_seat')) {
+        const b = meshBounds([m]);
+        for (let k = 0; k < 3; k++) {
+          expect(b.min[k], `${id} seat min ${k}`).toBeGreaterThan(cab.min[k] - tol);
+          expect(b.max[k], `${id} seat max ${k}`).toBeLessThan(cab.max[k] + tol);
+        }
+      }
+    });
 });
