@@ -131,6 +131,26 @@ export interface EngineSpec {
   /** Thermal hints for BeamNG's engine thermal model. */
   thermal: { blockMassKg: number; coolantLitres: number; oilLitres: number; radiatorArea: number };
   reliability: number; // 0..100
+  /** ECU features that BeamNG can simulate. */
+  ecu?: {
+    revLimiter: 'hard' | 'soft' | 'time';
+    /** Launch control hold rpm, or 0 when off. */
+    launchControlRpm: number;
+    antiLag: boolean;
+    /** Boost / power map multiplier the driver can switch in game (e.g. 'eco', 'sport'), if any. */
+    maps?: { name: string; torqueScale: number }[];
+  };
+  /** Nitrous oxide system, when fitted. */
+  nitrous?: {
+    kind: 'dry' | 'wet' | 'direct_port';
+    /** Extra power at the crank while active, kW. */
+    shotKw: number;
+    bottleKg: number;
+    /** Activates above this rpm and wide-open throttle. */
+    minRpm: number;
+  };
+  /** Fuel use estimate at a steady 100 km/h and in a mixed cycle, L/100 km (kg/100 km for CNG). */
+  fuelUse?: { cruise100: number; mixed: number };
   /** Electric assist, when the engine variant has a hybrid system. Combined figures include the motor. */
   hybrid?: HybridSpec;
   /**
