@@ -319,7 +319,6 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
     for (const b of camberBeams) {
       b.props.beamPrecompression = `$camber_${A}`;
       b.props.beamPrecompressionTime = 0.5;
-      ctx.protectedBeams.add(b);
     }
   }
   if (casterBeams.length) {
@@ -327,7 +326,6 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
     for (const b of casterBeams) {
       b.props.beamPrecompression = `$caster_${A}`;
       b.props.beamPrecompressionTime = 0.5;
-      ctx.protectedBeams.add(b);
     }
   }
   if (toeBeams.length) {
@@ -335,7 +333,6 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
     for (const b of toeBeams) {
       b.props.beamPrecompression = `$toe_${A}`;
       b.props.beamPrecompressionTime = 0.5;
-      ctx.protectedBeams.add(b);
     }
   }
 

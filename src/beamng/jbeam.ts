@@ -625,7 +625,7 @@ export function loadVehicle(files: Record<string, string>, configPath?: string):
     part: r.part
   }));
   const energyStorage = tagged('energyStorage').map((r) => ({ type: String(r.cols.type), name: String(r.cols.name) }));
-  const flexbodies = tagged('flexbodies').map((r) => ({ mesh: String(r.cols.mesh), groups: asList(r.cols.group), part: r.part, props: r.props }));
+  const flexbodies = tagged('flexbodies').map((r) => ({ mesh: String(r.cols.mesh), groups: asList(r.cols['[group]'] ?? r.cols.group), part: r.part, props: r.props }));
   const controllers = tagged('controller').map((r) => String(r.cols.fileName));
 
   let refNodes: Record<string, string> | null = null;
