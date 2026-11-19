@@ -41,7 +41,7 @@ export const engineParamDefs: ParamDef[] = [
     displayScale: 1000, softMin: 0.25, softMax: 1.0, visible: isRotary }),
 
   // ------------------------------------------------------------------------------------------------- Bottom end
-  choice({ id: 'bottom.sizing', label: 'Size engine by', group: 'Bottom end', default: 'displacement', options: opt('displacement:Total displacement + bore/stroke ratio', 'boreStroke:Bore and stroke'),
+  choice({ id: 'bottom.sizing', label: 'Size engine by', group: 'Bottom end', default: 'boreStroke', options: opt('displacement:Total displacement + bore/stroke ratio', 'boreStroke:Bore and stroke'),
     help: 'In displacement mode bore and stroke are derived (use syncBoreStroke() when switching modes)', visible: isRecip }),
   num({ id: 'bottom.displacement', label: 'Displacement', group: 'Bottom end', min: 0.05, max: 20, step: 0.01, default: 2.0, unit: 'L', softMin: 0.6, softMax: 8.5, visible: (v) => isRecip(v) && g(v, 'bottom.sizing') === 'displacement' }),
   num({ id: 'bottom.ratio', label: 'Bore / stroke ratio', group: 'Bottom end', min: 0.55, max: 2, step: 0.01, default: 1.0, softMin: 0.75, softMax: 1.3, help: '<1 long-stroke (torque), >1 oversquare (revs)', visible: (v) => isRecip(v) && g(v, 'bottom.sizing') === 'displacement' }),
@@ -123,4 +123,18 @@ export const engineParamDefs: ParamDef[] = [
   choice({ id: 'hybrid.chemistry', label: 'Battery chemistry', group: 'Hybrid', default: 'nmc', options: opt('nimh:NiMH', 'lfp:Lithium iron phosphate', 'nmc:Lithium NMC', 'nca:Lithium NCA', 'lto:Lithium titanate (power)', 'solid:Solid state'), visible: hyb }),
   num({ id: 'hybrid.regen', label: 'Regen strength', group: 'Hybrid', min: 0, max: 1, step: 0.05, default: 0.6, unit: '%', displayScale: 100, visible: hyb }),
   choice({ id: 'hybrid.strategy', label: 'E-boost / charge strategy', group: 'Hybrid', default: 'assist', options: opt('assist:Max assist (e-boost)', 'balanced:Balanced', 'charge:Charge-sustaining', 'ev:EV priority'), visible: hyb })
+  ,
+  // Preset calibration metadata. Kept in Values so saved preset-derived variants round-trip; never shown as controls.
+  { kind: 'boolean', id: 'reference.enabled', label: 'Reference enabled', group: 'Calibration', default: false, visible: () => false },
+  choice({ id: 'reference.label', label: 'Reference label', group: 'Calibration', default: 'Comparable to a custom engine', visible: () => false,
+    options: [
+      '1.0 turbo I3', '1.6 naturally aspirated I4', '2.0 high-rev naturally aspirated I4', '2.0 turbo I4', '2.5 turbo flat-4',
+      '3.0 twin-turbo I6', '3.5 naturally aspirated V6', '3.0 twin-turbo V6', '5.0 naturally aspirated V8',
+      '6.2 naturally aspirated pushrod V8', '6.2 supercharged pushrod V8', '4.0 twin-turbo flat-plane V8',
+      '4.5 naturally aspirated flat-plane V8', '6.5 naturally aspirated V12', '1.3 twin-rotor turbo', '8.0 W16 quad-turbo',
+      '2.0 diesel I4', '3.0 diesel I6', '4.4 diesel V8', '6.7 truck diesel I6', '1.5 turbo I4 mild hybrid',
+      '2.0 naturally aspirated I4 full hybrid', '2.0 turbo I4 plug-in hybrid', 'custom engine'
+    ].map((label) => ({ value: `Comparable to a ${label}`, label: `Comparable to a ${label}` })) }),
+  num({ id: 'reference.kw', label: 'Reference power', group: 'Calibration', min: 0, max: 5000, step: 1, default: 0, unit: 'kW', visible: () => false }),
+  num({ id: 'reference.nm', label: 'Reference torque', group: 'Calibration', min: 0, max: 10000, step: 1, default: 0, unit: 'Nm', visible: () => false })
 ];
