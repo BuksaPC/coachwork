@@ -103,7 +103,7 @@ describe('installed fixtures become removable parts', () => {
     const vid = d.meta.vehicleId;
     const main = JSON.parse(v.files[`${vid}.jbeam`])[vid];
     const slots = (main.slots as unknown[][]).map((r) => String(r[0]));
-    for (const c of ['spoiler', 'headlight', 'side_skirt', 'badge']) expect(slots).toContain(`${vid}_fx_${c}`);
+    for (const c of ['spoilers', 'front_lights', 'side_skirts', 'plates_badges']) expect(slots).toContain(`${vid}_fx_${c}`);
     const fxMeshes = car.meshes.filter((m) => m.name.startsWith('fx_'));
     expect(fxMeshes.length).toBeGreaterThan(0);
     for (const m of fxMeshes) {
@@ -112,10 +112,10 @@ describe('installed fixtures become removable parts', () => {
       else expect(g, m.name).toBe(`${vid}_body`);
     }
     const lv = loadVehicle(v.files, 'default.pc');
-    expect(lv.beams.some((b) => b.breakGroups.some((g) => /fx_spoiler.*_mount$/.test(g)))).toBe(true);
+    expect(lv.beams.some((b) => b.breakGroups.some((g) => /fx_spoilers.*_mount$/.test(g)))).toBe(true);
     // removing the spoiler in a config still loads cleanly
     const pc = JSON.parse(v.files['default.pc']);
-    pc.parts[`${vid}_fx_spoiler`] = '';
+    pc.parts[`${vid}_fx_spoilers`] = '';
     const files = { ...v.files, 'nospoiler.pc': JSON.stringify(pc) };
     expect(loadVehicle(files, 'nospoiler.pc').errors).toEqual([]);
     expect(settleTest(v, 2).stable).toBe(true);
