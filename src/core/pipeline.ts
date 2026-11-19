@@ -5,7 +5,7 @@
 import { BODY_TYPES, bodyParamDefs, bodyPreset, buildBody } from '../body';
 import { chassisParamDefs, drivetrainParamDefs, buildVehicle } from '../beamng';
 import { ENGINE_PRESETS, buildEngineMeshes, engineParamDefs, simulateEngine } from '../engine';
-import { buildFixtures, buildInterior, buildWheels, interiorParamDefs, paintParamDefs, wheelParamDefs } from '../parts';
+import { buildFixtures, buildInterior, buildWheels, defaultFixtures, interiorParamDefs, paintParamDefs, wheelParamDefs } from '../parts';
 import type { BuiltCar, CarLayout, EngineSpec } from './contracts';
 import { DESIGN_FORMAT, DESIGN_VERSION, type CarDesign } from './design';
 import { transformMesh, type MeshData } from './mesh';
@@ -18,7 +18,7 @@ export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): Ca
     version: DESIGN_VERSION,
     meta: { name: 'Untitled Coupe', brand: 'Coachwork', vehicleId: 'cw_untitled', author: '', year: 2026, bodyStyle: 'Coupe' },
     body: { template, values: { ...defaultsOf(bodyParamDefs), ...bodyPreset(template) }, sculpt: { topology: '', offsets: {} }, cuts: [] },
-    fixtures: [],
+    fixtures: defaultFixtures(template),
     wheels: defaultsOf(wheelParamDefs),
     chassis: defaultsOf(chassisParamDefs),
     drivetrain: defaultsOf(drivetrainParamDefs),

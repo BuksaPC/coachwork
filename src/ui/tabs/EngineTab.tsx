@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { EngineSpec } from '../../core/contracts';
-import { ENGINE_PRESETS, engineParamDefs } from '../../engine';
+import { ENGINE_PRESETS, engineParamDefs, simulateEngine } from '../../engine';
 import { createEngineSound, type EngineSoundController } from '../../engine/sound';
 import { defaultsOf } from '../../core/params';
 import { EngineChart } from '../components/charts';
@@ -17,7 +17,14 @@ export function EngineTab() {
   const [unit, setUnit] = useState<'kW' | 'hp'>('kW');
   const editId = design.engines.some((e) => e.id === editId0) ? (editId0 as string) : design.activeEngine;
   const variant = design.engines.find((e) => e.id === editId) ?? design.engines[0];
-  const spec = car?.engineVariants.find((v) => v.id === variant.id)?.spec ?? car?.engine;
+  // Simulated right here (a few ms) so the chart follows the edited variant without waiting for the full car build.
+  const spec = useMemo(() => {
+    try {
+      return simulateEngine(variant.values);
+    } catch {
+      return car?.engineVariants.find((v) => v.id === variant.id)?.spec ?? car?.engine;
+    }
+  }, [variant.values, car]);
 
   const edit = (id: string) => ui.patch({ engineEditId: id });
   const addEngine = (name: string, values: Record<string, never> | Record<string, string | number | boolean>) => {

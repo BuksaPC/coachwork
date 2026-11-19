@@ -106,7 +106,7 @@ describe('loading designs', () => {
 
 describe('design ops', () => {
   it('adds, duplicates and removes fixtures immutably', () => {
-    const d = createDefaultDesign();
+    const d = { ...createDefaultDesign(), fixtures: [] };
     const type = { id: 'mirror', paramDefs: [], defaultAnchor: { u: 0.3, v: 0.2 }, mirrorable: true };
     const a = addFixture(d, type);
     expect(d.fixtures).toHaveLength(0);

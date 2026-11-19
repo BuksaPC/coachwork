@@ -66,23 +66,17 @@ test('every tab switches', async ({ page }) => {
 test('adding a fixture', async ({ page }) => {
   await load(page);
   await page.getByRole('tab', { name: 'Fixtures' }).click();
-  const chips = page.locator('[data-testid^="add-"]');
-  if ((await chips.count()) > 0) {
-    await chips.first().click();
-  } else {
-    // stub parts module has no catalogue: inject an instance to exercise the list/editor
-    await page.evaluate(() => {
-      const w = window as unknown as { __coachwork: { designStore: { update(f: (d: any) => any): void } } };
-      w.__coachwork.designStore.update((d) => ({ ...d, fixtures: [{ id: 'fx1', type: 'test', values: {}, anchor: { u: 0.1, v: 0.5 }, offset: 0, rotation: 0, scale: [1, 1, 1], mirror: false }] }));
-    });
-    await page.locator('[data-testid="fixture-list"] .list-main').first().click();
-  }
-  await expect(page.getByTestId('fixture-list').locator('li')).toHaveCount(1);
+  const list = page.getByTestId('fixture-list').locator('li');
+  const chip = page.locator('[data-testid^="add-"]').first();
+  await expect(chip).toBeVisible();
+  const before = await list.count();
+  await chip.click();
+  await expect(list).toHaveCount(before + 1);
   await expect(page.getByTestId('fixture-editor')).toBeVisible();
   await page.getByRole('button', { name: 'Duplicate' }).click();
-  await expect(page.getByTestId('fixture-list').locator('li')).toHaveCount(2);
+  await expect(list).toHaveCount(before + 2);
   await page.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByTestId('fixture-list').locator('li')).toHaveCount(1);
+  await expect(list).toHaveCount(before + 1);
 });
 
 test('engine variants and chart', async ({ page }) => {
@@ -95,7 +89,7 @@ test('engine variants and chart', async ({ page }) => {
   const before = await builds(page);
   const d0 = await page.getByTestId('torque-path').getAttribute('d');
   const presets = await page.getByLabel('Add engine from preset').locator('option').count();
-  await page.getByLabel('Add engine from preset').selectOption(presets > 2 ? { index: 2 } : '__blank');
+  await page.getByLabel('Add engine from preset').selectOption(presets > 2 ? { index: presets - 1 } : '__blank');
   await expect(page.getByTestId('engine-list').locator('li')).toHaveCount(2);
   await expect.poll(() => builds(page)).toBeGreaterThan(before);
   await expect(page.getByTestId('torque-path')).toHaveAttribute('d', /M/);
