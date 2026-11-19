@@ -118,6 +118,32 @@ export function EngineTab() {
             <div class="legend"><span class="lg torque">Torque (Nm)</span><span class="lg power">Power ({unit})</span></div>
           </div>
           <Stats spec={spec} unit={unit} />
+          {(() => {
+            // Fit check from the last car build (src/core/pipeline placeEngine): offer to raise the hood bulge.
+            const fit = car?.warnings.find((w) => w.startsWith(`Engine "${variant.name}" doesn't fit`));
+            if (!fit) return null;
+            const cm = Number(/(\d+) cm taller/.exec(fit)?.[1] ?? 0);
+            const bulge = design.body.values['nose.hoodBulge'];
+            const canRaise = cm > 0 && design.body.values['layout.enginePlacement'] === 'front' && typeof bulge === 'number';
+            return (
+              <div class="fit-warning" data-testid="engine-fit">
+                <p>{fit}</p>
+                {canRaise && (
+                  <button
+                    class="btn small"
+                    onClick={() =>
+                      designStore.update((d) => ({
+                        ...d,
+                        body: { ...d.body, values: { ...d.body.values, 'nose.hoodBulge': Math.min(0.2, (bulge as number) + (cm + 1) / 100) } }
+                      }))
+                    }
+                  >
+                    Raise hood bulge to fit
+                  </button>
+                )}
+              </div>
+            );
+          })()}
           {spec.warnings.length > 0 && (
             <ul class="warnings" data-testid="engine-warnings">
               {spec.warnings.map((w, i) => (<li key={i}>{w}</li>))}

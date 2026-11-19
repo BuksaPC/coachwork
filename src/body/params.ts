@@ -75,7 +75,7 @@ export const bodyParamDefs: ParamDef[] = [
     m('nose.length', 'Nose taper length', 0.1, 2.0, 0.7, [0.3, 1.2]),
     pct('nose.bluntness', 'Bluntness', 0, 1, 0.45, undefined, 'Flat face (100%) or pointed nose (0%)'),
     deg('nose.hoodSlope', 'Hood slope', -10, 45, 7.5, [0, 25]),
-    mm('nose.hoodBulge', 'Hood bulge', -0.05, 0.2, 0.015, [0, 0.08]),
+    mm('nose.hoodBulge', 'Hood bulge', -0.05, 0.2, 0.04, [0, 0.08]),
     mm('nose.hoodCamber', 'Hood camber', 0, 0.2, 0.035),
     mm('nose.fenderPeak', 'Fender peak height', -0.08, 0.3, 0.025, [-0.02, 0.16], 'How far the fender tops rise above the hood edge'),
     pct('nose.grilleSize', 'Grille opening', 0, 1, 0.5),
@@ -224,7 +224,7 @@ const PRESETS: Record<string, Values> = {
     'layout.roof': 'open', 'size.height': 1.12, 'size.length': 4.4, 'size.wheelbase': 2.55,
     'cabin.windscreenAngle': 27, 'cabin.aPillar': 0.78, 'cabin.roofLength': 1.1,
     'rear.tailType': 'notchback', 'rear.deckHeight': 0.74, 'rear.deckLength': 0.7, 'rear.windowAngle': 30,
-    'sides.beltline': 0.68, 'layout.seatRows': 1, 'nose.hoodSlope': 7
+    'sides.beltline': 0.68, 'layout.seatRows': 1, 'nose.hoodSlope': 7, 'cabin.cowlRise': 0.12
   },
   pickup: {
     'size.length': 5.35, 'size.width': 1.98, 'size.height': 1.55, 'size.wheelbase': 3.3, 'size.frontOverhang': 0.92,

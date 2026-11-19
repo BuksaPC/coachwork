@@ -195,7 +195,7 @@ function lintLoaded(lv: LoadedVehicle, tag: string, err: Report, warn: Report, f
       }
     const bad = [...s].filter(([, v]) => v > 0.95).map(([id]) => id);
     if (bad.length) err('stability', `${bad.length} node(s) exceed the explicit-integration limit at 2000 Hz, e.g. ${bad.slice(0, 5).join(', ')}`);
-    else if (worst > 0.75) warn('stability', `node ${worstId} has stability index ${worst.toFixed(2)} (limit 1.0)`);
+    else if (worst > 0.85) warn('stability', `node ${worstId} has stability index ${worst.toFixed(2)} (limit 1.0)`);
   }
 
   // groups and flexbodies

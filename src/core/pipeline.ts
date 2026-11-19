@@ -63,16 +63,39 @@ export function normalizeDesign(input: unknown): CarDesign {
   };
 }
 
-/** Places engine meshes (engine-local: crank along Y, centred on x/y, bottom at z=0) into the engine bay. */
-export function placeEngine(meshes: MeshData[], layout: CarLayout, spec: EngineSpec, transverse: boolean, prefix: string): MeshData[] {
+/** Lowest the engine's underside may sit: road clearance under the sump. */
+const ENGINE_MIN_CLEARANCE = 0.1;
+
+/**
+ * Places engine meshes (engine-local: crank along Y, centred on x/y, bottom at z=0) into the engine bay.
+ * The engine sits as high as the hood allows, but never lower than the sump clearance; if it is still taller than
+ * the bay (or longer/wider), `fit` says by how much so the UI can suggest a taller hood, a bulge or a scoop.
+ */
+export function placeEngine(
+  meshes: MeshData[],
+  layout: CarLayout,
+  spec: EngineSpec,
+  transverse: boolean,
+  prefix: string
+): { meshes: MeshData[]; fit: { over: [number, number, number]; fits: boolean } } {
   const bay = layout.engineBay;
   const cx = (bay.min[0] + bay.max[0]) / 2;
   const cy = (bay.min[1] + bay.max[1]) / 2;
-  const z = Math.max(bay.min[2], layout.floorZ + 0.05);
-  void spec;
+  const [sx, sy, sz] = spec.size;
+  const footprint: [number, number] = transverse ? [sy, sx] : [sx, sy];
+  const lowest = Math.min(bay.min[2], Math.max(ENGINE_MIN_CLEARANCE, layout.floorZ - 0.03));
+  const z = Math.max(lowest, Math.min(bay.min[2], bay.max[2] - 0.02 - sz));
+  const over: [number, number, number] = [
+    Math.max(0, footprint[0] - (bay.max[0] - bay.min[0])),
+    Math.max(0, footprint[1] - (bay.max[1] - bay.min[1])),
+    Math.max(0, z + sz - bay.max[2])
+  ];
   // column-major 4x4: optional 90° yaw for transverse engines, then translate
   const m = transverse ? [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, cx, cy, z, 1] : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, cx, cy, z, 1];
-  return meshes.map((mesh) => ({ ...transformMesh(mesh, m, `${prefix}${mesh.name}`), part: 'engine' }));
+  return {
+    meshes: meshes.map((mesh) => ({ ...transformMesh(mesh, m, `${prefix}${mesh.name}`), part: 'engine' })),
+    fit: { over, fits: over.every((v) => v < 0.01) }
+  };
 }
 
 function uniqueNames(meshes: MeshData[]): MeshData[] {
@@ -102,11 +125,21 @@ export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
   const transverse = design.drivetrain['engine.orientation'] === 'transverse';
   const engineVariants = design.engines.map((variant) => {
     const spec = simulateEngine(variant.values);
-    const meshes = placeEngine(buildEngineMeshes(variant.values, spec), layout, spec, transverse, `${variant.id}_`);
-    return { id: variant.id, spec, meshes };
+    const placed = placeEngine(buildEngineMeshes(variant.values, spec), layout, spec, transverse, `${variant.id}_`);
+    return { id: variant.id, spec, meshes: placed.meshes, fit: placed.fit, name: variant.name };
   });
   const active = engineVariants.find((e) => e.id === design.activeEngine) ?? engineVariants[0];
   warnings.push(...active.spec.warnings);
+  for (const e of engineVariants) {
+    if (e.fit.fits) continue;
+    const cm = (v: number) => Math.round(v * 100);
+    const parts = [
+      e.fit.over[2] > 0.01 && `${cm(e.fit.over[2])} cm taller than the hood allows (raise the hood or nose, add a hood bulge, or fit a hood scoop)`,
+      e.fit.over[1] > 0.01 && `${cm(e.fit.over[1])} cm too long for the bay`,
+      e.fit.over[0] > 0.01 && `${cm(e.fit.over[0])} cm too wide for the bay`
+    ].filter(Boolean);
+    warnings.push(`Engine "${e.name}" doesn't fit: ${parts.join('; ')}.`);
+  }
   const wheels = buildWheels(design, layout);
   const fixtures = buildFixtures(design, body.surface);
   const interior = buildInterior(design, layout);
