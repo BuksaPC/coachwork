@@ -11,8 +11,31 @@ import { DESIGN_FORMAT, DESIGN_VERSION, type CarDesign } from './design';
 import { transformMesh, type MeshData, type Vec3 } from './mesh';
 import { defaultsOf, resolveParams } from './params';
 
+/**
+ * A typical starting drivetrain per body type: engine preferences (first that fits wins), orientation and driven
+ * wheels. Small and boxy cars are transverse FWD like their real counterparts; sports cars stay longitudinal RWD.
+ */
+const STARTERS: Record<string, { engines: string[]; orientation: 'longitudinal' | 'transverse'; drive: 'FWD' | 'RWD' | 'AWD' }> = {
+  hatchback: { engines: ['i4_turbo_2_0', 'i4_na_1_6', 'i3_turbo_1_0'], orientation: 'transverse', drive: 'FWD' },
+  sedan: { engines: ['i4_turbo_2_0', 'i6_twinturbo_3_0', 'i4_na_1_6'], orientation: 'longitudinal', drive: 'RWD' },
+  wagon: { engines: ['i4_diesel_2_0', 'i4_turbo_2_0', 'i4_na_1_6'], orientation: 'transverse', drive: 'FWD' },
+  coupe: { engines: ['i6_twinturbo_3_0', 'v8_cross_5_0', 'i4_turbo_2_0', 'i4_na_highrev_2_0'], orientation: 'longitudinal', drive: 'RWD' },
+  convertible: { engines: ['i4_turbo_2_0', 'i4_na_highrev_2_0', 'i4_na_1_6'], orientation: 'longitudinal', drive: 'RWD' },
+  pickup: { engines: ['v8_pushrod_6_2', 'i6_diesel_3_0', 'v6_na_3_5'], orientation: 'longitudinal', drive: 'RWD' },
+  van: { engines: ['i4_diesel_2_0', 'i4_na_1_6', 'i3_turbo_1_0'], orientation: 'transverse', drive: 'FWD' },
+  suv: { engines: ['i6_twinturbo_3_0', 'i6_diesel_3_0', 'v6_na_3_5'], orientation: 'longitudinal', drive: 'AWD' },
+  supercar: { engines: ['v8_flat_tt_4_0', 'v8_flat_na_4_5', 'v6_twinturbo_3_0'], orientation: 'longitudinal', drive: 'RWD' },
+  prototype: { engines: ['v8_flat_tt_4_0', 'v6_twinturbo_3_0', 'flat4_turbo_2_5'], orientation: 'longitudinal', drive: 'RWD' },
+  kei: { engines: ['i3_turbo_1_0'], orientation: 'transverse', drive: 'FWD' }
+};
+
 export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): CarDesign {
-  const engine = ENGINE_PRESETS[0];
+  const starter = STARTERS[template];
+  const drivetrain = { ...defaultsOf(drivetrainParamDefs) };
+  if (starter) {
+    if ('engine.orientation' in drivetrain) drivetrain['engine.orientation'] = starter.orientation;
+    if ('drive' in drivetrain) drivetrain.drive = starter.drive;
+  }
   const design: CarDesign = {
     format: DESIGN_FORMAT,
     version: DESIGN_VERSION,
@@ -21,12 +44,32 @@ export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): Ca
     fixtures: [],
     wheels: defaultsOf(wheelParamDefs),
     chassis: defaultsOf(chassisParamDefs),
-    drivetrain: defaultsOf(drivetrainParamDefs),
-    engines: [{ id: 'engine_a', name: engine?.label ?? 'Engine', values: { ...defaultsOf(engineParamDefs), ...(engine?.values ?? {}) } }],
+    drivetrain,
+    engines: [],
     activeEngine: 'engine_a',
     interior: defaultsOf(interiorParamDefs),
     paint: defaultsOf(paintParamDefs)
   };
+  // Start with the first preferred engine that actually fits this body (checked against the real surface).
+  const candidates = [
+    ...(starter?.engines ?? []).map((id) => ENGINE_PRESETS.find((p) => p.id === id)).filter((p): p is (typeof ENGINE_PRESETS)[number] => !!p),
+    ...ENGINE_PRESETS
+  ];
+  let chosen = candidates[0];
+  if (candidates.length) {
+    const body = (buildBody as (d: CarDesign, o?: { quality: 'preview' | 'export' }) => ReturnType<typeof buildBody>)(design, { quality: 'preview' });
+    const transverse = drivetrain['engine.orientation'] === 'transverse';
+    for (const preset of candidates.slice(0, 8)) {
+      const values = { ...defaultsOf(engineParamDefs), ...preset.values };
+      const spec = simulateEngine(values);
+      const placed = placeEngine(buildEngineMeshes(values, spec), body.surface.layout, spec, transverse, 'probe_', body.surface);
+      if (placed.fit.fits) {
+        chosen = preset;
+        break;
+      }
+    }
+  }
+  design.engines = [{ id: 'engine_a', name: chosen?.label ?? 'Engine', values: { ...defaultsOf(engineParamDefs), ...(chosen?.values ?? {}) } }];
   // New cars start bare: the user installs fixtures from the catalogue (src/parts catalog.ts).
   return design;
 }
@@ -79,16 +122,19 @@ export type EngineFit = {
   shiftY: number;
 };
 
-type Ray = (o: Vec3, d: Vec3) => { position: Vec3 } | null;
+type Ray = (o: Vec3, d: Vec3) => { position: Vec3; normal: Vec3 } | null;
 
 /** Worst overhang (m) of points beyond the body skin hit by rays cast from outside along `dir` toward them. */
-function overhang(ray: Ray, pts: number[], dx: number, dy: number, dz: number, dir: Vec3, maxReach = 0.8): number {
+function overhang(ray: Ray, pts: number[], dx: number, dy: number, dz: number, dir: Vec3, maxReach = 0.8, minFacing = 0): number {
   let worst = -Infinity;
   for (let i = 0; i < pts.length; i += 3) {
     const p: Vec3 = [pts[i] + dx, pts[i + 1] + dy, pts[i + 2] + dz];
     // Start 4 m outside the point, opposite to dir.
     const hit = ray([p[0] - dir[0] * 4, p[1] - dir[1] * 4, p[2] - dir[2] * 4], dir);
     if (!hit) continue;
+    // Only a surface facing the ray counts (a nose face for the nose check); grazing hits on the hood or windscreen
+    // belong to the hood check.
+    if (-(hit.normal[0] * dir[0] + hit.normal[1] * dir[1] + hit.normal[2] * dir[2]) < minFacing) continue;
     // Positive when the point lies before the skin along the ray, i.e. outside the body.
     const t = (hit.position[0] - p[0]) * dir[0] + (hit.position[1] - p[1]) * dir[1] + (hit.position[2] - p[2]) * dir[2];
     // A hit far beyond the point means the ray slipped past this end of the body (e.g. under a bumper) and found the
@@ -177,10 +223,10 @@ export function placeEngine(
       if (top0 === -Infinity) continue;
       const zz = Math.min(Math.max(lowest, -top0 - HOOD_GAP), Math.max(lowest, bay.min[2]));
       const top = top0 + zz;
-      const end = Math.max(0, overhang(ray, endPts, cx, yy, zz, endDir));
+      const end = Math.max(0, overhang(ray, endPts, cx, yy, zz, endDir, 0.8, 0.6));
       const side = Math.max(
         0,
-        overhang(ray, sidePts, cx, yy, zz, [-1, 0, 0]),
+        overhang(ray, sidePts, cx, yy, zz, [-1, 0, 0], 0.8, 0.6),
         mirrorSide(ray, sidePts, cx, yy, zz),
         wheelClash(layout, all, cx, yy, zz)
       );
@@ -227,7 +273,7 @@ function wheelClash(layout: CarLayout, pts: number[], dx: number, dy: number, dz
 
 /** Side overhang checked from both sides of the car. */
 function mirrorSide(ray: Ray, pts: number[], dx: number, dy: number, dz: number): number {
-  return Math.max(0, overhang(ray, pts, dx, dy, dz, [1, 0, 0]));
+  return Math.max(0, overhang(ray, pts, dx, dy, dz, [1, 0, 0], 0.8, 0.6));
 }
 
 function uniqueNames(meshes: MeshData[]): MeshData[] {
