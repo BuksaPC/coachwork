@@ -1,0 +1,40 @@
+import type { BeamNGVehicle, Box3, CarLayout, EngineSpec, PanelInfo, SurfacePoint, TireSpec } from '../../core/contracts';
+import type { CarDesign, SculptLayer } from '../../core/design';
+import type { MeshData, Vec3 } from '../../core/mesh';
+import type { BrushStroke } from '../../body';
+import type { SettleResult } from '../../beamng';
+
+/** The cloneable subset of BuiltCar the UI keeps (the BodySurface has functions and stays in the build host). */
+export interface BuiltLite {
+  design: CarDesign;
+  meshes: MeshData[];
+  body: { panels: PanelInfo[]; cage: { positions: Float32Array; edges: Uint32Array }; warnings: string[]; bounds: Box3; layout: CarLayout };
+  engine: EngineSpec;
+  engineVariants: { id: string; spec: EngineSpec }[];
+  wheels: { front: TireSpec; rear: TireSpec };
+  vehicle: BeamNGVehicle;
+  warnings: string[];
+  triangles: number;
+}
+
+export type Request =
+  | { id: number; type: 'build'; design: CarDesign; rev: number }
+  | { id: number; type: 'brush'; design: CarDesign; rev: number; stroke: BrushStroke; begin: boolean; useBase: boolean }
+  | { id: number; type: 'cage'; design: CarDesign; rev: number; indices: number[]; delta: Vec3; symmetric: boolean; radius: number; begin: boolean }
+  | { id: number; type: 'project'; p: Vec3 }
+  | { id: number; type: 'package'; design: CarDesign; rev: number }
+  | { id: number; type: 'settle'; design: CarDesign; rev: number }
+  | { id: number; type: 'preview'; design: CarDesign; rev: number };
+
+export type Response = { id: number; ok: true; result: unknown; ms: number } | { id: number; ok: false; error: string };
+
+export interface BuildBackend {
+  readonly mode: 'worker' | 'main';
+  build(design: CarDesign, rev: number): Promise<{ car: BuiltLite; ms: number }>;
+  brush(design: CarDesign, rev: number, stroke: BrushStroke, begin: boolean, useBase: boolean): Promise<SculptLayer>;
+  cage(design: CarDesign, rev: number, indices: number[], delta: Vec3, symmetric: boolean, radius: number, begin: boolean): Promise<SculptLayer>;
+  project(p: Vec3): Promise<SurfacePoint | null>;
+  packageMod(design: CarDesign, rev: number): Promise<Uint8Array>;
+  settle(design: CarDesign, rev: number): Promise<SettleResult>;
+  preview(design: CarDesign, rev: number): Promise<Uint8Array | null>;
+}
