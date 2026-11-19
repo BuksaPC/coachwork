@@ -1,0 +1,271 @@
+# BeamNG module: how the physics structure is generated
+
+`src/beamng` turns a design (body surface and layout, panels, engine specs, wheels, meshes) into the files of
+`vehicles/<vehicleId>/`. It lints them, and its own 2000 Hz soft-body simulator runs settle, drive and drop tests on
+them. Format details and sources are in [beamng-format.md](beamng-format.md).
+
+## Files
+
+| File | Content |
+|---|---|
+| `<id>.jbeam` | main part: slots, controllers, `$brakebias`/`$brakestrength`, glowMap (lights), cameras |
+| `<id>_body.jbeam` | body structure, collision shell, refNodes, driver camera, body/glass/interior/aero/steer flexbodies |
+| `<id>_panels.jbeam` | one part per panel (hood, trunk, doors, bumpers, fenders, roof, custom cuts) |
+| `<id>_suspension.jbeam` | front and rear suspension parts incl. steering, ARB, brakes, pressureWheels, wheel/hub flexbodies |
+| `<id>_engine.jbeam` | **one part per engine variant**, all in slot `<id>_engine` |
+| `<id>_drivetrain.jbeam` | transmission (gearbox, diffs, transfer case, shafts), fuel tank (one part per fuel type) |
+| `default.pc`, `<variant>.pc` | a config for the active engine and one per other engine variant |
+| `info.json`, `info_<config>.json` | name, brand, body style, design paint, drivetrain, performance estimates |
+
+Module layout:
+- `params.ts`: sliders.
+- `jbeam.ts`: writer and reader/flattener.
+- `ctx.ts`: geometry, anchors, mass and stability budget.
+- `structure.ts`: body.
+- `panels.ts`: panels.
+- `chassis.ts`: suspension, steering, wheels.
+- `powertrain.ts`: engines, transmission, fuel tank.
+- `build.ts`: orchestration, flexbodies, files.
+- `lint.ts`: linter.
+- `sim.ts`: simulator.
+
+## Writing and reading JBeam
+
+`Part` collects rows with per-row property dicts and serialises them like hand-written files. Sticky properties
+(`group`, `nodeWeight`, `beamSpring`, `breakGroup`, …) become modifier rows; one-offs become inline dicts; every
+section ends with a reset row. Output is strict JSON.
+
+`loadVehicle(files, config)` reads the output back the way BeamNG does:
+- walks the slot tree from the main part (or a `.pc`);
+- collects variables and applies `.pc` vars;
+- evaluates `$var` and `$=` expressions;
+- concatenates every table across parts depth-first, so modifiers carry over.
+
+The linter and simulator work only on this flattened result, so they test the files, not an internal model.
+
+## Body structure (`structure.ts`)
+
+- **Stations**: 9–19 stations along the car (≈0.3 m apart), snapped to the axles, the firewall and the rear of the
+  cabin.
+- **Rings**: each station has a ring of 8 nodes taken from `surface.pointAt(u, v)` at
+  v = 0.035 / 0.13 / 0.25 / 0.37 (floor, sill, waist, top) and the mirrored v values, inset 3 cm under the skin.
+  Inside a wheel arch, ring nodes below the arch top are pulled inboard of the tyre.
+- **Ring beams**: perimeter, cross members (the floor pan and firewall/bulkheads), and diagonals that triangulate
+  the ring.
+- **Between stations**: longitudinals (floor and sill rows are the "rails", stronger), both shear diagonals of every
+  side quad, and station i → i+2 skip beams for bending stiffness. This forms a closed 3D truss.
+- **Pillars**: the A/B/C pillars are the waist-to-top segments at the stations they sit on.
+- **Zones**:
+  - Front crush zone (ahead of the firewall): stiffness × 0.8, deform/strength ramp from 0.35 at the bumper to 1.0
+    at the firewall.
+  - Rear crush zone (behind the cabin): ramps from 0.4 to 1.0.
+  - Safety cell between them: multiplied by the structure type (`tub` strongest).
+- **Material** sets stiffness, strength and density. Carbon is brittle: strength is only 1.5× deform, against 3.2×
+  for metals. The *Flexibility* and *Crash strength* sliders divide stiffness and multiply deform/strength, and may
+  go far beyond realistic.
+- **Ladder frame**: adds two frame rails under the floor, tied to every station by breakable body mounts.
+  **Spaceframe** adds extra side diagonals.
+- **Collision**: outer quads become two triangles each, plus end caps. Each is wound so its front face points
+  outward. Greenhouse beams in the cabin carry the glass `deformGroup`.
+- **Mass**: structure + glass + interior + misc. It is spread over the rings with a fore/aft bias slider and heavier
+  floor rows for a realistic CG. In manual mode the structure nodes are rescaled to hit the target kerb mass.
+
+## Panels (`panels.ts`)
+
+- **Nodes**: every non-fixed mesh part becomes its own part. Its PanelInfo bounds (or mesh bounds) give a 3×3 skin
+  grid by ray-casting onto the body surface, plus a second layer of one node per grid cell, 6 cm inside. This makes
+  a stiff two-layer truss; a single inner node left the panel flapping out of plane.
+- **Hinged panels** (doors, hood, trunk):
+  - two hinge nodes on the hinge axis (`PanelInfo.hingeAxis`, or an edge from `hinge`), each pinned to three body
+    nodes with breakable `…_hinge_a/_b` groups;
+  - a breakable latch (`…_latch`) on the two grid nodes farthest from the axis.
+- **Bolt-on panels** (bumpers, fenders, roof): every outline node is tied down in a breakable `…_mount` group.
+- **Anchors**: all attachments use `anchors()`, which picks the nearest node, a node in another direction, then the
+  candidate most out of the plane of those two. Nearest-only picks can be coplanar with the panel and leave a
+  zero-stiffness mechanism (it showed up as a roof that never settled).
+- **SUPPORT beams** stop panels being pushed into the body.
+- **Glass meshes** on a panel (door glass) use the panel's damage deform group; fixed glass uses the body
+  greenhouse group. The damaged material is `invis` (shattered).
+
+## Suspension (`chassis.ts`)
+
+- **Knuckle**: every corner has six rigidly braced nodes:
+  - node1 (outer axle) / node2 (inner axle) — vanilla convention, `wheelDir` = sign(node2.x − node1.x);
+  - lower and upper ball joints;
+  - a steering-arm/toe node 13 cm behind the axle;
+  - a brake-arm node (nodeArm).
+- **Links per type** (body-side mounts are anchored by four beams each):
+
+| Type | Knuckle located by |
+|---|---|
+| double_wishbone | 2 lower + 2 upper links + tie rod / toe link (5 constraints → 1 DOF: travel) |
+| multilink | 2 upper links, lower lateral link, lower leading link from the brake-arm node, toe link |
+| macpherson | lower wishbone + a long, high upper link standing in for the strut slider (no rails needed) |
+| pushrod | double wishbone; pushrod to a bell crank pivoting on a body axis; spring/damper inboard and horizontal |
+| torsion_beam | knuckle rigid with a trailing arm hinged on two body pivots; twist beam = torsionbar between the arms |
+| solid_axle_coil | rigid housing joining both knuckles + diff node; 2 trailing links, central upper link, panhard (3-link: heave + roll) |
+| solid_axle_leaf | same with long half-leaf links from the spring eyes and extra roll stiffness (torsionbar) |
+
+- **Steered solid axle**: the knuckles rotate about their kingpins. A tie rod across the axle keeps toe, and the
+  drag-link hydro runs parallel to the panhard rod to minimise bump steer.
+- **Non-steered solid axle**: the knuckles are tied to the housing centre and top nodes. Without that a knuckle
+  pinned at two kingpin nodes is free to rotate (the bug that made solid axles hop and roll backwards).
+
+### Springs, dampers and bump stops
+
+- **Spring**: runs from a node that moves 1:1 with the wheel (lower joint, or bell crank for pushrod) to a top
+  mount. Its motion ratio MR is computed (projection on z, or a virtual-work bell-crank solve for pushrod). The UI
+  wheel rates become beam rates: `$spring = k_wheel / MR²`; dampers likewise.
+- **Preload**: `precompressionRange = F/$spring + $springheight`, with F the static corner load / MR from the node
+  masses and CG. The car therefore sits at design height whatever spring rate is tuned, as vanilla coilovers do.
+- **Ride-height trim**: `buildVehicle` settles the car once (twice if needed) in the built-in simulator. It then adds
+  the missing preload per axle (ΔF = k·sag·MR), because the projected MR ignores link geometry. This removed sag
+  errors of 20–65 mm. Pass `trimRideHeight: false` in `VehicleBuildInput` to skip it (about 110 ms).
+- **Damper**: a BOUNDED beam with bump/rebound damping (variables).
+- **Bump stop and droop limiter**: a BOUNDED beam with `shortBoundRange` = bump travel·MR, `longBoundRange` = droop
+  travel·MR, and limit spring = factor × spring.
+
+### Alignment and steering
+
+- **Alignment**: camber on the upper links, caster on the rear lower link, and toe on the tie rods / toe links, all
+  as `beamPrecompression` variables computed from the geometry. Rigid axles have camber and toe baked into the node
+  positions.
+- **Steering**: each rack end is a node held by two short perpendicular beams. These leave it free to first order
+  across the car, so it behaves like a rack without rails. A hydro to a centre node moves it with
+  `factor = 0.13·sin(lock) / length` and `steeringWheelLock = ratio × lock`.
+- **Anti-roll bar**: a torsionbar like vanilla. Arm ends rotate about two body mounts with vertical end links to the
+  lower joints; `$arb_spring = k_wheel · arm²`.
+
+### Wheels and brakes
+
+- Every corner gets a `pressureWheels` row with all properties inline (no reliance on cross-part modifiers):
+  - size from TireSpec; grip from `TireSpec.grip`; pressure `$tirepressure_F/R`;
+  - tyre beams from a vanilla sport tyre with a sidewall slider;
+  - mass from tyre/rim size; hub beam stiffness from hub node mass (stability).
+- Brakes:
+  - torque `$=$brakestrength*T/2*$brakebias` (rear: `1-$brakebias`);
+  - disc size, thermals, pad and rotor by power/material;
+  - ABS, handbrake on the rear;
+  - `axleBeams`, torque coupling for driven wheels, steering axis for the front.
+
+## Powertrain (`powertrain.ts`)
+
+### Engine parts
+
+- **One part per variant**: each EngineSpec becomes its own engine part in a single slot. Variants share node ids
+  (only one is ever loaded), so each is built against the registry and removed again.
+- **Nodes**: eight engine nodes form the block box at the pipeline's engine placement (transverse rotates it). They
+  sit on soft mounts to the body (one is named `engine` for `breakTriggerBeam`) and carry `engine_block` /
+  `engine_intake` engine groups. The front body nodes form the `radiator` group.
+- **Torque table**: EngineSpec torque is net brake torque. The table written is gross:
+  net + `friction` + `dynamicFriction`·ω (BeamNG subtracts them itself). It is then divided by (1 + boost bar)
+  because the turbocharger/supercharger devices add the boost.
+- **mainEngine**:
+  - `burnEfficiency` from BSFC: η = 3.6 / (BSFC[kg/kWh] · 43.4);
+  - thermals (block material from block mass share, oil, coolant, radiator area);
+  - damage thresholds scaled by reliability;
+  - vanilla sound samples.
+- **Turbo**: a `turbocharger` section with `$wastegateStart` (psi), a pressure map scaled from vanilla, `engineDef`
+  from the boost curve, and inertia from spool.
+- **Supercharger**: a `supercharger` section with `$scPressure`.
+
+### Transmission, diffs and fuel
+
+- **Chain**:
+  - manual/sequential: clutch → gearbox;
+  - DCT: gearbox straight on the engine;
+  - automatic/CVT: torque converter → gearbox.
+- **Drive layout**:
+  - FWD/RWD: a differential (final drive `$finaldrive`) → two wheel shafts.
+  - AWD: a centre differential (`$difftorquesplit_C` to the rear, output 1) → rear diff, plus a front driveshaft
+    (output 2) → front diff.
+- **Diffs**: open / clutch LSD (preload and ramps as variables) / viscous / locked.
+- **Gear ratios** are `$gear_N` / `$gear_R` variables (CVT: `$cvt_low`/`$cvt_high`). A gearbox node behind or
+  beside the engine carries the transmission mass.
+- **Fuel tank**: a five-node fuel tank under the rear seat, with `$fuel` and the `fuel` engine group. If variants use
+  different fuels there is one tank part per energy type, and each `.pc` picks the matching one.
+
+## Flexbodies
+
+Every mesh in `input.meshes` and every mesh of every engine variant gets a flexbody row in the part that owns its
+nodes:
+
+| Mesh part | Node group(s) |
+|---|---|
+| `body`, `glass`, `interior`, `aero`, `steer` | `<id>_body` |
+| panel parts | `<id>_<part>` |
+| `wheel_XX` tyre (rubber or `tire*`) | `wheel_XX`, `tire_XX` |
+| `wheel_XX` rim, lugs, disc | `wheel_XX`, `wheelhub_XX` |
+| `hub_XX` | `<id>_hub_XX` (knuckle nodes) |
+| `engine` | `<id>_engine` (in that variant's part; intercoolers included) |
+| unknown parts | body, with a warning |
+
+`BeamNGVehicle.flexbodies` maps mesh name → first group.
+
+**Lights**: glowMap entries switch `<id>_light_head|tail|indicator|reverse` to the export module's `…_on` material
+on low/high beam, brake/running, signals and reverse.
+
+## Stability budget and lint
+
+- **Budget**: BeamNG integrates at 2000 Hz. For each node, `ctx.stabilityIndex` builds Σ k·(1/mᵢ+1/mⱼ)·uuᵀ and the
+  same for damping, and takes s = (dt²·λk + 2·dt·λc)/4 (s ≥ 1 diverges for semi-implicit Euler). After building,
+  `applyStabilityBudget` scales every unprotected beam (all but springs, dampers, bump stops and hydros) so each node
+  stays under s ≈ 0.32. Variants are budgeted against the active car. Props objects are copied per row so scaling one
+  beam never touches another.
+- **lintVehicle** loads every `.pc` and checks:
+  - JSON validity, unresolved slots, duplicate parts and nodes;
+  - missing node references, zero-length and very short beams, duplicate beams;
+  - per beam ω·dt and c·dt/μ, and the per-node index (error > 0.95, warning > 0.75);
+  - flexbody groups exist and have ≥ 3 nodes;
+  - wheels: axle nodes, `wheelDir` vs axle direction, even `numRays`, radius > hubRadius, hub beam stiffness;
+  - powertrain: one root, inputs exist, outputs unique, everything reachable, diffs have outputs 1 and 2, wheel
+    shafts reference wheels, engine torque table covers maxRPM, tanks exist with the right fuel, gearbox ratios
+    valid, `vehicleController` present;
+  - refNodes orientation;
+  - mass and CG plausibility.
+
+  `buildVehicle` returns these issues in `BeamNGVehicle.issues`, together with `massKg`, `frontWeightFraction` and
+  `centerOfGravity`.
+
+## Simulator (`sim.ts`)
+
+- **Integration**: semi-implicit Euler at 1/2000 s over the flattened files.
+- **Beams**: NORMAL/HYDRO spring-dampers with separate rebound damping; BOUNDED limit springs with boundZone ramp;
+  SUPPORT (compression only, breaks past its long bound); plastic deformation (rest length flows at `beamDeform`);
+  breaking at `beamStrength` with break groups.
+- **Other forces**: torsionbars (exact dihedral gradient, checked against finite differences); gravity; penalty
+  ground contact with Coulomb-like friction; fuel mass on the fuel nodes; camera node.
+- **Wheels**: each pressure wheel is a tyre disc on its axle nodes. Generated tyre + hub mass is lumped on the axle
+  nodes, and a radial spring (pressure-scaled) acts at the lowest point. A spin state with slip-based friction gives
+  traction and braking; drive torque goes through `wheelDir`.
+- **Tests**:
+  - `settleTest` holds the brakes and reports sag vs design ride height (per axle), end speed and broken beams;
+  - `driveTest` applies wheel torque after 1 s and reports displacement (forward = −Y) and uprightness;
+  - `dropTest` lifts the car 0.5 m.
+
+## Results (mock surface, default chassis; pipeline with the stub body)
+
+| case | nodes | beams | mass kg | front % | settle sag mm (F/R) | end speed m/s | drive Δy m | drop: broken / end speed |
+|---|---|---|---|---|---|---|---|---|
+| pipeline default | 207 | 1042 | 1016 | 54 | 0.4 / 0.3 | 0.021 | −12.0 | 0 / 0.09 |
+| macpherson | 317 | 1580 | 1187 | 58 | 0.6 / 0.3 | 0.061 | −9.5 | 0 / 0.28 |
+| double_wishbone | 317 | 1580 | 1187 | 58 | 0.1 / −0.2 | 0.092 | −9.6 | 0 / 0.24 |
+| multilink | 321 | 1600 | 1199 | 58 | 0.3 / 0.3 | 0.085 | −10.2 | 0 / 0.30 |
+| torsion_beam | 307 | 1554 | 1161 | 59 | 0.8 / 0.4 | 0.065 | −8.7 | 0 / 0.61 |
+| solid_axle_coil | 310 | 1563 | 1183 | 59 | 0.1 / −0.0 | 0.038 | −9.4 | 0 / 0.17 |
+| solid_axle_leaf | 310 | 1563 | 1183 | 59 | 0.1 / −0.1 | 0.048 | −9.4 | 0 / 0.32 |
+| pushrod | 333 | 1636 | 1243 | 58 | 2.8 / 3.5 | 0.163 | −9.2 | 0 / 0.62 |
+
+Drive Δy is after 3 s of 450 Nm per driven wheel. The tests cover every suspension × drive × gearbox combination
+(105), mixed axles, every real engine preset as a variant, and extreme slider values.
+
+## Limitations
+
+- **Steering wheel**: does not rotate (static flexbody; see beamng-format.md "Verify in game").
+- **Lights**: glow but cast no light (no SPOTLIGHT props); one indicator material for both sides.
+- **Panels**: open only when latches break (no couplers).
+- **MacPherson**: approximated without rails.
+- **Leaf springs**: approximated by links + coil-rate spring + roll torsionbar.
+- **Simulator**: no differential (constant per-wheel torque) and a simplified tyre, so drive tests are qualitative.
+  The ride-height trim relies on it.
+- **Turbo maps**: synthesized from EngineSpec, not tuned in game.

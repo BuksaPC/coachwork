@@ -1,0 +1,405 @@
+/**
+ * buildVehicle: orchestrates the generators and writes every BeamNG file for vehicles/<vehicleId>/.
+ */
+import type { BeamNGVehicle, EngineSpec } from '../core/contracts';
+import type { MeshData, Vec3 } from '../core/mesh';
+import { materialLook } from '../parts';
+import { applyStabilityBudget, makeCtx, MATERIALS, STRUCTURES, nearest, v3, type BuildCtx, type MaterialKey, type StructureKey } from './ctx';
+import { buildAxle, type AxleBuild, type SpringInfo } from './chassis';
+import { FLT_MAX, Part, loadVehicle, writeJbeam, stringifyCompactRows, type Props } from './jbeam';
+import { simulateLoaded } from './sim';
+import { buildPanels, isPanelPart, type PanelBuild } from './panels';
+import { buildEngine, buildFuelTank, buildTransmission, energyType, type EngineBuild } from './powertrain';
+import { buildBodyStructure } from './structure';
+import type { VehicleBuildInput } from './index';
+import { lintVehicle, vehicleMass } from './lint';
+
+const G = 9.81;
+const LIGHTS: Record<string, Props> = {
+  light_head: { simpleFunction: { lowbeam: 0.49, highbeam: 1 } },
+  light_tail: { simpleFunction: { lowhighbeam: 0.49, brake: 0.49 } },
+  light_indicator: { simpleFunction: { signal_L: 0.49, signal_R: 0.49 } },
+  light_reverse: { simpleFunction: { reverse: 0.49 } }
+};
+const GLASS = new Set(['glass', 'glass_tinted']);
+
+export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
+  const { design, body } = input;
+  const layout = body.surface.layout;
+  const ctx = makeCtx(design, layout, { front: input.wheels.front, rear: input.wheels.rear }, input.engines);
+  const { vid } = ctx;
+  const activeIdx = Math.max(0, design.engines.findIndex((e) => e.id === design.activeEngine));
+  const activeSpec: EngineSpec = input.engines[activeIdx] ?? input.engines[0];
+  if (!activeSpec) throw new Error('beamng: no engine spec');
+
+  // ---- mass budget (structure); other masses come from their generators ----
+  const mat = MATERIALS[ctx.chassis['structure.material'] as MaterialKey] ?? MATERIALS.hss;
+  const st = STRUCTURES[ctx.chassis['structure.type'] as StructureKey] ?? STRUCTURES.monocoque;
+  const volume = layout.length * layout.width * layout.height;
+  const biw = 26 * volume * mat.density * st.mass;
+  const glassKg = 10 + 18 * ((layout.cabin.max[1] - layout.cabin.min[1]) / 2);
+  const interiorKg = input.meshes.some((m) => m.part === 'interior') ? 95 : 40;
+  const miscKg = 85; // wiring, exhaust, cooling, battery, lights
+  const structureKg = biw + glassKg + interiorKg + miscKg;
+
+  const bodyS = buildBodyStructure(ctx, body.surface, structureKg);
+  ctx.parts.push(bodyS.part);
+  const panels = buildPanels(ctx, body.surface, body.panels, input.meshes);
+  ctx.parts.push(...panels.map((p) => p.part));
+
+  const drive = ctx.drivetrain.drive as string;
+  const axles: Record<'F' | 'R', AxleBuild> = {
+    F: buildAxle(ctx, 'F', drive !== 'RWD'),
+    R: buildAxle(ctx, 'R', drive !== 'FWD')
+  };
+  ctx.parts.push(axles.F.part, axles.R.part);
+
+  // engines: every variant is its own part in the engine slot. Variants share node ids (only one is ever loaded),
+  // so non-active variants are built against a registry snapshot and removed again.
+  const engineBuilds: EngineBuild[] = [];
+  const snapshot = new Map(ctx.nodes);
+  const variantNodes: Map<string, Map<string, (typeof snapshot extends Map<string, infer V> ? V : never)>> = new Map();
+  design.engines.forEach((variant, i) => {
+    const spec = input.engines[i] ?? activeSpec;
+    const before = new Map(ctx.nodes);
+    const eb = buildEngine(ctx, variant, spec, i);
+    const own = new Map([...ctx.nodes].filter(([id]) => !before.has(id)));
+    variantNodes.set(variant.id, own);
+    engineBuilds.push(eb);
+    for (const id of own.keys()) ctx.nodes.delete(id);
+  });
+  void snapshot;
+  const activeEngine = engineBuilds[activeIdx];
+  for (const [id, n] of variantNodes.get(activeEngine.variantId)!) ctx.nodes.set(id, n);
+  ctx.parts.push(activeEngine.part);
+
+  const trans = buildTransmission(ctx, activeSpec, { F: axles.F.diffNode, R: axles.R.diffNode });
+  ctx.parts.push(trans.part);
+  const tank = buildFuelTank(ctx, activeSpec);
+  ctx.parts.push(tank.part);
+  // engine variants may burn a different fuel: one tank part per energy type, same slot and nodes
+  const tankFor = new Map<string, Part>([[energyType(activeSpec.fuel).type, tank.part]]);
+  for (const spec of input.engines) {
+    const t = energyType(spec.fuel).type;
+    if (tankFor.has(t)) continue;
+    const alt = new Part(`${vid}_fueltank_${t}`, `${vid}_fueltank`, { name: `${String(ctx.chassis['fuel.tankLitres'])} L Fuel Tank (${t})`, authors: design.meta.author || 'Coachwork', value: 300 });
+    Object.assign(alt.data, JSON.parse(JSON.stringify(tank.part.data)), { information: (alt.data as Props).information, slotType: `${vid}_fueltank` });
+    (alt.data.mainTank as Props).energyType = t;
+    alt.nodes.push(...tank.part.nodes);
+    alt.beams.push(...tank.part.beams);
+    tankFor.set(t, alt);
+  }
+
+  // ---- main part ----
+  const main = new Part(vid, 'main', { name: design.meta.name, authors: design.meta.author || 'Coachwork', value: 30000 });
+  const slots: unknown[] = [['type', 'default', 'description']];
+  slots.push([`${vid}_body`, bodyS.part.name, 'Body', { coreSlot: true }]);
+  for (const p of panels) slots.push([p.slot, p.part.name, p.partName.replace(/_/g, ' ')]);
+  slots.push([`${vid}_engine`, activeEngine.part.name, 'Engine']);
+  slots.push([`${vid}_transmission`, trans.part.name, 'Transmission']);
+  slots.push([`${vid}_suspension_F`, axles.F.part.name, 'Front Suspension']);
+  slots.push([`${vid}_suspension_R`, axles.R.part.name, 'Rear Suspension']);
+  slots.push([`${vid}_fueltank`, tank.part.name, 'Fuel Tank']);
+  slots.push(['paint_design', '', 'Paint Design']);
+  main.data.slots = slots;
+  main.data.controller = [['fileName'], ['vehicleController', {}]];
+  if (ctx.chassis['steering.power'] === true)
+    main.data.controller = [['fileName'], ['vehicleController', {}], ['powerSteering', { strengthFast: 1, strengthSlow: 0.1, speedSlow: 2, speedFast: 20, constantOffset: -0.05 }]];
+  main.data.variables = [
+    ['name', 'type', 'unit', 'category', 'default', 'min', 'max', 'title', 'description'],
+    ['$brakebias', 'range', '', 'Brakes', ctx.chassis['brakes.bias'], 0, 1, 'Front Brake Bias', 'Fraction of braking torque on the front wheels', { minDis: 0, maxDis: 100 }],
+    ['$brakestrength', 'range', '', 'Brakes', 1, 0.6, 1.4, 'Brake Force Multiplier', 'Scales the braking torque', { minDis: 60, maxDis: 140 }]
+  ];
+  main.data.scaledragCoef = 1;
+  const glow: Record<string, Props> = {};
+  const usedMats = new Set(input.meshes.map((m) => m.material as string));
+  for (const [m, def] of Object.entries(LIGHTS))
+    if (usedMats.has(m)) glow[`${vid}_${m}`] = { ...def, off: `${vid}_${m}`, on: `${vid}_${m}_on`, on_intense: `${vid}_${m}_on` };
+  if (Object.keys(glow).length) main.data.glowMap = glow;
+  main.data.cameraExternal = { distance: round(layout.length + 1.6), distanceMin: 2.5, offset: { x: 0, y: 0, z: round(layout.height * 0.5) }, fov: 65 };
+  main.data.cameraChase = { distance: round(layout.length + 1.6), distanceMin: 2.5, defaultRotation: { x: 0, y: -12, z: 0 }, offset: { x: 0, y: 0, z: round(layout.height * 0.75) }, fov: 65 };
+
+  // refNodes: ref on the right floor at the firewall, back toward +y, left toward +x, up toward +z
+  const fi = Math.min(bodyS.firewallIndex + 1, bodyS.stations.length - 2);
+  bodyS.part.data.refNodes = [
+    ['ref:', 'back:', 'left:', 'up:', 'leftCorner:', 'rightCorner:'],
+    [`f${fi}r`, `f${fi + 1}r`, `f${fi}l`, `t${fi}r`, 's0l', 's0r']
+  ];
+  // driver camera at the eye point, held by six nearby structure nodes
+  const eye = layout.driverEye;
+  const camNodes = nearest(ctx.bodyNodes, eye, 6, 0.1).map((n) => n.id);
+  bodyS.part.data.camerasInternal = [
+    ['type', 'x', 'y', 'z', 'fov', 'id1:', 'id2:', 'id3:', 'id4:', 'id5:', 'id6:'],
+    { nodeWeight: 1.5 },
+    { selfCollision: false },
+    { collision: false },
+    { beamSpring: 30000, beamDamp: 150 },
+    ['dash', round(eye[0]), round(eye[1]), round(eye[2]), 70, ...camNodes, { beamDeform: 5001000, beamStrength: FLT_MAX }]
+  ];
+
+  // ---- flexbodies ----
+  const flexbodies: Record<string, string> = {};
+  const flexRows = new Map<Part, unknown[]>();
+  const addFlex = (p: Part, mesh: MeshData, groups: string[]) => {
+    let rows = flexRows.get(p);
+    if (!rows) flexRows.set(p, (rows = [['mesh', '[group]:', 'nonFlexMaterials']]));
+    if (GLASS.has(mesh.material)) {
+      const dg = mesh.part === 'glass' || mesh.part === 'body' ? bodyS.glassDeformGroup : panels.find((x) => x.partName === mesh.part)?.deformGroup ?? bodyS.glassDeformGroup;
+      rows.push({ deformGroup: dg, deformMaterialBase: `${vid}_${mesh.material}`, deformMaterialDamaged: 'invis' });
+      rows.push([mesh.name, groups]);
+      rows.push({ deformGroup: '' });
+    } else rows.push([mesh.name, groups]);
+    flexbodies[mesh.name] = groups[0];
+  };
+  const panelOf = new Map<string, PanelBuild>(panels.map((p) => [p.partName, p]));
+  const engineMeshNames = new Set(input.engineMeshes.flat().map((m) => m.name));
+  const corners = new Set([...axles.F.wheelNames, ...axles.R.wheelNames]);
+  for (const mesh of input.meshes) {
+    if (mesh.part === 'engine' && engineMeshNames.has(mesh.name)) continue; // written by its variant part
+    const wm = /^(wheel|hub)_(.+)$/.exec(mesh.part);
+    if (wm) {
+      const corner = wm[2];
+      if (!corners.has(corner)) {
+        ctx.issues.push({ level: 'warning', where: `flexbody ${mesh.name}`, message: `unknown wheel corner ${corner}; attached to the body` });
+        addFlex(bodyS.part, mesh, [bodyS.group]);
+        continue;
+      }
+      const ax = corner.startsWith('F') ? axles.F : axles.R;
+      if (wm[1] === 'hub') addFlex(ax.part, mesh, [ax.hubGroups[corner]]);
+      else if (mesh.material === 'rubber' || mesh.name.startsWith('tire')) addFlex(ax.part, mesh, [`wheel_${corner}`, `tire_${corner}`]);
+      else addFlex(ax.part, mesh, [`wheel_${corner}`, `wheelhub_${corner}`]);
+      continue;
+    }
+    if (mesh.part === 'engine') {
+      addFlex(activeEngine.part, mesh, [activeEngine.group]);
+      continue;
+    }
+    if (isPanelPart(mesh.part)) {
+      const pb = panelOf.get(mesh.part);
+      if (pb) {
+        addFlex(pb.part, mesh, [pb.group]);
+        continue;
+      }
+    }
+    if (!['body', 'glass', 'interior', 'steer', 'aero'].includes(mesh.part))
+      ctx.issues.push({ level: 'warning', where: `flexbody ${mesh.name}`, message: `part "${mesh.part}" has no node group; attached to the body` });
+    addFlex(bodyS.part, mesh, [bodyS.group]);
+  }
+  input.engineMeshes.forEach((list, i) => {
+    const eb = engineBuilds[i];
+    if (!eb) return;
+    for (const mesh of list) addFlex(eb.part, mesh, [eb.group]);
+  });
+  for (const [p, rows] of flexRows) p.data.flexbodies = rows;
+
+  // ---- manual target mass: rescale the structure ----
+  const wheelKg = (ax: AxleBuild) => {
+    let s = 0;
+    for (const r of (ax.part.data.pressureWheels as unknown[]).slice(1)) {
+      const pr = (r as unknown[])[8] as Props;
+      s += 2 * Number(pr.numRays) * (Number(pr.nodeWeight) + Number(pr.hubNodeWeight));
+    }
+    return s;
+  };
+  const sumNodes = () => [...ctx.nodes.values()].reduce((a, n) => a + n.mass, 0) + 1.5 + wheelKg(axles.F) + wheelKg(axles.R) + tank.fuelKg;
+  if (ctx.chassis['mass.mode'] === 'manual') {
+    const target = ctx.chassis['mass.targetKg'] as number;
+    const bodyIds = new Set(bodyS.part.nodes.map((n) => n.id));
+    const bodyKg = [...bodyIds].reduce((a, id) => a + ctx.nodes.get(id)!.mass, 0);
+    const rest = sumNodes() - bodyKg;
+    let f = (target - rest) / bodyKg;
+    if (f < 0.15 || f > 6) {
+      ctx.issues.push({ level: 'warning', where: 'mass', message: `target ${target} kg is not reachable by scaling the structure (other parts weigh ${Math.round(rest)} kg)` });
+      f = Math.min(6, Math.max(0.15, f));
+    }
+    for (const n of bodyS.part.nodes) {
+      const m = Math.max(0.8, ctx.nodes.get(n.id)!.mass * f);
+      n.props.nodeWeight = Math.round(m * 1000) / 1000;
+      ctx.nodes.get(n.id)!.mass = m;
+    }
+  }
+
+  // ---- static loads → spring preload ----
+  const cg = centreOfMass(ctx, tank.fuelKg, [axles.F, axles.R]);
+  const totalKg = sumNodes();
+  const wb = layout.rearAxleY - layout.frontAxleY;
+  const frontFrac = Math.min(0.95, Math.max(0.05, (layout.rearAxleY - cg[1]) / wb));
+  const unsprungOf = (ax: AxleBuild) => ax.unsprungKg + wheelKg(ax);
+  const preload = new Map<SpringInfo, number>();
+  const writePreload = () => {
+    for (const ax of [axles.F, axles.R])
+      for (const s of ax.springs) s.beam.props.precompressionRange = `$=${round(preload.get(s) ?? 0, 10)}/$spring_${ax.axle}+$springheight_${ax.axle}`;
+  };
+  for (const ax of [axles.F, axles.R]) {
+    const axleKg = totalKg * (ax.axle === 'F' ? frontFrac : 1 - frontFrac);
+    const sprungCorner = Math.max(20, (axleKg - unsprungOf(ax)) / 2);
+    for (const s of ax.springs) {
+      // lateral CG offset shifts load between sides
+      const side = s.corner.endsWith('L') ? 1 : -1;
+      const track = ax.axle === 'F' ? layout.trackFront : layout.trackRear;
+      const lat = 1 + (2 * side * cg[0]) / Math.max(0.5, track);
+      preload.set(s, (sprungCorner * lat * G) / s.motionRatio);
+    }
+  }
+
+  writePreload();
+
+  // ---- 2000 Hz stability budget (active configuration, then each inactive engine against it) ----
+  applyStabilityBudget(ctx);
+  engineBuilds.forEach((eb, i) => {
+    if (i === activeIdx) return;
+    const saved = new Map(ctx.nodes);
+    for (const id of variantNodes.get(activeEngine.variantId)!.keys()) ctx.nodes.delete(id);
+    for (const [id, n] of variantNodes.get(eb.variantId)!) ctx.nodes.set(id, n);
+    const parts = ctx.parts;
+    ctx.parts = [eb.part];
+    applyStabilityBudget(ctx);
+    ctx.parts = parts;
+    ctx.nodes.clear();
+    for (const [id, n] of saved) ctx.nodes.set(id, n);
+  });
+
+  // ---- files ----
+  const files: Record<string, string> = {};
+  files[`${vid}.jbeam`] = writeJbeam([main]);
+  files[`${vid}_body.jbeam`] = writeJbeam([bodyS.part]);
+  if (panels.length) files[`${vid}_panels.jbeam`] = writeJbeam(panels.map((p) => p.part));
+  files[`${vid}_suspension.jbeam`] = writeJbeam([axles.F.part, axles.R.part]);
+  files[`${vid}_engine.jbeam`] = writeJbeam(engineBuilds.map((e) => e.part));
+  files[`${vid}_drivetrain.jbeam`] = writeJbeam([trans.part, ...tankFor.values()]);
+
+  const baseParts: Record<string, string> = {};
+  for (const row of slots.slice(1) as unknown[][]) baseParts[String(row[0])] = String(row[1]);
+  const paint = materialLook('paint', design.paint);
+  const paint2 = materialLook('paint2', design.paint);
+  const paintOf = (l: typeof paint) => ({ baseColor: [r3(l.color[0]), r3(l.color[1]), r3(l.color[2]), 1], metallic: r3(l.metalness), roughness: r3(l.roughness), clearcoat: r3(l.clearcoat ?? 0.8), clearcoatRoughness: 0.05 });
+  const gbLabel = { manual: 'Manual', sequential: 'Sequential', dct: 'DCT', automatic: 'Automatic', cvt: 'CVT' }[trans.gearbox];
+  const configs: { name: string; idx: number }[] = [{ name: 'default', idx: activeIdx }];
+  design.engines.forEach((e, i) => {
+    if (i !== activeIdx) configs.push({ name: e.id, idx: i });
+  });
+  for (const c of configs) {
+    const parts = {
+      ...baseParts,
+      [`${vid}_engine`]: engineBuilds[c.idx].part.name,
+      [`${vid}_fueltank`]: tankFor.get(energyType((input.engines[c.idx] ?? activeSpec).fuel).type)!.name
+    };
+    files[`${c.name}.pc`] = JSON.stringify({ format: 2, model: vid, parts, vars: {} }, null, 2);
+    const spec = input.engines[c.idx] ?? activeSpec;
+    const perf = performance(ctx, spec, totalKg - activeEngine.massKg + Math.max(40, spec.massKg), trans.drive, frontFrac);
+    files[`info_${c.name}.json`] = JSON.stringify(
+      {
+        Configuration: c.name === 'default' ? `${design.engines[c.idx]?.name ?? 'Base'}` : design.engines[c.idx].name,
+        Description: `${design.meta.name} with the ${design.engines[c.idx]?.name ?? 'base'} engine (generated by Coachwork).`,
+        'Config Type': 'Factory',
+        Value: Math.round(20000 + perf.powerKw * 120),
+        Drivetrain: trans.drive,
+        Transmission: gbLabel,
+        'Fuel Type': energyType(spec.fuel).type === 'diesel' ? 'Diesel' : 'Gasoline',
+        'Induction Type': spec.turbo && spec.supercharger ? 'Turbo + SC' : spec.turbo ? 'Turbo' : spec.supercharger ? 'SC' : 'NA',
+        Propulsion: 'ICE',
+        'Body Style': design.meta.bodyStyle,
+        Years: { min: design.meta.year, max: design.meta.year },
+        defaultPaintName1: 'Design Paint',
+        defaultPaintName2: 'Design Paint 2',
+        defaultPaintName3: 'Design Paint',
+        Power: Math.round(perf.powerKw * 1.341),
+        PowerPeakRPM: String(Math.round(spec.peakPower.rpm)),
+        Torque: Math.round(spec.peakTorque.nm),
+        TorquePeakRPM: String(Math.round(spec.peakTorque.rpm)),
+        Weight: Math.round(perf.massKg),
+        'Weight/Power': r3(perf.massKg / Math.max(1, perf.powerKw * 1.341)),
+        'Top Speed': r3(perf.topSpeed),
+        '0-100 km/h': r3(perf.t100)
+      },
+      null,
+      2
+    );
+  }
+  files['info.json'] = stringifyCompactRows({
+    Name: design.meta.name,
+    Brand: design.meta.brand,
+    Author: design.meta.author || 'Coachwork',
+    Country: 'Unknown',
+    'Body Style': design.meta.bodyStyle,
+    Type: 'Car',
+    Years: { min: design.meta.year, max: design.meta.year },
+    default_pc: 'default',
+    defaultPaintName1: 'Design Paint',
+    defaultPaintName2: 'Design Paint 2',
+    defaultPaintName3: 'Design Paint',
+    paints: { 'Design Paint': paintOf(paint), 'Design Paint 2': paintOf(paint2) }
+  });
+
+  // ---- ride-height trim: the analytic motion ratio ignores link geometry, so settle the car once and add the
+  // missing spring preload per axle (pure statics; carries over to BeamNG) ----
+  if (input.trimRideHeight !== false) {
+    for (let iter = 0; iter < 2; iter++) {
+      const r = simulateLoaded(loadVehicle(files, 'default.pc'), { seconds: 1.2, brakes: true });
+      if (!r.ok) break;
+      let worst = 0;
+      for (const ax of [axles.F, axles.R]) {
+        const sag = ax.axle === 'F' ? r.axleSag.front : r.axleSag.rear;
+        worst = Math.max(worst, Math.abs(sag));
+        for (const sp of ax.springs) preload.set(sp, Math.max(0, (preload.get(sp) ?? 0) + sp.kBeam * sag * sp.motionRatio * 0.95));
+      }
+      writePreload();
+      files[`${vid}_suspension.jbeam`] = writeJbeam([axles.F.part, axles.R.part]);
+      if (worst < 0.004) break;
+    }
+  }
+
+  const vehicle: BeamNGVehicle = { files, flexbodies, massKg: 0, issues: [] };
+  const lm = vehicleMass(vehicle);
+  vehicle.massKg = Math.round(lm.totalKg * 10) / 10;
+  vehicle.frontWeightFraction = round(lm.frontFraction);
+  vehicle.centerOfGravity = [round(lm.cg[0]), round(lm.cg[1]), round(lm.cg[2])];
+  vehicle.issues = [...ctx.issues, ...lintVehicle(vehicle)];
+  return vehicle;
+}
+
+function centreOfMass(ctx: BuildCtx, fuelKg: number, axles: AxleBuild[]): Vec3 {
+  let m = 0;
+  let c: Vec3 = [0, 0, 0];
+  for (const n of ctx.nodes.values()) {
+    c = v3.add(c, v3.scale(n.pos, n.mass));
+    m += n.mass;
+  }
+  const fuelNodes = [...ctx.nodes.values()].filter((n) => /^ft\d$/.test(n.id));
+  for (const n of fuelNodes) {
+    c = v3.add(c, v3.scale(n.pos, fuelKg / fuelNodes.length));
+    m += fuelKg / fuelNodes.length;
+  }
+  for (const ax of axles)
+    for (const r of (ax.part.data.pressureWheels as unknown[]).slice(1)) {
+      const row = r as unknown[];
+      const pr = row[8] as Props;
+      const wm = 2 * Number(pr.numRays) * (Number(pr.nodeWeight) + Number(pr.hubNodeWeight));
+      const p = v3.scale(v3.add(ctx.nodes.get(String(row[3]))!.pos, ctx.nodes.get(String(row[4]))!.pos), 0.5);
+      c = v3.add(c, v3.scale(p, wm));
+      m += wm;
+    }
+  return v3.scale(c, 1 / Math.max(1, m));
+}
+
+function performance(ctx: BuildCtx, spec: EngineSpec, massKg: number, drive: string, frontFrac: number) {
+  const L = ctx.layout;
+  const powerKw = spec.peakPower.kw;
+  const P = powerKw * 1000 * 0.88;
+  const cda = 0.32 * L.width * L.height * 0.85;
+  let v = 30;
+  for (let i = 0; i < 60; i++) v = Math.cbrt(Math.max(1, P - 0.012 * massKg * G * v) / (0.5 * 1.2 * cda));
+  const d = ctx.drivetrain;
+  const top = d['gearbox.type'] === 'cvt' ? (d['gearbox.cvtHigh'] as number) : (d[`gearbox.gear${Math.round(d['gearbox.gears'] as number)}`] as number);
+  const vGear = (((spec.maxRPM * 2 * Math.PI) / 60) * ctx.tires.rear.radius) / Math.max(0.1, top * (d['gearbox.finalDrive'] as number));
+  const topSpeed = Math.min(v, vGear);
+  const driven = drive === 'AWD' ? 1 : drive === 'FWD' ? frontFrac : 1 - frontFrac;
+  const grip = Math.min(ctx.tires.front.grip, ctx.tires.rear.grip);
+  const v100 = 27.78;
+  const tPower = (massKg * v100 * v100) / (2 * P * 0.55);
+  const tGrip = v100 / (grip * G * driven * 0.95);
+  return { powerKw, massKg, topSpeed, t100: Math.max(tPower, tGrip) + 0.3 };
+}
+
+const round = (v: number, d = 1000) => Math.round(v * d) / d;
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
