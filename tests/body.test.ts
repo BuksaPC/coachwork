@@ -487,3 +487,26 @@ describe('body: performance', () => {
     expect(tris(ex)).toBeGreaterThan(tris(built('coupe')) * 3);
   });
 });
+
+describe('body: robustness', () => {
+  it('builds valid meshes for random slider values across the hard limits', () => {
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let k = 0; k < 40; k++) {
+      const d = createDefaultDesign(BODY_TYPES[k % BODY_TYPES.length].id);
+      const v = { ...d.body.values };
+      const extreme = k % 2 === 0;
+      for (const p of bodyParamDefs) {
+        if (rnd() > (extreme ? 0.6 : 0.3)) continue;
+        if (p.kind === 'number') v[p.id] = extreme ? (rnd() < 0.5 ? p.min + (p.max - p.min) * 0.05 * rnd() : p.max - (p.max - p.min) * 0.05 * rnd()) : p.min + (p.max - p.min) * rnd();
+        else if (p.kind === 'choice') v[p.id] = p.options[Math.floor(rnd() * p.options.length)].value;
+        else if (p.kind === 'boolean') v[p.id] = rnd() < 0.5;
+      }
+      const b = buildBody({ ...d, body: { ...d.body, values: v } });
+      for (const m of b.meshes) assertValidMesh(m);
+      expect(b.meshes.some((m) => m.name === 'body_shell')).toBe(true);
+      const s = b.surface;
+      for (const x of s.project([0, 0, 1]).position) expect(Number.isFinite(x)).toBe(true);
+    }
+  });
+});

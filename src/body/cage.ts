@@ -137,8 +137,9 @@ interface Lip {
   at(t: number): { y: number; z: number };
 }
 
-function makeLip(ya: number, hz: number, ra: number, rz: number, py: number, pz: number, zEnd: number, grow: number): Lip {
+function makeLip(ya: number, hz: number, ra: number, rz: number, py: number, pz: number, zEnd0: number, grow: number): Lip {
   // polyline: vertical up at the front, superellipse arc, vertical down at the rear
+  const zEnd = Math.min(zEnd0, hz + rz * 0.6);
   const pts: [number, number][] = [];
   const zStart = Math.min(zEnd, hz);
   if (zStart < hz - 1e-4) pts.push([ya - ra, zStart]);
@@ -660,13 +661,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     const rB = 0.05;
     const zMax = Math.max(...rows.map((r) => r.z));
     const zMin = Math.min(...rows.map((r) => r.z));
-    const kTop = clamp(1 - rT / Math.max(0.05, zMax - zTip), 0.15, 1);
-    const kBot = clamp(1 - rB / Math.max(0.05, zTip - zMin), 0.3, 1);
-    /** Rounds the face edges: compresses the section toward the tip height (f = 0.5 for the inner ring, 1 at the centre). */
-    void kTop;
-    void kBot;
-    // rows stay horizontal across the face (no folds); only keep them ordered
-    const squash = (z: number, _f: number) => z;
+    // rows stay horizontal across the face (no folds); the top and bottom edges bend back in side view instead
     const edgeBend = (z: number) => {
       const q = clamp((z - (zMax - rT)) / Math.max(0.01, rT), 0, 1);
       const b = clamp((zMin + rB - z) / rB, 0, 1);
@@ -678,18 +673,14 @@ export function buildCage(values: Values, wheels: Values): Cage {
       c0: RowPt[] = [];
     for (let k = 0; k < KH; k++) {
       const p0 = rows[k];
-      const top = k >= 9 ? 1 : 0;
-      const bot = k <= 2 ? 1 : 0;
       const sb = (x: number, z: number) => Math.min(yLim, yFace(z) + Math.min(setback(x), (yLim - yFace(z)) * 0.85));
       // continue the hood slope over the corner so steep hoods do not end in a flat shelf
       const drop = k >= 8 ? Math.max(0, (yLow[3] - yFace(p0.z)) * Math.max(0, hoodSlope) * 0.6) : 0;
       const p = { ...p0, z: Math.max(zTip + 0.03, p0.z - drop) };
       c2.push({ x: p.x * 0.985, y: sb(p.x, p.z), z: p.z });
-      void top;
-      void bot;
-      const z1 = squash(p.z, 0.5);
+      const z1 = p.z;
       c1.push({ x: p.x * 0.55, y: sb(p.x * 0.55, z1), z: z1 });
-      const z0 = squash(p.z, 1);
+      const z0 = p.z;
       c0.push({ x: 0, y: yFace(z0), z: z0 });
     }
     return [c0, c1, c2];
@@ -707,13 +698,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     const rB = 0.05;
     const zMax = Math.max(...rows.map((r) => r.z));
     const zMin = Math.min(...rows.map((r) => r.z));
-    const kTop = clamp(1 - rT / Math.max(0.05, zMax - zTip), 0.15, 1);
-    const kBot = clamp(1 - rB / Math.max(0.05, zTip - zMin), 0.3, 1);
-    /** Rounds the face edges: compresses the section toward the tip height (f = 0.5 for the inner ring, 1 at the centre). */
-    void kTop;
-    void kBot;
-    // rows stay horizontal across the face (no folds); only keep them ordered
-    const squash = (z: number, _f: number) => z;
+    // rows stay horizontal across the face (no folds); the top and bottom edges bend back in side view instead
     const edgeBend = (z: number) => {
       const q = clamp((z - (zMax - rT)) / Math.max(0.01, rT), 0, 1);
       const b = clamp((zMin + rB - z) / rB, 0, 1);
@@ -726,16 +711,12 @@ export function buildCage(values: Values, wheels: Values): Cage {
     for (let k = 0; k < KH; k++) {
       const p = rows[k];
       const inner = isBed && k >= 10 ? 0.06 : 0;
-      const top = !isBed && k >= 9 ? 1 : isBed && k === 9 ? 0 : 0;
-      const bot = k <= 2 ? 1 : 0;
       const yl = Math.max(yLim, p.y + 0.008 + inner);
       const sb = (x: number, z: number) => Math.max(yl, yFace(z) - Math.min(setback(x), (yFace(z) - yl) * 0.85)) - inner;
       c2.push({ x: p.x * 0.985, y: sb(p.x, p.z), z: p.z });
-      void top;
-      void bot;
-      const z1 = inner ? p.z : squash(p.z, 0.5);
+      const z1 = p.z;
       c1.push({ x: p.x * 0.55, y: sb(p.x * 0.55, z1), z: z1 });
-      const z0 = inner ? p.z : squash(p.z, 1);
+      const z0 = p.z;
       c0.push({ x: 0, y: Math.max(yl, yFace(z0)) - inner, z: z0 });
     }
     return [c2, c1, c0];

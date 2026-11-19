@@ -21,8 +21,37 @@ export class Probe {
     readonly g: SurfaceGrid,
     readonly info: CageInfo
   ) {}
-  /** u where the line at parameter v first reaches y (front to back). */
+  /** Bilinear evaluation of one coordinate (0 x, 1 y, 2 z) of the probe surface. */
+  coordAt(u: number, v: number, c: number): number {
+    const { U, V, pos, us, vs } = this.g;
+    let i = 0;
+    while (i < U - 2 && us[i + 1] <= u) i++;
+    let j = 0;
+    while (j < V - 1 && vs[j + 1] <= v) j++;
+    const j1 = (j + 1) % V;
+    const v1 = j1 === 0 ? 1 : vs[j1];
+    const s = clamp((u - us[i]) / Math.max(1e-12, us[i + 1] - us[i]), 0, 1);
+    const t = clamp((v - vs[j]) / Math.max(1e-12, v1 - vs[j]), 0, 1);
+    const P = (a: number, b: number) => pos[(a * V + b) * 3 + c];
+    return (P(i, j) * (1 - s) + P(i + 1, j) * s) * (1 - t) + (P(i, j1) * (1 - s) + P(i + 1, j1) * s) * t;
+  }
+  /** u where the line at parameter v first reaches y (front to back), refined on the bilinear surface. */
   uAtY(v: number, y: number): number {
+    let u = this.uAtY0(v, y);
+    // secant refinement: the linear blend between grid lines is off on sheared parts of the grid
+    let u0 = Math.max(0, u - 0.002);
+    let f0 = this.coordAt(u0, v, 1) - y;
+    for (let k = 0; k < 6; k++) {
+      const f = this.coordAt(u, v, 1) - y;
+      if (Math.abs(f) < 1e-5 || Math.abs(f - f0) < 1e-12) break;
+      const un = clamp(u - (f * (u - u0)) / (f - f0), 0, 1);
+      u0 = u;
+      f0 = f;
+      u = un;
+    }
+    return u;
+  }
+  private uAtY0(v: number, y: number): number {
     const { U, V, pos, us, vs } = this.g;
     let j = 0;
     while (j < V - 1 && vs[j + 1] <= v) j++;
@@ -231,12 +260,8 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
       [u35, vBR],
       [1, vBR]
     ];
-    const loopL = left.slice().reverse();
-    // (1, vBR) -> ... -> (uU, V1) then underside to v=0
-    const loop: UV[] = [[1, 0], [1, vBR].slice() as UV, ...[]];
-    void loop;
+    // underside at the corner station, up the arch end, along the bumper line to the face centre and mirrored
     const full: UV[] = [[uU, 0], ...left.slice(0, -1), [1, vBR], [1, 1 - vBR], ...mirrorLoop(left).slice(1), [uU, 1], [1, 1], [1, 0]];
-    void loopL;
     cuts.push({ id: 'bumper_R', kind: 'bumper_rear', side: 'C', loop: full.reverse(), hinge: 'none', gap });
   }
   // trunk / hatch / tailgate
@@ -291,7 +316,7 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
   // doors
   const doorHinge: PanelCut['hinge'] = hingeDoor === 'gullwing' ? 'gullwing' : hingeDoor === 'scissor' ? 'scissor' : 'front';
   for (const d of side.spans) {
-    const vsF = sampleV(vb, vTopDoor, 8);
+    const vsF = sampleV(vb, vTopDoor, 22);
     const front: UV[] = vsF.map((v) => [probe.uAtY(v, d.yFront), v]);
     const rear: UV[] = vsF
       .map((v) => {
@@ -299,10 +324,6 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
         return [probe.uAtY(v, lerp(d.yRear, d.yRearTop, t)), v] as UV;
       })
       .reverse();
-    const loop: UV[] = [...front.slice().reverse().reverse()];
-    const lp: UV[] = [front[0], rear[rear.length - 1], ...rear.slice(0, -1).reverse().reverse()];
-    void lp;
-    void loop;
     // counter-clockwise: bottom front -> bottom rear -> up the rear edge -> top front -> down the front edge
     const ccw: UV[] = [front[0], ...rear.slice().reverse(), ...front.slice(1).reverse()];
     const fixed = ccw.filter((p, i) => i === 0 || Math.hypot(p[0] - ccw[i - 1][0], p[1] - ccw[i - 1][1]) > 1e-6);
@@ -315,7 +336,7 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
     const u6 = Um(ST.fArch0, 0.15);
     const u13 = Um(ST.fSupR, 0.2);
     const yDoor = side.spans.length ? side.spans[0].yFront : side.yDF;
-    const vsF = sampleV(vb, vHoodSide, 6);
+    const vsF = sampleV(vb, vHoodSide, 16);
     const doorEdge: UV[] = vsF.map((v) => [probe.uAtY(v, yDoor), v]);
     const left: UV[] = [
       [u6, vLip],
@@ -380,15 +401,13 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
     // side windows: split by the door spans
     const vbG = Vm(ROW.glassBase, 0.22);
     const vtG = Vm(ROW.glassMid, 0.62);
-    const vsG = sampleV(vbG, vtG, 6);
+    const vsG = sampleV(vbG, vtG, 10);
     const edge = (y0: number, y1: number): UV[] => vsG.map((v, i) => [probe.uAtY(v, lerp(y0, y1, i / (vsG.length - 1))), v]);
     const win = (name: string, yF0: number, yF1: number, yR0: number, yR1: number, doorOf?: string) => {
       const fr = edge(yF0, yF1);
       const rr = edge(yR0, yR1);
-      const loop: UV[] = [fr[0], rr[0], ...rr.slice(1), ...fr.slice(1).reverse()];
-      // reorder to ccw: bottom-front, bottom-rear, up rear, back along top, down front
+      // ccw: bottom-front, bottom-rear, up the rear edge, back along the top, down the front edge
       const ccw: UV[] = [fr[0], ...rr, ...fr.slice(1).reverse()];
-      void loop;
       if (rr[0][0] - fr[0][0] < 0.004 && rr[rr.length - 1][0] - fr[fr.length - 1][0] < 0.004) return;
       holes.push({ name, region: { loops: [chamfer(ccw, 0.005)] }, doorOf });
     };

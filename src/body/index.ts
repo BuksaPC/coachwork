@@ -36,7 +36,7 @@ function probeFor(sb: ShapeBuild): Probe {
 
 /** Default panel cut lines of the design (doors, hood, trunk/hatch/tailgate, bumpers, front fenders). */
 export function defaultCuts(design: CarDesign): PanelCut[] {
-  const sb = buildShape({ ...design, body: { ...design.body, sculpt: { topology: '', offsets: {} } } }, 1);
+  const sb = buildShape({ ...design, body: { ...design.body, sculpt: { topology: '', offsets: {} } } }, SCULPT_LEVEL);
   return computeLayout2D(probeFor(sb), null).cuts;
 }
 
@@ -96,7 +96,7 @@ function cageOut(sb: ShapeBuild): { positions: Float32Array; edges: Uint32Array 
       const c = s * RING + m;
       const g = (s * f * V + m * (V / RING)) * 3;
       for (let k = 0; k < 3; k++) {
-        const d = sb.sculptApplied ? (pos[g + k] - sb.base[g + k]) / Math.max(0.3, Math.min(1, selfW(s, m) * (f === 4 ? 1 : 1))) : 0;
+        const d = sb.sculptApplied ? (pos[g + k] - sb.base[g + k]) / Math.max(0.3, Math.min(1, selfW(s, m))) : 0;
         positions[c * 3 + k] = sb.cage.pos[c * 3 + k] + d;
       }
     }

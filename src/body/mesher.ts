@@ -736,8 +736,6 @@ export function buildMeshes(g: SurfaceGrid, ops: Op[], panes: GlassPane[], shell
           recessOp: -1
         };
         if (poly) {
-          const saveF = F;
-          void saveF;
           const n = poly.v.length;
           let below = 0;
           for (const p of poly.v) if (p.f[0] < pane.overlap) below++;
