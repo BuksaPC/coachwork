@@ -1,0 +1,230 @@
+import { describe, expect, it } from 'vitest';
+import type { CarDesign, FixtureInstance } from '../src/core/design';
+import { assertValidMesh, meshBounds, type MaterialId, type MeshData } from '../src/core/mesh';
+import { mockLayout, mockSurface } from '../src/core/mock-surface';
+import { defaultsOf, type ParamDef } from '../src/core/params';
+import { tireDims } from '../src/core/wheels';
+import {
+  FIXTURE_TYPES, buildFixtures, buildInterior, buildWheels, defaultFixtures, interiorParamDefs, materialLook, paintParamDefs, wheelParamDefs
+} from '../src/parts';
+import { signedVolume } from '../src/parts/geom';
+import { WHEEL_SIZE_IDS } from '../src/core/wheels';
+
+const ALL_MATERIALS: MaterialId[] = ['paint', 'paint2', 'trim_chrome', 'trim_black', 'carbon', 'glass', 'glass_tinted', 'light_head', 'light_tail', 'light_indicator', 'light_reverse', 'rubber', 'rim', 'brake_disc', 'brake_caliper', 'engine_block', 'engine_head', 'engine_cover', 'metal_bare', 'exhaust', 'interior', 'interior_seat', 'plate', 'grille_mesh'];
+
+const design = (over: Partial<CarDesign> = {}): CarDesign =>
+  ({ fixtures: [], wheels: defaultsOf(wheelParamDefs), interior: defaultsOf(interiorParamDefs), paint: defaultsOf(paintParamDefs), body: { template: 'coupe' }, ...over }) as unknown as CarDesign;
+
+const tris = (ms: MeshData[]) => ms.reduce((s, m) => s + m.indices.length / 3, 0);
+const inst = (type: string, o: Partial<FixtureInstance> = {}): FixtureInstance => ({ id: `t_${type}`, type, values: {}, anchor: { u: 0.5, v: 0.3 }, offset: 0, rotation: 0, scale: [1, 1, 1], mirror: false, ...o });
+
+function variants(defs: ParamDef[]): Record<string, unknown>[] {
+  const lo: Record<string, unknown> = {},
+    hi: Record<string, unknown> = {};
+  const out = [lo, hi];
+  for (const d of defs) {
+    if (d.kind === 'number') {
+      lo[d.id] = d.min;
+      hi[d.id] = d.max;
+    } else if (d.kind === 'boolean') {
+      lo[d.id] = false;
+      hi[d.id] = true;
+    } else if (d.kind === 'choice') {
+      lo[d.id] = d.options[0].value;
+      hi[d.id] = d.options[d.options.length - 1].value;
+      for (const o of d.options) out.push({ [d.id]: o.value });
+    }
+  }
+  return out;
+}
+
+describe('fixtures', () => {
+  it('has the required variety of types', () => {
+    expect(FIXTURE_TYPES.length).toBeGreaterThanOrEqual(25);
+    expect(new Set(FIXTURE_TYPES.map((t) => t.id)).size).toBe(FIXTURE_TYPES.length);
+  });
+
+  for (const type of FIXTURE_TYPES)
+    it(`${type.id} builds valid meshes at default, extreme and every choice`, () => {
+      for (const vals of [{}, ...variants(type.paramDefs)]) {
+        const meshes = type.build(vals as never, [1, 1, 1]);
+        expect(meshes.length).toBeGreaterThan(0);
+        for (const m of meshes) assertValidMesh(m);
+        const scaled = type.build(vals as never, [2, 0.5, 1.5]);
+        for (const m of scaled) assertValidMesh(m);
+      }
+    });
+
+  it('mesh names contain the instance id and are unique, mirrored copies get _m', () => {
+    const surface = mockSurface();
+    const d = design({ fixtures: [inst('headlight', { id: 'hl1', mirror: true }), inst('taillight', { id: 'tl1', mirror: true, anchor: { u: 0.988, v: 0.3 } })] });
+    const meshes = buildFixtures(d, surface);
+    const names = meshes.map((m) => m.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.some((n) => n.startsWith('fx_hl1_m_'))).toBe(true);
+    expect(names.some((n) => n.startsWith('fx_hl1_') && !n.startsWith('fx_hl1_m_'))).toBe(true);
+    for (const m of meshes) {
+      assertValidMesh(m);
+      expect(m.name).toMatch(/^fx_(hl1|tl1)_/);
+    }
+  });
+
+  it('mirrored fixtures land on the other side with correct winding', () => {
+    const surface = mockSurface();
+    for (const type of ['badge', 'exhaust_tip', 'spoiler', 'indicator']) {
+      const d = design({ fixtures: [inst(type, { id: 'a', mirror: true, anchor: { u: 0.4, v: 0.3 } })] });
+      const all = buildFixtures(d, surface);
+      const orig = all.filter((m) => !m.name.startsWith('fx_a_m_'));
+      const mir = all.filter((m) => m.name.startsWith('fx_a_m_'));
+      expect(mir.length).toBe(orig.length);
+      const bo = meshBounds(orig),
+        bm = meshBounds(mir);
+      expect((bo.min[0] + bo.max[0]) / 2).toBeGreaterThan(0.1);
+      expect((bm.min[0] + bm.max[0]) / 2).toBeLessThan(-0.1);
+      expect((bo.min[1] + bo.max[1]) / 2).toBeCloseTo((bm.min[1] + bm.max[1]) / 2, 1);
+      // normals agree with triangle winding (no inside-out copies)
+      for (const m of mir) {
+        let agree = 0,
+          total = 0;
+        const p = m.positions,
+          n = m.normals!;
+        for (let i = 0; i < m.indices.length; i += 3) {
+          const [a, b, c] = [m.indices[i] * 3, m.indices[i + 1] * 3, m.indices[i + 2] * 3];
+          const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
+          const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+          const fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx;
+          if (Math.hypot(fx, fy, fz) < 1e-12) continue;
+          total++;
+          if (fx * n[a] + fy * n[a + 1] + fz * n[a + 2] >= 0) agree++;
+        }
+        expect(agree / Math.max(1, total)).toBeGreaterThan(0.9);
+      }
+    }
+    // closed solids keep positive volume after mirroring
+    const d = design({ fixtures: [inst('badge', { id: 'b', mirror: true, values: { shape: 'star' } })] });
+    for (const m of buildFixtures(d, surface)) expect(signedVolume(m)).toBeGreaterThan(0);
+  });
+
+  it('defaults for every template build', () => {
+    const layout = mockLayout();
+    for (const t of ['coupe', 'sedan', 'hatchback', 'pickup', 'suv', 'wagon', 'roadster', 'van']) {
+      const list = defaultFixtures(t, layout);
+      expect(list.length).toBeGreaterThan(8);
+      expect(defaultFixtures(t).length).toBeGreaterThan(8);
+      const meshes = buildFixtures(design({ fixtures: list }), mockSurface());
+      for (const m of meshes) assertValidMesh(m);
+      expect(new Set(list.map((f) => f.id)).size).toBe(list.length);
+    }
+  });
+});
+
+describe('wheels', () => {
+  const layout = mockLayout();
+  it('defines the shared size ids', () => {
+    const ids = wheelParamDefs.map((d) => d.id);
+    for (const id of [WHEEL_SIZE_IDS.rearSameAsFront, ...(['front', 'rear'] as const).flatMap((a) => [WHEEL_SIZE_IDS.rimDiameterIn(a), WHEEL_SIZE_IDS.tireWidthMm(a), WHEEL_SIZE_IDS.aspect(a), WHEEL_SIZE_IDS.rimWidthIn(a)])]) expect(ids).toContain(id);
+  });
+
+  it('puts wheels at the hub positions with the tireDims radius and the rim face outward', () => {
+    const d = design();
+    const w = buildWheels(d, layout);
+    for (const m of w.meshes) assertValidMesh(m);
+    const dims = tireDims(d.wheels, 'front');
+    expect(w.front.radius).toBeCloseTo(dims.radius, 6);
+    for (const corner of ['FL', 'FR', 'RL', 'RR']) {
+      const tire = w.meshes.find((m) => m.name === `tire_${corner}`)!;
+      expect(tire.part).toBe(`wheel_${corner}`);
+      const b = meshBounds([tire]);
+      const sign = corner[1] === 'L' ? 1 : -1;
+      const front = corner[0] === 'F';
+      expect((b.min[0] + b.max[0]) / 2).toBeCloseTo(sign * ((front ? layout.trackFront : layout.trackRear) / 2), 3);
+      expect((b.min[1] + b.max[1]) / 2).toBeCloseTo(front ? layout.frontAxleY : layout.rearAxleY, 3);
+      expect(b.max[2] - b.min[2]).toBeCloseTo(2 * dims.radius, 2);
+      expect(b.min[2] + dims.radius).toBeCloseTo(front ? layout.hubZFront : layout.hubZRear, 3);
+      expect(b.max[0] - b.min[0]).toBeCloseTo(dims.width, 2);
+      expect(signedVolume(tire)).toBeGreaterThan(0);
+      const lugs = meshBounds([w.meshes.find((m) => m.name === `lugs_${corner}`)!]);
+      const lugX = (lugs.min[0] + lugs.max[0]) / 2;
+      const hubX = sign * ((front ? layout.trackFront : layout.trackRear) / 2);
+      expect((lugX - hubX) * sign).toBeGreaterThan(0.01); // face outward
+      expect(w.meshes.find((m) => m.name === `caliper_${corner}`)!.part).toBe(`hub_${corner}`);
+      expect(w.meshes.find((m) => m.name === `rim_${corner}`)).toBeTruthy();
+    }
+  });
+
+  it('honours rearSameAsFront and separate rear sizes', () => {
+    const d = design({ wheels: { ...defaultsOf(wheelParamDefs), rearSameAsFront: false, 'rear.rimDiameterIn': 19, 'rear.tireWidthMm': 285, 'rear.aspect': 35 } });
+    const w = buildWheels(d, layout);
+    expect(w.rear.radius).toBeCloseTo(tireDims(d.wheels, 'rear').radius, 6);
+    expect(w.rear.radius).not.toBeCloseTo(w.front.radius, 3);
+    const same = buildWheels(design({ wheels: { ...d.wheels, rearSameAsFront: true } }), layout);
+    expect(same.rear.radius).toBeCloseTo(same.front.radius, 6);
+  });
+
+  it('builds every tyre type, rim style, disc style and finish; compound drives grip', () => {
+    const grips: number[] = [];
+    for (const vals of variants(wheelParamDefs)) {
+      const d = design({ wheels: { ...defaultsOf(wheelParamDefs), ...vals } as never });
+      const w = buildWheels(d, layout);
+      for (const m of w.meshes) assertValidMesh(m);
+      expect(w.front.brakeDiscRadius).toBeLessThan(w.front.rimRadius);
+      expect(w.front.brakeDiscRadius).toBeGreaterThan(0);
+    }
+    for (const c of ['eco', 'standard', 'sport', 'semislick', 'slick']) grips.push(buildWheels(design({ wheels: { ...defaultsOf(wheelParamDefs), 'tire.compound': c } }), layout).front.grip);
+    expect([...grips].sort((a, b) => a - b)).toEqual(grips);
+  });
+});
+
+describe('interior', () => {
+  it('builds valid meshes for all options, steering wheel is part steer', () => {
+    const layout = mockLayout();
+    layout.seats.push([0.37, 1.0, 0.45], [-0.37, 1.0, 0.45]);
+    for (const vals of [{}, ...variants(interiorParamDefs)]) {
+      const meshes = buildInterior(design({ interior: { ...defaultsOf(interiorParamDefs), ...vals } as never }), layout);
+      expect(meshes.length).toBeGreaterThan(3);
+      for (const m of meshes) assertValidMesh(m);
+      const names = meshes.map((m) => m.name);
+      expect(new Set(names).size).toBe(names.length);
+      const sw = meshes.find((m) => m.name === 'steering_wheel')!;
+      expect(sw.part).toBe('steer');
+      for (const m of meshes) if (m.name !== sw.name && !m.name.startsWith('steering')) expect(m.part).toBe('interior');
+    }
+  });
+  it('steering wheel sits at layout.steeringWheel', () => {
+    const layout = mockLayout();
+    const sw = buildInterior(design(), layout).find((m) => m.name === 'steering_wheel')!;
+    const b = meshBounds([sw]);
+    for (let k = 0; k < 3; k++) expect((b.min[k] + b.max[k]) / 2).toBeCloseTo(layout.steeringWheel[k], 1);
+  });
+});
+
+describe('paint', () => {
+  it('materialLook covers every material with sane PBR values', () => {
+    const paint = defaultsOf(paintParamDefs);
+    for (const id of ALL_MATERIALS)
+      for (const p of [paint, { ...paint, 'paint.finish': 'chrome', 'paint.trim': 'black', 'paint.glassTint': 'dark', 'paint.tailLens': 'smoked' }, {}]) {
+        const l = materialLook(id, p);
+        expect(l.color).toHaveLength(3);
+        for (const c of l.color) expect(c >= 0 && c <= 1).toBe(true);
+        expect(l.metalness >= 0 && l.metalness <= 1).toBe(true);
+        expect(l.roughness >= 0 && l.roughness <= 1).toBe(true);
+        expect(l.opacity > 0 && l.opacity <= 1).toBe(true);
+      }
+    expect(materialLook('light_tail', paint).emissive).toBeTruthy();
+    expect(materialLook('paint', { ...paint, 'paint.color': '#ff0000' }).color[0]).toBeGreaterThan(0.9);
+  });
+});
+
+describe('budget', () => {
+  it('whole default car parts stay under 150k triangles', () => {
+    const layout = mockLayout();
+    layout.seats.push([0.37, 1.0, 0.45], [-0.37, 1.0, 0.45]);
+    const d = design({ fixtures: defaultFixtures('coupe', layout) });
+    const wheels = buildWheels(d, layout).meshes;
+    const fx = buildFixtures(d, mockSurface());
+    const interior = buildInterior(d, layout);
+    const total = tris(wheels) + tris(fx) + tris(interior);
+    console.log(`triangles: wheels ${tris(wheels)}, fixtures ${tris(fx)}, interior ${tris(interior)}, total ${total}`);
+    expect(total).toBeLessThan(150000);
+  });
+});
