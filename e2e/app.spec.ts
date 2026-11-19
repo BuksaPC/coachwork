@@ -165,7 +165,7 @@ test('pillar mode exposes handles, axis lock and pillar sliders', async ({ page 
   await page.getByRole('tab', { name: 'Sculpt' }).click();
   await page.getByRole('radio', { name: 'Pillars' }).click();
   await expect(page.getByTestId('pillar-tools')).toBeVisible();
-  await expect(page.locator('#pillar-params')).toContainText(/pillar/i);
+  await expect(page.getByTestId('pillar-params')).toContainText(/pillar/i);
   await page.keyboard.press('y');
   await expect(page.getByRole('radio', { name: 'Pillar Y' })).toHaveAttribute('aria-checked', 'true');
   expect(errors).toEqual([]);
