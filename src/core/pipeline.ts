@@ -8,7 +8,7 @@ import { ENGINE_PRESETS, buildEngineMeshes, engineParamDefs, simulateEngine } fr
 import { buildFixtures, buildInterior, buildWheels, interiorParamDefs, paintParamDefs, wheelParamDefs } from '../parts';
 import type { BodySurface, BuiltCar, CarLayout, EngineSpec } from './contracts';
 import { DESIGN_FORMAT, DESIGN_VERSION, type CarDesign } from './design';
-import { transformMesh, type MeshData } from './mesh';
+import { transformMesh, type MeshData, type Vec3 } from './mesh';
 import { defaultsOf, resolveParams } from './params';
 
 export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): CarDesign {
@@ -70,23 +70,45 @@ const ENGINE_MIN_CLEARANCE = 0.1;
 /** Gap kept between the top of the engine and the underside of the hood. */
 const HOOD_GAP = 0.015;
 
-type EngineFit = { over: [number, number, number]; fits: boolean; shiftY: number };
+export type EngineFit = {
+  /** How far the engine still sticks out, metres: [sides (wider than the body), length (nose/tail or firewall), top (hood)]. */
+  over: [number, number, number];
+  fits: boolean;
+  /** Where the length problem is, when there is one. */
+  lengthAt: 'nose' | 'tail' | 'firewall' | null;
+  shiftY: number;
+};
 
-/** Highest amount (m) any sampled engine vertex sits above the body's top surface, or -Infinity if none is under it. */
-function pokeThrough(surface: BodySurface, verts: number[], dx: number, dy: number, dz: number): number {
+type Ray = (o: Vec3, d: Vec3) => { position: Vec3 } | null;
+
+/** Worst overhang (m) of points beyond the body skin hit by rays cast from outside along `dir` toward them. */
+function overhang(ray: Ray, pts: number[], dx: number, dy: number, dz: number, dir: Vec3): number {
   let worst = -Infinity;
-  for (let i = 0; i < verts.length; i += 3) {
-    const hit = surface.raycast([verts[i] + dx, verts[i + 1] + dy, 4], [0, 0, -1]);
-    if (hit) worst = Math.max(worst, verts[i + 2] + dz - hit.position[2]);
+  for (let i = 0; i < pts.length; i += 3) {
+    const p: Vec3 = [pts[i] + dx, pts[i + 1] + dy, pts[i + 2] + dz];
+    // Start 4 m outside the point, opposite to dir.
+    const hit = ray([p[0] - dir[0] * 4, p[1] - dir[1] * 4, p[2] - dir[2] * 4], dir);
+    if (!hit) continue;
+    // Positive when the point lies before the skin along the ray, i.e. outside the body.
+    const t = (hit.position[0] - p[0]) * dir[0] + (hit.position[1] - p[1]) * dir[1] + (hit.position[2] - p[2]) * dir[2];
+    worst = Math.max(worst, t);
   }
   return worst;
 }
 
+function sample(pts: number[], max: number): number[] {
+  const stride = Math.max(1, Math.floor(pts.length / 3 / max)) * 3;
+  const out: number[] = [];
+  for (let i = 0; i < pts.length; i += stride) out.push(pts[i], pts[i + 1], pts[i + 2]);
+  return out;
+}
+
 /**
- * Places engine meshes (engine-local: crank along Y, centred on x/y, bottom at z=0) into the engine bay.
- * The engine is lowered as far as the sump clearance allows and, if it still breaks through the hood, slid toward
- * the cabin (under the cowl, as front-mid engines are) up to 0.45 m. Whatever still sticks out is reported in `fit`
- * so the UI can suggest a taller hood, a bulge or a scoop. Without a surface only the bay box is used.
+ * Places engine meshes (engine-local: crank along Y, centred on x/y, bottom at z=0) into the engine bay, checked
+ * against the real body: the hood above, the nose (or tail) ahead, the body sides and the firewall to the cabin.
+ * It tries positions along the car (never into the cabin) and, at each, the highest height that clears the hood
+ * without going below the sump clearance, and keeps the one that sticks out least. What still sticks out is
+ * reported in `fit` so the UI can offer a bigger hood, a longer nose, a wider body or moving the cabin back.
  */
 export function placeEngine(
   meshes: MeshData[],
@@ -111,40 +133,98 @@ export function placeEngine(
     Math.max(0, footprint[1] - (bay.max[1] - bay.min[1])),
     Math.max(0, z + sz - bay.max[2])
   ];
+  let lengthAt: EngineFit['lengthAt'] = over[1] > 0.01 ? 'firewall' : null;
   if (surface) {
-    // Sample vertices of the placed-at-origin engine (rotation only), every ~4th vertex of each mesh.
     const local = meshes.map((m) => transformMesh(m, at(0, 0, 0)));
-    // Only the upper part of the engine can reach the hood: keep vertices in the top 45% of its height, ~400 of them.
-    const top: number[] = [];
-    for (const m of local)
-      for (let i = 0; i < m.positions.length; i += 3) if (m.positions[i + 2] > sz * 0.55) top.push(m.positions[i], m.positions[i + 1], m.positions[i + 2]);
-    const stride = Math.max(1, Math.floor(top.length / 3 / 400)) * 3;
-    const verts: number[] = [];
-    for (let i = 0; i < top.length; i += stride) verts.push(top[i], top[i + 1], top[i + 2]);
-    const toCabin = Math.sign((layout.cabin.min[1] + layout.cabin.max[1]) / 2 - cy) || 1;
-    let best = { y, z, poke: Infinity };
-    for (let shift = 0; shift <= 0.45001; shift += 0.05) {
-      const yy = cy + toCabin * shift;
-      // Raise to just under the hood, or lower until it clears, within the clearance limit.
-      const poke0 = pokeThrough(surface, verts, cx, yy, 0);
-      if (poke0 === -Infinity) continue;
-      const zz = Math.max(lowest, -poke0 - HOOD_GAP);
-      const zClamped = Math.min(zz, Math.max(lowest, bay.min[2]));
-      const poke = poke0 + zClamped;
-      if (poke < best.poke - 0.005) best = { y: yy, z: zClamped, poke };
-      if (poke <= -HOOD_GAP + 0.001) break;
+    const all: number[] = [];
+    for (const m of local) for (let i = 0; i < m.positions.length; i += 3) all.push(m.positions[i], m.positions[i + 1], m.positions[i + 2]);
+    let ymin = Infinity, ymax = -Infinity, xmax = 0;
+    for (let i = 0; i < all.length; i += 3) {
+      ymin = Math.min(ymin, all[i + 1]);
+      ymax = Math.max(ymax, all[i + 1]);
+      xmax = Math.max(xmax, Math.abs(all[i]));
     }
-    if (best.poke < Infinity) {
+    const pick = (f: (x: number, y: number, z: number) => boolean, n: number) => {
+      const sel: number[] = [];
+      for (let i = 0; i < all.length; i += 3) if (f(all[i], all[i + 1], all[i + 2])) sel.push(all[i], all[i + 1], all[i + 2]);
+      return sample(sel, n);
+    };
+    const len = ymax - ymin;
+    const topPts = pick((_x, _y, zz) => zz > sz * 0.55, 400);
+    const frontPts = pick((_x, yy) => yy < ymin + len * 0.3, 200);
+    const rearPts = pick((_x, yy) => yy > ymax - len * 0.3, 200);
+    const sidePts = pick((xx) => Math.abs(xx) > xmax * 0.7, 200);
+    const ray: Ray = (o, d) => surface.raycast(o, d);
+    // The cabin is on one side of the bay; the body's end (nose or tail) on the other.
+    const cabinY = (layout.cabin.min[1] + layout.cabin.max[1]) / 2;
+    const toCabin = Math.sign(cabinY - cy) || 1;
+    const fw = (layout as CarLayout & { firewallY?: number }).firewallY;
+    // Firewall face toward the engine; fallback: a pedal box ahead of the steering wheel / behind the seats.
+    const firewall =
+      fw ?? (toCabin > 0 ? Math.min(layout.cabin.min[1], layout.steeringWheel[1] - 0.4) : Math.max(layout.cabin.max[1], layout.seats[0][1] + 0.35));
+    const endPts = toCabin > 0 ? frontPts : rearPts; // the end of the engine facing the nose (front engine) / tail
+    const endDir: Vec3 = toCabin > 0 ? [0, 1, 0] : [0, -1, 0]; // ray from beyond the car's end toward the engine
+    let best: { y: number; z: number; top: number; end: number; side: number; wall: number; cost: number } | null = null;
+    for (let shift = -0.3; shift <= 0.7001; shift += 0.05) {
+      const yy = cy + toCabin * shift;
+      // Distance the engine reaches past the firewall (into the cabin).
+      const wall = toCabin > 0 ? yy + ymax - firewall : firewall - (yy + ymin);
+      if (wall > 0.005 && shift > 0) break; // sliding further toward the cabin only makes it worse
+      const top0 = overhang(ray, topPts, cx, yy, 0, [0, 0, -1]);
+      if (top0 === -Infinity) continue;
+      const zz = Math.min(Math.max(lowest, -top0 - HOOD_GAP), Math.max(lowest, bay.min[2]));
+      const top = top0 + zz;
+      const end = Math.max(0, overhang(ray, endPts, cx, yy, zz, endDir));
+      const side = Math.max(
+        0,
+        overhang(ray, sidePts, cx, yy, zz, [-1, 0, 0]),
+        mirrorSide(ray, sidePts, cx, yy, zz),
+        wheelClash(layout, all, cx, yy, zz)
+      );
+      const cost = Math.max(0, top + HOOD_GAP) + end + side + Math.max(0, wall) * 2;
+      if (!best || cost < best.cost - 0.002) best = { y: yy, z: zz, top, end, side, wall, cost };
+      if (cost < 0.002) break;
+    }
+    if (best) {
       y = best.y;
       z = best.z;
-      over = [over[0], 0, Math.max(0, best.poke + HOOD_GAP)];
+      const lengthOver = Math.max(best.end, Math.max(0, best.wall));
+      over = [best.side, lengthOver, Math.max(0, best.top + HOOD_GAP)];
+      lengthAt = lengthOver < 0.01 ? null : best.wall >= best.end ? 'firewall' : toCabin > 0 ? 'nose' : 'tail';
     }
   }
   const m = at(cx, y, z);
   return {
     meshes: meshes.map((mesh) => ({ ...transformMesh(mesh, m, `${prefix}${mesh.name}`), part: 'engine' })),
-    fit: { over, fits: over.every((v) => v < 0.01), shiftY: y - cy }
+    fit: { over, fits: over.every((v) => v < 0.01), lengthAt, shiftY: y - cy }
   };
+}
+
+/**
+ * How far (m) any engine point reaches into a wheel's swept envelope (tyre, with room to steer and to compress
+ * the suspension). Transverse engines and wide V/flat/W engines usually hit the wheels before the body sides.
+ */
+function wheelClash(layout: CarLayout, pts: number[], dx: number, dy: number, dz: number): number {
+  let worst = 0;
+  const axles = [
+    { y: layout.frontAxleY, r: layout.wheelRadiusFront, w: layout.wheelWidthFront, track: layout.trackFront, hub: layout.hubZFront, steer: 0.09 },
+    { y: layout.rearAxleY, r: layout.wheelRadiusRear, w: layout.wheelWidthRear, track: layout.trackRear, hub: layout.hubZRear, steer: 0.03 }
+  ];
+  for (const a of axles) {
+    const inner = a.track / 2 - a.w / 2 - a.steer; // inner face of the tyre, minus steering sweep
+    const reach = a.r + 0.05; // tyre radius plus bump travel
+    for (let i = 0; i < pts.length; i += 3) {
+      const x = Math.abs(pts[i] + dx), y = pts[i + 1] + dy, z = pts[i + 2] + dz;
+      if (x <= inner || Math.hypot(y - a.y, z - a.hub) > reach) continue;
+      worst = Math.max(worst, x - inner);
+    }
+  }
+  return worst;
+}
+
+/** Side overhang checked from both sides of the car. */
+function mirrorSide(ray: Ray, pts: number[], dx: number, dy: number, dz: number): number {
+  return Math.max(0, overhang(ray, pts, dx, dy, dz, [1, 0, 0]));
 }
 
 function uniqueNames(meshes: MeshData[]): MeshData[] {
@@ -184,7 +264,11 @@ export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
     const cm = (v: number) => Math.round(v * 100);
     const parts = [
       e.fit.over[2] > 0.01 && `${cm(e.fit.over[2])} cm taller than the hood allows (raise the hood or nose, add a hood bulge, or fit a hood scoop)`,
-      e.fit.over[0] > 0.01 && `${cm(e.fit.over[0])} cm too wide for the bay`
+      e.fit.over[1] > 0.01 &&
+        (e.fit.lengthAt === 'firewall'
+          ? `${cm(e.fit.over[1])} cm too long, it reaches into the cabin (lengthen the hood or move the cabin back)`
+          : `${cm(e.fit.over[1])} cm too long for the ${e.fit.lengthAt ?? 'bay'} (lengthen the ${e.fit.lengthAt === 'tail' ? 'rear overhang' : 'nose or front overhang'})`),
+      e.fit.over[0] > 0.01 && `${cm(e.fit.over[0])} cm too wide, it hits the wheels or body sides (widen the track or body, or turn the engine ${transverse ? 'longitudinal' : 'transverse'})`
     ].filter(Boolean);
     warnings.push(`Engine "${e.name}" doesn't fit: ${parts.join('; ')}.`);
   }
