@@ -82,7 +82,7 @@ export type EngineFit = {
 type Ray = (o: Vec3, d: Vec3) => { position: Vec3 } | null;
 
 /** Worst overhang (m) of points beyond the body skin hit by rays cast from outside along `dir` toward them. */
-function overhang(ray: Ray, pts: number[], dx: number, dy: number, dz: number, dir: Vec3): number {
+function overhang(ray: Ray, pts: number[], dx: number, dy: number, dz: number, dir: Vec3, maxReach = 0.8): number {
   let worst = -Infinity;
   for (let i = 0; i < pts.length; i += 3) {
     const p: Vec3 = [pts[i] + dx, pts[i + 1] + dy, pts[i + 2] + dz];
@@ -91,6 +91,9 @@ function overhang(ray: Ray, pts: number[], dx: number, dy: number, dz: number, d
     if (!hit) continue;
     // Positive when the point lies before the skin along the ray, i.e. outside the body.
     const t = (hit.position[0] - p[0]) * dir[0] + (hit.position[1] - p[1]) * dir[1] + (hit.position[2] - p[2]) * dir[2];
+    // A hit far beyond the point means the ray slipped past this end of the body (e.g. under a bumper) and found the
+    // other end: that point is judged by the hood/underside checks instead.
+    if (t > maxReach) continue;
     worst = Math.max(worst, t);
   }
   return worst;
