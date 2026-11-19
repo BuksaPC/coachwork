@@ -7,8 +7,8 @@ import { chromium } from '@playwright/test';
 
 const args: string[] = (globalThis as unknown as { process: { argv: string[] } }).process.argv.slice(2);
 const jobs = (args.length ? args : ['i4_turbo_2_0', 'v8_cross_5_0', 'w16_quad_8_0', 'rotary_1_3']).map((a) => {
-  const [preset, view = 'front34', v = ''] = a.split(':');
-  return { preset, view, v };
+  const parts = a.split(':');
+  return { preset: parts[0], view: parts[1] || 'front34', v: parts.slice(2).join(':') };
 });
 const server = await createServer({ configFile: false, root: 'scripts/snapshot', server: { port: 5199, strictPort: false, fs: { allow: ['.'] } }, logLevel: 'error' });
 await server.listen();
@@ -20,7 +20,7 @@ page.on('console', (m) => { if (m.type() === 'error') console.error('console', m
 for (const j of jobs) {
   await page.goto(`${base}?preset=${j.preset}&view=${j.view}${j.v ? `&v=${encodeURIComponent(j.v)}` : ''}`);
   await page.waitForFunction('window.__done === true', undefined, { timeout: 30000 });
-  const file = `out/snapshots/${j.preset}_${j.view}.png`;
+  const file = `out/snapshots/${j.preset}_${j.view}${j.v ? '_custom' : ''}.png`;
   await page.screenshot({ path: file });
   console.log('wrote', file, JSON.stringify(await page.evaluate('window.__info')));
 }
