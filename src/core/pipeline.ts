@@ -5,7 +5,7 @@
 import { BODY_TYPES, bodyParamDefs, bodyPreset, buildBody } from '../body';
 import { chassisParamDefs, drivetrainParamDefs, buildVehicle } from '../beamng';
 import { ENGINE_PRESETS, buildEngineMeshes, engineParamDefs, simulateEngine } from '../engine';
-import { buildFixtures, buildInterior, buildWheels, defaultFixtures, interiorParamDefs, paintParamDefs, wheelParamDefs } from '../parts';
+import { buildFixtures, buildInterior, buildWheels, interiorParamDefs, paintParamDefs, wheelParamDefs } from '../parts';
 import type { BuiltCar, CarLayout, EngineSpec } from './contracts';
 import { DESIGN_FORMAT, DESIGN_VERSION, type CarDesign } from './design';
 import { transformMesh, type MeshData } from './mesh';
@@ -27,9 +27,8 @@ export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): Ca
     interior: defaultsOf(interiorParamDefs),
     paint: defaultsOf(paintParamDefs)
   };
-  // Default fixtures are placed by looking at the real body surface (raycasts onto nose, tail and flanks).
-  const body = (buildBody as (d: CarDesign, o?: { quality: 'preview' | 'export' }) => ReturnType<typeof buildBody>)(design, { quality: 'preview' });
-  return { ...design, fixtures: defaultFixtures(template, body.surface) };
+  // New cars start bare: the user installs fixtures from the catalogue (src/parts catalog.ts).
+  return design;
 }
 
 /** Validates and upgrades a loaded design (missing params get defaults, unknown ones are dropped). */
