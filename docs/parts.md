@@ -26,3 +26,6 @@ geom.ts (mesh builder, lathe/sweep/slab/extrude), wheels.ts, fixture-lib.ts, fix
 - Door handles and mirrors are part `body` (doors belong to the body module; the integrator may reassign by position).
 - Default anchors are tuned on the analytic mock surface; the real body may need nudging.
 - Brake/tyre/rim meshes are single-sided where hidden (hole walls, disc hat interior).
+
+## Catalogue (src/parts/catalog.ts)
+16 ordered categories (exclusive flags) and ~135 variants, each a FIXTURE_TYPES id plus parameters. `installFixture(variantId, surface, existing)` places a variant semantically by ray casts at the nose, tail, flanks, wheel arches and roof (returns 1-2 instances with unique ids; `values._variant` records the variant, builders ignore it). `fixtureCategoryOf` maps instances back; `variantPreviewMeshes` gives local-frame meshes for thumbnails. Widths are fractions of body width. `scripts/snapshot-parts.ts` renders one gallery sheet per category, `KIT=a|b|c npx vite-node scripts/snapshot-car.ts [types]` renders cars with many fixtures installed.
