@@ -8,7 +8,7 @@
  */
 import type { EngineSpec } from '../core/contracts';
 import type { EngineVariant } from '../core/design';
-import type { Vec3 } from '../core/mesh';
+import { meshBounds, type MeshData, type Vec3 } from '../core/mesh';
 import { addNode, anchors, v3, type BuildCtx } from './ctx';
 import { FLT_MAX, Part, type Props } from './jbeam';
 import type { DiffType, DriveType, GearboxType } from './params';
@@ -20,7 +20,12 @@ export interface EnginePlacement {
   size: Vec3; // in body axes
 }
 
-export function enginePlacement(ctx: BuildCtx, spec: EngineSpec): EnginePlacement {
+export function enginePlacement(ctx: BuildCtx, spec: EngineSpec, meshes: MeshData[] = []): EnginePlacement {
+  if (meshes.length) {
+    const b = meshBounds(meshes);
+    if (b.min.every(Number.isFinite) && b.max.every(Number.isFinite))
+      return { centre: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, b.min[2]], size: v3.sub(b.max, b.min) };
+  }
   const bay = ctx.layout.engineBay;
   const transverse = ctx.drivetrain['engine.orientation'] === 'transverse';
   const cx = (bay.min[0] + bay.max[0]) / 2;
@@ -42,11 +47,15 @@ const interp = (curve: [number, number][], x: number): number => {
   return curve[curve.length - 1][1];
 };
 
-export function energyType(fuel: string): { type: string; density: number; supported: boolean } {
+export function energyType(fuel: string): { type: string; density: number; capacityScale: number; supported: boolean; label: string } {
   const f = fuel.toLowerCase();
-  if (f === 'diesel') return { type: 'diesel', density: 0.84, supported: true };
-  if (f === 'gasoline' || f === 'petrol') return { type: 'gasoline', density: 0.74, supported: true };
-  return { type: 'gasoline', density: 0.76, supported: false };
+  if (f === 'diesel') return { type: 'diesel', density: 0.84, capacityScale: 1, supported: true, label: 'Diesel' };
+  if (f === 'gasoline' || f === 'petrol') return { type: 'gasoline', density: 0.74, capacityScale: 1, supported: true, label: 'Gasoline' };
+  if (f === 'e85' || f === 'ethanol') return { type: 'gasoline', density: 0.79, capacityScale: 0.72, supported: false, label: 'E85' };
+  if (f === 'methanol') return { type: 'gasoline', density: 0.79, capacityScale: 0.49, supported: false, label: 'Methanol' };
+  if (f === 'lpg') return { type: 'gasoline', density: 0.54, capacityScale: 0.75, supported: false, label: 'LPG' };
+  if (f === 'cng') return { type: 'gasoline', density: 0.18, capacityScale: 0.28, supported: false, label: 'CNG' };
+  return { type: 'gasoline', density: 0.74, capacityScale: 1, supported: false, label: fuel || 'Gasoline' };
 }
 
 export interface EngineBuild {
@@ -56,11 +65,11 @@ export interface EngineBuild {
   massKg: number;
 }
 
-export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineSpec, index: number): EngineBuild {
+export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineSpec, index: number, meshes: MeshData[] = []): EngineBuild {
   const { vid } = ctx;
   const group = `${vid}_engine`;
   const part = new Part(`${vid}_engine_${variant.id}`, `${vid}_engine`, { name: variant.name || `Engine ${index + 1}`, authors: ctx.design.meta.author || 'Coachwork', value: 5000 });
-  const pl = enginePlacement(ctx, spec);
+  const pl = enginePlacement(ctx, spec, meshes);
   const [w, l, h] = pl.size;
   const nodes: [string, Vec3, number, string[]][] = [];
   const m = Math.max(40, spec.massKg);
@@ -103,13 +112,14 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
   // EngineSpec gives NET torque; BeamNG subtracts friction + dynamicFriction·ω itself, so add them back (gross),
   // then divide out forced induction because BeamNG's turbo/supercharger devices add the boost on top.
   for (const [rpm, nm] of curve) {
-    const gross = nm + spec.friction + spec.dynamicFriction * ((rpm * 2 * Math.PI) / 60);
+    const assist = spec.hybrid?.placement === 'crank' ? interp(spec.hybrid.motorTorqueCurve, rpm) : 0;
+    const gross = nm + assist + spec.friction + spec.dynamicFriction * ((rpm * 2 * Math.PI) / 60);
     torque.push([Math.round(rpm), Math.round((Math.max(0, rpm === 0 ? nm : gross) / (1 + Math.max(0, boostAt(rpm)))) * 10) / 10]);
   }
   const last = curve[curve.length - 1];
   if (last && last[0] < spec.maxRPM + 1000) torque.push([Math.round(spec.maxRPM + 1500), 0]);
   const fuel = energyType(spec.fuel);
-  if (!fuel.supported) ctx.issues.push({ level: 'warning', where: `engine ${variant.id}`, message: `fuel "${spec.fuel}" has no BeamNG energy type; using gasoline` });
+  if (!fuel.supported) ctx.issues.push({ level: 'warning', where: `engine ${variant.id}`, message: `fuel "${spec.fuel}" uses gasoline energy storage scaled to ${Math.round(fuel.capacityScale * 100)}% energy per design litre` });
   const eta = Math.min(0.48, Math.max(0.15, 3.6 / ((spec.bsfcMin / 1000) * 43.4)));
   const iron = spec.thermal.blockMassKg > 0.33 * spec.massKg;
   const rel = Math.min(100, Math.max(0, spec.reliability)) / 100;
@@ -222,11 +232,61 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
     };
     mainEngine.supercharger = 'supercharger';
   }
-  part.data.powertrain = [
+  const powertrain: unknown[] = [
     ['type', 'name', 'inputName', 'inputIndex'],
     ['combustionEngine', 'mainEngine', 'dummy', 0]
   ];
+  if (spec.hybrid && spec.hybrid.placement !== 'crank') {
+    const h = spec.hybrid, axle: 'F' | 'R' = h.placement === 'front_axle' ? 'F' : 'R';
+    const diffName = `hybridDifferential_${axle}`;
+    powertrain.push(['electricMotor', 'hybridMotor', 'dummy', 0]);
+    powertrain.push(['differential', diffName, 'hybridMotor', 1, { diffType: 'open', gearRatio: ctx.drivetrain['gearbox.finalDrive'], friction: 2, uiName: `${axle === 'F' ? 'Front' : 'Rear'} E-Axle Differential`, defaultVirtualInertia: 0.1 }]);
+    for (const [side, output] of [['L', 1], ['R', 2]] as const) {
+      const w = `${axle}${side}`;
+      powertrain.push(['shaft', `hybridWheelaxle${w}`, diffName, output, { connectedWheel: w, breakTriggerBeam: `axle_${w}`, uiName: `${w} E-Axle`, friction: 1, electricsName: `hybridWheelaxle${w}` }]);
+    }
+    part.data.hybridMotor = {
+      torque: [['rpm', 'torque'], ...h.motorTorqueCurve.map(([rpm, nm]) => [Math.round(rpm), r3(nm)])],
+      maxRPM: h.motorMaxRpm,
+      inertia: 0.08,
+      friction: 0.5,
+      dynamicFriction: 0.0002,
+      electricalEfficiency: [[0, 0.8], [0.2, 0.92], [0.8, 0.95], [1, 0.9]],
+      energyStorage: ['mainBattery'],
+      regenTorque: r3(h.motorNm * h.regen),
+      maxRegenPower: r3(h.motorKw * 1000 * h.regen),
+      uiName: `${axle === 'F' ? 'Front' : 'Rear'} E-Axle Motor`
+    };
+  }
+  part.data.powertrain = powertrain;
   part.data.mainEngine = mainEngine;
+  if (spec.hybrid) {
+    const h = spec.hybrid;
+    part.data.energyStorage = [['type', 'name'], ['electricBattery', 'mainBattery']];
+    part.data.mainBattery = {
+      energyType: 'electricEnergy',
+      energyCapacity: Math.round(h.batteryKWh * 3.6e6),
+      startingEnergyCapacity: Math.round(h.batteryKWh * 3.6e6),
+      batteryVoltage: h.batteryVoltage,
+      regenEfficiency: r3(h.regen),
+      maxRegenPower: Math.round(h.motorKw * 1000 * h.regen),
+      battery: { '[engineGroup]:': ['battery'] }
+    };
+    const bw = Math.max(0.35, Math.min(ctx.layout.width * 0.55, 0.75));
+    const bl = Math.max(0.5, Math.min(ctx.layout.wheelbase * 0.45, 1.25));
+    const by = (ctx.layout.cabin.min[1] + ctx.layout.cabin.max[1]) / 2;
+    const bz = ctx.layout.floorZ + 0.035;
+    const bids: string[] = [];
+    for (const [i, x, yy] of [[1, bw, -bl], [2, -bw, -bl], [3, bw, bl], [4, -bw, bl]] as const) {
+      const id = `bt${i}`;
+      addNode(ctx, part, id, [x, by + yy, bz], h.batteryMassKg / 4, { group: `${vid}_battery`, engineGroup: 'battery', collision: true, selfCollision: false, frictionCoef: 0.7, nodeMaterial: '|NM_METAL' });
+      bids.push(id);
+    }
+    for (let i = 0; i < bids.length; i++) {
+      for (let j = i + 1; j < bids.length; j++) part.beam(bids[i], bids[j], rigid);
+      for (const a of anchors(ctx.bodyNodes, ctx.nodes.get(bids[i])!.pos, 4)) part.beam(bids[i], a.id, { beamSpring: 801000, beamDamp: 120, beamDeform: 50000, beamStrength: 160000 });
+    }
+  }
   const sample = spec.cylinders >= 8 ? 'V8_cross_engine' : 'V6';
   const snd = (gain: number): Props => ({
     sampleName: sample,
@@ -276,7 +336,7 @@ export interface TransmissionBuild {
   gearbox: GearboxType;
 }
 
-export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: { F: string | null; R: string | null }): TransmissionBuild {
+export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: { F: string | null; R: string | null }, engineMeshes: MeshData[] = []): TransmissionBuild {
   const { vid, drivetrain: d } = ctx;
   const drive = d.drive as DriveType;
   const gb = d['gearbox.type'] as GearboxType;
@@ -286,7 +346,7 @@ export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: 
     variables.push([n, 'range', unit, extra.category ?? 'Transmission', r3(def), r3(Math.min(min, def)), r3(Math.max(max, def)), title, desc, Object.fromEntries(Object.entries(extra).filter(([k]) => k !== 'category'))]);
 
   // gearbox node behind (longitudinal) or beside (transverse) the engine
-  const pl = enginePlacement(ctx, active);
+  const pl = enginePlacement(ctx, active, engineMeshes);
   const transverse = d['engine.orientation'] === 'transverse';
   const front = ctx.layout.enginePlacement === 'front';
   const gpos: Vec3 = transverse
@@ -375,18 +435,24 @@ export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: 
       rows.push(['shaft', `wheelaxle${w}`, from, idx, { connectedWheel: w, breakTriggerBeam: `axle_${w}`, uiName: `${axle === 'F' ? 'Front' : 'Rear'} ${side === 'L' ? 'Left' : 'Right'} Axle`, friction: 1, electricsName: `wheelaxle${w}` }]);
     }
   };
+  const localAxle: 'F' | 'R' = ctx.layout.enginePlacement === 'front' ? 'F' : 'R';
   if (drive === 'AWD') {
     diff('centre', 'transfercase', 'gearbox', 1, 1);
-    diff('rear', 'differential_R', 'transfercase', 1, '$finaldrive');
-    rows.push(['shaft', 'driveshaft_F', 'transfercase', 2, { uiName: 'Front Driveshaft', friction: 1, electricsName: 'driveshaft_F' }]);
-    diff('front', 'differential_F', 'driveshaft_F', 1, '$finaldrive');
+    const rearInput = localAxle === 'R' ? 'transfercase' : 'driveshaft_R';
+    const frontInput = localAxle === 'F' ? 'transfercase' : 'driveshaft_F';
+    if (localAxle === 'F') rows.push(['shaft', 'driveshaft_R', 'transfercase', 1, { uiName: 'Rear Propshaft', friction: 1, electricsName: 'driveshaft_R' }]);
+    else rows.push(['shaft', 'driveshaft_F', 'transfercase', 2, { uiName: 'Front Propshaft', friction: 1, electricsName: 'driveshaft_F' }]);
+    diff('rear', 'differential_R', rearInput, 1, '$finaldrive');
+    diff('front', 'differential_F', frontInput, localAxle === 'F' ? 2 : 1, '$finaldrive');
     shafts('F', 'differential_F');
     shafts('R', 'differential_R');
   } else if (drive === 'FWD') {
-    diff('front', 'differential_F', 'gearbox', 1, '$finaldrive');
+    if (localAxle !== 'F') rows.push(['shaft', 'driveshaft_F', 'gearbox', 1, { uiName: 'Front Propshaft', friction: 1, electricsName: 'driveshaft_F' }]);
+    diff('front', 'differential_F', localAxle === 'F' ? 'gearbox' : 'driveshaft_F', 1, '$finaldrive');
     shafts('F', 'differential_F');
   } else {
-    diff('rear', 'differential_R', 'gearbox', 1, '$finaldrive');
+    if (localAxle !== 'R') rows.push(['shaft', 'driveshaft_R', 'gearbox', 1, { uiName: 'Rear Propshaft', friction: 1, electricsName: 'driveshaft_R' }]);
+    diff('rear', 'differential_R', localAxle === 'R' ? 'gearbox' : 'driveshaft_R', 1, '$finaldrive');
     shafts('R', 'differential_R');
   }
   part.data.powertrain = rows;
@@ -414,7 +480,7 @@ export function buildFuelTank(ctx: BuildCtx, spec: EngineSpec): FuelTankBuild {
     ['type', 'name'],
     ['fuelTank', 'mainTank']
   ];
-  part.data.mainTank = { energyType: fuel.type, fuelCapacity: litres, startingFuelCapacity: '$fuel', fuel: { '[engineGroup]:': ['fuel'] }, breakTriggerBeam: 'fuelTank' };
+  part.data.mainTank = { energyType: fuel.type, fuelCapacity: r3(litres * fuel.capacityScale), startingFuelCapacity: `$=${r3(fuel.capacityScale)}*$fuel`, fuel: { '[engineGroup]:': ['fuel'] }, breakTriggerBeam: 'fuelTank' };
   // under the rear seat, ahead of the rear axle (ahead of the front axle region for rear engines too)
   const y = layout.enginePlacement === 'rear' ? layout.frontAxleY + 0.55 : layout.rearAxleY - 0.5;
   const z = layout.floorZ + 0.12;

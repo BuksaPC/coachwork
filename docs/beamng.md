@@ -67,11 +67,16 @@ The linter and simulator work only on this flattened result, so they test the fi
 - **Ladder frame**: adds two frame rails under the floor, tied to every station by breakable body mounts.
   **Spaceframe** adds extra side diagonals.
 - **Collision**: outer quads become two triangles each, plus end caps. Each is wound so its front face points
-  outward. Greenhouse beams in the cabin carry the glass `deformGroup`.
+  outward. Triangle centroids inside `body.holes` are omitted (with mirrored holes honoured). Triangles behind a
+  removed panel are also omitted, using its cut loop when available and the standard panel region otherwise. The
+  beams and ring nodes remain, so any combination of openings leaves the load-bearing structure stable.
 - **Mass**: structure + glass + interior + misc. It is spread over the rings with a fore/aft bias slider and heavier
   floor rows for a realistic CG. In manual mode the structure nodes are rescaled to hit the target kerb mass.
 
 ## Panels (`panels.ts`)
+
+`body.removedPanels` is enforced again at the BeamNG boundary: even if an older body producer supplies stale
+meshes or `PanelInfo`, the exporter filters them before creating slots, parts, nodes, and flexbodies.
 
 - **Nodes**: every non-fixed mesh part becomes its own part. Its PanelInfo bounds (or mesh bounds) give a 3×3 skin
   grid by ray-casting onto the body surface, plus a second layer of one node per grid cell, 6 cm inside. This makes
@@ -155,7 +160,9 @@ The linter and simulator work only on this flattened result, so they test the fi
 
 - **One part per variant**: each EngineSpec becomes its own engine part in a single slot. Variants share node ids
   (only one is ever loaded), so each is built against the registry and removed again.
-- **Nodes**: eight engine nodes form the block box at the pipeline's engine placement (transverse rotates it). They
+- **Nodes**: eight engine nodes form a block box derived from the already placed engine mesh bounds (with the spec
+  size/bay placement only as a fallback). Thus front/mid/rear placement and transverse rotation use exactly the
+  same bounds as the exported geometry. They
   sit on soft mounts to the body (one is named `engine` for `breakTriggerBeam`) and carry `engine_block` /
   `engine_intake` engine groups. The front body nodes form the `radiator` group.
 - **Torque table**: EngineSpec torque is net brake torque. The table written is gross:
@@ -180,11 +187,29 @@ The linter and simulator work only on this flattened result, so they test the fi
   - FWD/RWD: a differential (final drive `$finaldrive`) → two wheel shafts.
   - AWD: a centre differential (`$difftorquesplit_C` to the rear, output 1) → rear diff, plus a front driveshaft
     (output 2) → front diff.
+  - the axle nearest the engine uses the local transaxle path; a named front/rear propshaft is inserted when the
+    driven differential is remote. Front-longitudinal RWD therefore has a rear propshaft, while front-transverse
+    FWD and rear/mid RWD use a local differential.
 - **Diffs**: open / clutch LSD (preload and ramps as variables) / viscous / locked.
 - **Gear ratios** are `$gear_N` / `$gear_R` variables (CVT: `$cvt_low`/`$cvt_high`). A gearbox node behind or
   beside the engine carries the transmission mass.
-- **Fuel tank**: a five-node fuel tank under the rear seat, with `$fuel` and the `fuel` engine group. If variants use
-  different fuels there is one tank part per energy type, and each `.pc` picks the matching one.
+- **Fuel tank**: a five-node fuel tank under the rear seat, with `$fuel` and the `fuel` engine group. Gasoline and
+  diesel use native energy types. E85, methanol, LPG, and CNG use the gasoline type with capacity scaled to 72%,
+  49%, 75%, and 28% respectively, preserving their approximate energy per design litre; config metadata retains
+  the requested fuel label. If variants use different native types there is one tank part per type.
+
+### Hybrid systems
+
+- A front/rear e-axle adds a second `electricMotor` root, its own final-drive differential and two wheel shafts.
+  It is independent of the combustion layout, so an RWD engine plus a front e-axle drives all four wheels.
+- `motorTorqueCurve`, maximum RPM and electrical efficiency are written on `hybridMotor`; `regenTorque` and
+  `maxRegenPower` come from `HybridSpec.regen`.
+- Every hybrid gets an `electricBattery` named `mainBattery`. Capacity is `batteryKWh × 3.6e6` joules, and four
+  low floor nodes carry exactly `batteryMassKg`.
+- BeamNG's documented powertrain graph has no torque-summing device for a P1/P2 motor and combustion engine.
+  Consequently crank placement is represented by adding the motor curve to the combustion torque table before
+  the gearbox. The battery capacity/mass and requested regen metadata remain exported, but this fallback has no
+  independently simulated motor or regenerative path.
 
 ## Fixtures (`fixtures.ts`)
 
@@ -231,7 +256,7 @@ on low/high beam, brake/running, signals and reverse.
   - per beam ω·dt and c·dt/μ, and the per-node index (error > 0.95, warning > 0.75);
   - flexbody groups exist and have ≥ 3 nodes;
   - wheels: axle nodes, `wheelDir` vs axle direction, even `numRays`, radius > hubRadius, hub beam stiffness;
-  - powertrain: one root, inputs exist, outputs unique, everything reachable, diffs have outputs 1 and 2, wheel
+  - powertrain: one or more roots (hybrids have combustion + electric), inputs exist, outputs unique, everything reachable, diffs have outputs 1 and 2, wheel
     shafts reference wheels, engine torque table covers maxRPM, tanks exist with the right fuel, gearbox ratios
     valid, `vehicleController` present;
   - refNodes orientation;

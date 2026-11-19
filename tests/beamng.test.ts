@@ -16,7 +16,7 @@ import { evalExpr } from '../src/beamng/jbeam';
 import { dihedral, dihedralForces } from '../src/beamng/sim';
 import { generatedWheelMass } from '../src/beamng/jbeam';
 import type { BeamNGVehicle } from '../src/core/contracts';
-import { mockInput } from './beamng-fixtures';
+import { mockEngine, mockInput } from './beamng-fixtures';
 
 const errors = (v: BeamNGVehicle) => v.issues.filter((i) => i.level === 'error');
 const fmt = (v: BeamNGVehicle) => errors(v).map((i) => `${i.where}: ${i.message}`);
@@ -180,6 +180,95 @@ describe('beamng: hand-made input on the mock surface', () => {
     const p = dropTest(v);
     expect(p.brokenBeams).toBe(0);
     expect(p.maxSpeed).toBeLessThan(0.6);
+  });
+});
+
+describe('beamng: openings, fuels and hybrids', () => {
+  it('does not export removed panel parts, nodes or flexbodies and opens the collision shell', () => {
+    const baseInput = mockInput();
+    const baseline = buildVehicle(baseInput);
+    const input = mockInput();
+    input.design.body.removedPanels = ['hood'];
+    const v = buildVehicle(input);
+    const lv = loadVehicle(v.files, 'default.pc');
+    expect(fmt(v)).toEqual([]);
+    expect(lv.activeParts).not.toContain('cw_mock_hood');
+    expect([...lv.nodes.values()].some((n) => n.part === 'cw_mock_hood')).toBe(false);
+    expect(v.flexbodies.hood_skin).toBeUndefined();
+    expect(lv.triangles.length).toBeLessThan(loadVehicle(baseline.files, 'default.pc').triangles.length);
+    expect(settleTest(v, 1.5).stable).toBe(true);
+  });
+
+  it('omits shell collision triangles whose centroids lie in body holes', () => {
+    const baseline = buildVehicle(mockInput());
+    const input = mockInput();
+    input.design.body.holes = [{ id: 'side_opening', shape: 'rect', center: { u: 0.5, v: 0.25 }, size: [1.4, 1.2], rotation: 0, corner: 0.2, mirror: true, rim: 0.02 }];
+    const v = buildVehicle(input);
+    expect(fmt(v)).toEqual([]);
+    expect(loadVehicle(v.files, 'default.pc').triangles.length).toBeLessThan(loadVehicle(baseline.files, 'default.pc').triangles.length);
+    expect(settleTest(v, 1.5).stable).toBe(true);
+  });
+
+  it.each([
+    ['gasoline', 'gasoline', 1],
+    ['diesel', 'diesel', 1],
+    ['e85', 'gasoline', 0.72],
+    ['methanol', 'gasoline', 0.49],
+    ['lpg', 'gasoline', 0.75],
+    ['cng', 'gasoline', 0.28]
+  ])('maps %s to %s storage with the documented energy scale', (fuel, type, scale) => {
+    const v = buildVehicle(mockInput({ engines: [mockEngine({ fuel })] }));
+    const lv = loadVehicle(v.files, 'default.pc');
+    expect(fmt(v)).toEqual([]);
+    expect(lv.sections.mainTank.energyType).toBe(type);
+    expect(Number(lv.sections.mainTank.fuelCapacity)).toBeCloseTo(55 * scale, 3);
+    expect(JSON.parse(v.files['info_default.json'])['Fuel Type'].toLowerCase()).toContain(fuel === 'gasoline' ? 'gasoline' : fuel);
+  });
+
+  it('builds a front e-axle, electric battery floor nodes and regenerative motor for an RWD hybrid', () => {
+    const hybrid = {
+      kind: 'plugin' as const,
+      placement: 'front_axle' as const,
+      motorKw: 110,
+      motorNm: 260,
+      motorMaxRpm: 14000,
+      batteryKWh: 18,
+      batteryVoltage: 400,
+      batteryMassKg: 145,
+      regen: 0.65,
+      evRangeKm: 55,
+      systemPeakKw: 285,
+      systemPeakNm: 560,
+      motorTorqueCurve: [[0, 260], [5000, 260], [10000, 130], [14000, 0]] as [number, number][]
+    };
+    const v = buildVehicle(mockInput({ drivetrain: { drive: 'RWD' }, engines: [mockEngine({ hybrid })] }));
+    const lv = loadVehicle(v.files, 'default.pc');
+    expect(fmt(v)).toEqual([]);
+    expect(lv.devices.filter((d) => d.input === 'dummy').map((d) => d.type).sort()).toEqual(['combustionEngine', 'electricMotor']);
+    expect(lv.devices.filter((d) => String(d.props.connectedWheel).startsWith('F')).map((d) => d.props.connectedWheel).sort()).toEqual(['FL', 'FR']);
+    expect(lv.energyStorage).toContainEqual({ type: 'electricBattery', name: 'mainBattery' });
+    expect(Number(lv.sections.mainBattery.energyCapacity)).toBe(18 * 3.6e6);
+    expect(Number(lv.sections.hybridMotor.regenTorque)).toBeCloseTo(169, 3);
+    const batteryNodes = [...lv.nodes.values()].filter((n) => n.id.startsWith('bt'));
+    expect(batteryNodes).toHaveLength(4);
+    expect(batteryNodes.reduce((s, n) => s + n.mass, 0)).toBeCloseTo(145, 3);
+    expect(settleTest(v, 1.5).stable).toBe(true);
+  });
+
+  it('blends a crank hybrid motor into the combustion torque table and still exports its battery', () => {
+    const hybrid = {
+      kind: 'mild' as const, placement: 'crank' as const, motorKw: 20, motorNm: 80, motorMaxRpm: 7000,
+      batteryKWh: 1.2, batteryVoltage: 48, batteryMassKg: 24, regen: 0.4, evRangeKm: 0,
+      systemPeakKw: 208, systemPeakNm: 400, motorTorqueCurve: [[0, 80], [3500, 80], [7000, 0]] as [number, number][]
+    };
+    const base = loadVehicle(buildVehicle(mockInput({ engines: [mockEngine()] })).files, 'default.pc');
+    const v = buildVehicle(mockInput({ engines: [mockEngine({ hybrid })] }));
+    const lv = loadVehicle(v.files, 'default.pc');
+    const at = (x: typeof lv) => (x.sections.mainEngine.torque as number[][]).find((r) => r[0] === 3500)![1];
+    expect(at(lv) - at(base)).toBeCloseTo(80, 1);
+    expect(lv.devices.some((d) => d.type === 'electricMotor')).toBe(false);
+    expect(lv.energyStorage).toContainEqual({ type: 'electricBattery', name: 'mainBattery' });
+    expect(fmt(v)).toEqual([]);
   });
 });
 
