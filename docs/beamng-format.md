@@ -1,0 +1,355 @@
+# BeamNG vehicle format: research notes
+
+What the BeamNG module relies on, learned from the official documentation and from real vehicle files. BeamNG is
+not installed on the development machine, so everything here comes from these sources. Assumptions that could not
+be confirmed are collected in **Verify in game** at the end.
+
+## Sources
+
+Official documentation (documentation.beamng.com; the old wiki.beamng.com pages now redirect there):
+
+- Coordinate systems: https://documentation.beamng.com/modding/vehicle/coordinate_systems/
+- JBeam section index: https://documentation.beamng.com/modding/vehicle/sections/
+- Nodes: https://documentation.beamng.com/modding/vehicle/sections/nodes/
+- Beams, bounded and support beams: https://documentation.beamng.com/modding/vehicle/sections/beams/, `.../beams/bounded/`, `.../beams/support/`
+- Triangles: https://documentation.beamng.com/modding/vehicle/sections/triangles/
+- Hydros: https://documentation.beamng.com/modding/vehicle/sections/hydros/
+- Pressure wheels: https://documentation.beamng.com/modding/vehicle/sections/wheels/
+- Variables: https://documentation.beamng.com/modding/vehicle/sections/variables/
+- Flexbodies: https://documentation.beamng.com/modding/vehicle/sections/flexbodies/
+- Props: https://documentation.beamng.com/modding/vehicle/sections/props/
+- Configs and info files: https://documentation.beamng.com/modding/vehicle/tutorials/configs/
+
+Powertrain devices (engine, gearboxes, differentials, forced induction) have no current documentation page, so their
+format comes from real files:
+
+- BeamNG's own Blender JBeam Editor test vehicle `agenty_legocar` (complete car: CVT, 4/5-speed automatic, DCT,
+  sequential, manual, supercharger, fuel systems):
+  https://github.com/BeamNG/Blender-JBeam-Editor/tree/master/tests/vehicle_import_modify_export/vehicles
+- A full road-car mod whose parts are mostly `"authors":"BeamNG"` (Gallardo): body, doors, hood, glass, double
+  wishbone / multilink suspension, coilovers, sway bars, steering rack, wheels, tyres, brakes, V10 engine, twin
+  turbo, 6-speed manual / semi-auto transaxle, AWD transfer case, LSD differentials, fuel tank, radiator, info files:
+  https://github.com/Paletti123/https-github.com-jojos38-lamborghini-gallardo-improved/tree/main/vehicles/gallardo
+- GitHub code search over `.jbeam` files (`pressureWheels`, `camerasInternal`, `dctGearbox`, `cvtGearbox`) to
+  confirm the patterns appear across many vanilla-derived vehicles (e.g. the RLS career-overhaul repository).
+
+## Coordinates (verified)
+
+The docs say: "**Forward** (direction of travel) is **−Y**", "In vehicle space: **+X = left**, **+Y = backward**",
+"**+Z** … Up", and "the `left:` node lies on **+X**, the `back:` node on **+Y**, and the `up:` node on **+Z** from the
+`ref:` node". Real files agree. The Gallardo's refNodes are:
+
+```
+"refNodes":[ ["ref:", "back:", "left:", "up:", "leftCorner:", "rightCorner:"],
+             ["f1r", "f2r", "f1l", "f5r", "f15ll", "f15rr"] ],
+["f1r", -0.33000, -0.95000, 0.14000 …]   ["f1l", 0.33000, -0.95000, 0.14000 …]   ["f2r", -0.33000, -0.11000, 0.14000 …]
+```
+
+Nodes ending in `l` have positive x, `back:` has larger y, and the LHD driver camera sits at x = +0.36. **The
+project convention (+Z up, car faces −Y, +X = car's left) is correct.**
+
+## File and part structure
+
+- A vehicle is `vehicles/<model>/` with any number of `.jbeam` files (each a JSON object of parts), `.pc` configs,
+  `info.json` and `info_<config>.json`. JBeam is lenient JSON (comments, missing or trailing commas); strict JSON is
+  a valid subset and is what we write.
+- Every part has `information` (`authors`, `name`, `value`) and a `slotType`. Exactly one part has
+  `"slotType" : "main"`. Parts offer child slots:
+  ```
+  "slots": [ ["type", "default", "description"],
+             ["gallardo_body", "gallardo_body", "Body"{"coreSlot":true}],
+             ["wheel_F_5","hirochi_wheel_05a_18x8_F", "Front Wheels", {"nodeOffset":{"x":"$=…", "y":-1.28, "z":0.33}}] ]
+  ```
+  An empty default (`""`) leaves the slot empty. `.pc` `parts` override the defaults per slot.
+- Tables (`nodes`, `beams`, `triangles`, `pressureWheels`, `flexbodies`, `powertrain`, `camerasInternal`, …) start
+  with a header row. A dict row is a *modifier*: it sets properties for every following row until changed. A
+  trailing dict on a row sets properties for that row only. Real files reset modifiers at the end of a section
+  (`{"beamPrecompression":1, "beamType":"|NORMAL", "beamLongBound":1.0, "beamShortBound":1.0}`) because tables of
+  the same section are concatenated across parts. The Gallardo relies on this: its tyre and brake parts contain
+  `pressureWheels` sections that are *only* modifier rows (`{"brakeTorque":2300}`, `{"radius":0.325}` …), and they
+  apply to the wheel rows defined later in the `wheeldata` part. The concatenation is depth-first, parent before
+  children, in slot order.
+
+## Nodes
+
+`["id", "posX", "posY", "posZ"]`. Documented defaults: `nodeWeight` **25 kg** (since 0.40.2.0), `collision` true,
+`selfCollision` false, `frictionCoef` 1. `nodeMaterial` (`|NM_METAL`, `|NM_RUBBER`, `|NM_PLASTIC`) only affects sound
+and particles. `group` (string or list) names node groups for flexbodies. `engineGroup` (`engine_block`,
+`engine_intake`, `radiator`, `fuel`) links nodes to powertrain damage and thermals. Real cars use 1.4–7.3 kg body
+nodes (Gallardo floor `{"nodeWeight":7.2}`, quarter panels `1.43`), hood nodes 0.7 kg, and engine nodes 17.5 kg.
+
+## Beams
+
+`["id1:", "id2:"]`. Documented defaults: `beamSpring` 4 300 000 N/m, `beamDamp` 580 N/m/s, `beamDeform` 220 000 N,
+`beamStrength` FLT_MAX. Further properties:
+- `beamPrecompression`: spawn length as a multiple of the original.
+- `precompressionRange`: spawn length change in metres; overrides `beamPrecompression`.
+- `beamPrecompressionTime`: ramps the precompression in.
+- `breakGroup`: all beams in a group break together. `breakGroupType` 1 means the beam breaks with the group but
+  does not trigger it.
+- `deformGroup` + `deformationTriggerRatio`: trigger flexbody material swaps and powertrain damage.
+- `deformLimitExpansion`, `dampCutoffHz`, `optional`, `name` (looked up by e.g. `breakTriggerBeam`).
+
+On stability the docs say only "Excessively high stiffness compared to node weight can cause the beam to vibrate
+and cause instability issues" (the same for damping), with no number. Real values range from body beams of 0.25–2.5 MN/m
+on 1.5–7 kg nodes to hub beams of 13 MN/m on 5 kg nodes. The latter gives ω·dt ≈ 1.1 at 2000 Hz.
+
+Beam types (`beamType`):
+- **|NORMAL**.
+- **|BOUNDED**: switches to `beamLimitSpring` / `beamLimitDamp` (`beamLimitDampRebound`) past `beamShortBound` /
+  `beamLongBound` (fractions of the spawned length: "0.5 would mean that the beam can contract to 50%") or
+  `shortBoundRange` / `longBoundRange` in metres. `boundZone` (m, default 1) ramps the limit in. It also carries
+  velocity-dependent damping: `beamDampRebound`, `beamDampFast`, `beamDampReboundFast`, `beamDampVelocitySplit`.
+  Real dampers and bump stops are bounded beams:
+  ```
+  {"beamPrecompression":1.0, "beamType":"|BOUNDED","beamLongBound":1.0, "beamShortBound":1.0},
+  {"beamSpring":0,"beamDamp":"$damp_bump_F"}, {"beamLimitSpring":0,"beamLimitDamp":0},
+  ["fh1r","fs1r"{"beamDampFast":"$=$damp_bump_F/3","beamDampRebound":"$damp_rebound_F", …,"dampCutoffHz":500}],
+  …  //soft bump stop
+  {"beamLimitSpring":151000,"beamLimitDamp":2000},
+  ["fh1r","fs1r"{"longBoundRange":0.02,"shortBoundRange":0.05,"boundZone":0.04,"beamLimitDampRebound":0,…}],
+  ```
+- **|SUPPORT**: "only resist to forces in compression"; it breaks when stretched beyond `beamLongBound` (fraction).
+  It is used to keep hoods and doors from sinking into the body (`{"beamType":"|SUPPORT", "beamLongBound":8}`).
+- **|PRESSURED**, **|ANISOTROPIC**, **|LBEAM** exist (the docs list them) but are not used by the generator.
+
+## Triangles
+
+`["id1:","id2:","id3:"]` "chosen in a counter clockwise order". The front face (shown green in debug view) should
+be exposed. `dragCoef` defaults to 100 (% of a flat plate; body panels use about 10). `liftCoef`, `stallAngle`,
+`groundModel` (e.g. `metal`), `breakGroup`, `triangleType` (`NORMALTYPE`, `NONCOLLIDABLE`), and `pressureGroup` are
+also available.
+
+## Hydros (steering)
+
+The docs say: "With a factor of 1, sending a command of 1 to a beam will cause it to double in length." So
+L = L₀·(1 + factor·input). `inputSource` defaults to `steering`, `inRate`/`outRate` default to 2, and
+`steeringWheelLock` is the lock-to-centre steering-wheel angle (≈450–500°). The docs' rack example (also in the
+Gallardo):
+```
+["fh6r","fx5l", {"factor": 0.14,"steeringWheelLock":510,"inRate":1.25,"outRate":1.25}],
+["fh6l","fx5r", {"factor":-0.14,…}]
+```
+The Gallardo moves its rack ends on a `rails` / `slidenodes` rail (`"steeringrack"`). Toe is a tie-rod beam with
+`"beamPrecompression":"$=$toe_FR-$steer_center_F"`.
+
+## Pressure wheels
+
+Header `["name","hubGroup","group","node1:","node2:","nodeS","nodeArm:","wheelDir"]`. Real rows:
+```
+["FR", "wheel_FR", "tire_FR", "fw1rr", "fw1r", 9999, "fw2r", 1, {"torqueCoupling:":"fh1r", "torqueArm:":"fh4r",
+  "torqueArm2:":"fw1rr","steerAxisUp:":"fh4r","steerAxisDown:":"fh1r"}],
+["FL", "wheel_FL", "tire_FL", "fw1ll", "fw1l", 9999, "fw2l", -1, {…}]
+```
+- `node1` is the outer axle node (`fw1rr`) and `node2` the inner (`fw1r`). `wheelDir` is 1 on the right and −1 on
+  the left. `nodeS` = 9999 disables the legacy stabiliser. `nodeArm` takes the brake reaction (≥ ~2 kg).
+  `axleBeams` names the half-shaft beams.
+- Shape: `radius`, `hubRadius`, `tireWidth`, `hubWidth`, `wheelOffset`, `numRays` (even; vanilla uses 16).
+- Tyre beams: `wheelSideBeamSpring "$=$tirepressure_F*1167"`, `wheelTreadBeam*`, `wheelPeripheryBeam*`, reinforcement
+  beams, `enableTireLbeams` and similar flags.
+- Grip: `frictionCoef`, `slidingFrictionCoef`, `noLoadCoef` 1.6, `loadSensitivitySlope` 0.000161, `fullLoadCoef`
+  0.5, `softnessCoef`, `treadCoef`, `stribeckExponent`.
+- Mass: `nodeWeight` per tyre node, `hubNodeWeight`. Pressure: `pressurePSI`.
+- Brakes: `brakeTorque`, `parkingTorque`, `brakeSpring`, `enableBrakeThermals`, `brakeDiameter`, `brakeMass`,
+  `brakeType` (vented-disc, carbon-ceramic-vented-disc, disc, drum), `rotorMaterial`, `padMaterial`,
+  `brakeVentingCoef`, `enableABS`, `absSlipRatioTarget`.
+- Wheels flex their meshes with `[ "mesh", ["wheel_FR","wheelhub_FR"] ]` (rim) and `["wheel_FR","tire_FR"]` (tyre),
+  where `wheelhub_FR` is the group of the two axle nodes.
+
+## Suspension construction (from real files)
+
+- **Double wishbone** (Gallardo front): hub nodes `fh1` (lower joint), `fh4` (upper joint), `fh3` (tie-rod end),
+  `fh5`/`fw2` (brake arm) are rigidly cross-braced with the axle nodes. The lower arm links `fx1`/`fx2` → `fh1` and
+  the upper arm links `fx3`/`fx4` → `fh4` attach to body-side mounts. Camber is
+  `"beamPrecompression":"$camber_FR"` on an upper link, caster `"$caster_FR"` on a lower link.
+- **Coilover**: a spring beam (`"beamSpring":"$spring_F"`, preloaded with
+  `"precompressionRange":"$=…($springheight_F + 0.015)*0.65"`), a bounded damper and bounded bump stops between the
+  lower arm and the shock top.
+- **Sway bar**: `torsionbars` (`["id1:", "id2:", "id3:", "id4:"]`, `{"spring":4246, "damp":10, …}`, Nm/rad; the comments
+  list 23 mm → 1933 … 30 mm → 5596). The arm-end nodes rotate about the axis between two body mounts, with end
+  links to the suspension.
+- **Multilink rear** (Gallardo): lower links, trailing link, upper wishbone, toe link.
+
+The docs index also lists *Slidenodes and Rails* (used for steering racks and struts), *Torsion Hydros* and
+*Thrusters*.
+
+## Powertrain
+
+`"powertrain": [["type", "name", "inputName", "inputIndex"], …]`, one device per row with an optional property
+dict. The root is `["combustionEngine", "mainEngine", "dummy", 0]`. Real chains:
+```
+["frictionClutch", "clutch", "mainEngine", 1],      ["manualGearbox" | "sequentialGearbox", "gearbox", "clutch", 1],
+["dctGearbox", "gearbox", "mainEngine", 1],
+["torqueConverter", "torqueConverter", "mainEngine", 1], ["automaticGearbox" | "cvtGearbox", "gearbox", "torqueConverter", 1],
+["differential", "transfercase", "gearbox", 1, {"diffType":"lsd", "lsdPreload":…, "lsdLockCoef":…, "lsdRevLockCoef":…,
+   "diffTorqueSplit":"$difftorquesplit_C", "friction":5, "uiName":"Center Differential","defaultVirtualInertia":0.1}],
+["differential", "differential_R", "transfercase", 1, {"diffType":"lsd", "gearRatio": 3.6, …}],
+["shaft", "driveshaft", "transfercase", 2, {…}],
+["shaft", "wheelaxleFL", "differential_F", 1, {"connectedWheel":"FL", "breakTriggerBeam":"axle_FL", …}],
+["shaft", "wheelaxleFR", "differential_F", 2, {"connectedWheel":"FR", …}]
+```
+- Wheel diffs: output 1 is left, output 2 is right.
+- AWD transfer case: output 1 goes to the rear diff, output 2 to the front driveshaft. `diffTorqueSplit` is
+  documented in the variable title as "Percent torque to rear wheels", so it is the fraction for output 1.
+- `diffType` is `open`, `lsd`, `viscous` (`viscousCoef`, `viscousTorque`) or `locked` (a list switches modes).
+- `torsionReactor` passes the final drive and reaction nodes to the front diff in the Gallardo.
+
+Device sections:
+- **gearbox**:
+  - manual/sequential/DCT/automatic take `"gearRatios":[-2.81, 0, 3.31, 2.05, 1.46, 1.14, 0.94, 0.78]`, i.e.
+    reverse (negative), neutral, then forwards. The legocar writes them as variables:
+    `"gearRatios":["$=-$gear_R", 0, "$gear_1", …]`.
+  - Common keys: `friction`, `dynamicFriction`, `torqueLossCoef`, `"gearboxNode:":["tra1"]`.
+  - Automatic/DCT: `parkLockTorque`, `oneWayViscousCoef`, `gearChangeTime`.
+  - CVT: `minGearRatio` / `maxGearRatio`.
+- **clutch**: `additionalEngineInertia`, `clutchMass`, `clutchFreePlay`, `lockSpringCoef`.
+- **torqueConverter**: `converterDiameter`, `converterStiffness`, `couplingAVRatio`, `stallTorqueRatio`.
+- **vehicleController** (merged across parts):
+  - shift points: `calculateOptimalLoadShiftPoints`, `highShiftUpRPM`, `lowShiftUpRPM`, …
+  - launch: `clutchLaunchStartRPM`.
+  - modes: `automaticModes` (`"PRND21"` automatic, `"PRNDSM"` DCT, `"PRNDS"` CVT).
+  - CVT: `cvtHighRPM`, `cvtLowRPM`, `torqueConverterLockupRPM`.
+
+### mainEngine (combustionEngine)
+
+From the Gallardo:
+```
+"torque":[["rpm","torque"],[0,0],[700,210],…,[8500,360],[9000,160],[10000,0]],
+"idleRPM":850, "maxRPM":8500, "revLimiterType":"soft", "inertia":0.11, "friction":12, "dynamicFriction":0.024,
+"burnEfficiency":[[0,0.11],[0.05,0.26],[0.4,0.48],[0.7,0.48],[1,0.34]],
+"torqueReactionNodes:":["e1l","e2l","e4r"], "energyStorage":"mainTank", "requiredEnergyType":"gasoline",
+"thermalsEnabled":true, "engineBlockMaterial":"aluminum", "oilVolume":7,
+"cylinderWallTemperatureDamageThreshold":160, "headGasketDamageThreshold":1500000, "pistonRingDamageThreshold":1500000,
+"connectingRodDamageThreshold":2000000, "maxTorqueRating":880, "maxOverTorqueDamage":2000,
+"waterDamage":{"[engineGroup]:":["engine_intake"]}, "radiator":{"[engineGroup]:":["radiator"]},
+"engineBlock":{"[engineGroup]:":["engine_block"]}, "breakTriggerBeam":"engine",
+"soundConfig":"soundConfig", "soundConfigExhaust":"soundConfigExhaust"
+```
+- The radiator part adds `radiatorArea`, `radiatorEffectiveness` (16000), `coolantVolume`, `radiatorFanType`,
+  `radiatorFanTemperature` and `thermostatTemperature`. The oil pan part adds `oilpanNodes:`.
+- ECU parts add `revLimiterRPM`, `revLimiterType` (`soft`, `timeBased`) and `torqueModMult`.
+- Sound uses `soundConfig` sections with a `sampleName`. The legocar uses the vanilla samples `V6` and
+  `V8_cross_engine`.
+- **EngineSpec torque is NET** (friction already subtracted). BeamNG subtracts `friction` and
+  `dynamicFriction`·ω itself, so the table we write is net + friction + dynamicFriction·ω (gross).
+
+### Forced induction
+
+- **Turbocharger** (Gallardo twin turbo, one device): `"mainEngine":{"turbocharger":"turbocharger"}` and a section
+  with:
+  - pressure: `wastegateStart` (psi, `"$wastegateStart"`), `wastegateLimit`,
+    `pressurePSI` (turbine rpm → psi), `pressureRatePSI`.
+  - turbine: `engineDef` (engine rpm → efficiency, exhaustFactor), `maxExhaustPower`, `backPressureCoef`,
+    `frictionCoef`, `inertia`.
+  - damage and sound: `damageThresholdTemperature`, `bovSoundFileName`, `hissLoopEvent`, `whineLoopEvent`.
+- **Supercharger** (legocar): `"mainEngine":{"supercharger":"supercharger"}` and a section with:
+  - `type` (`"roots"`), `lobes`, `twistedLobes`.
+  - drive: `gearRatio`, `clutchEngageRPM`.
+  - pressure: `pressureRatePSI`, `pressurePSIPer1kRPM` (variable `$scPressure`), `crankLossPer1kRPM`,
+    `boostController`.
+  - sound: `whineLoopEvent`.
+
+### Energy storage
+
+```
+"energyStorage": [["type", "name"], ["fuelTank", "mainTank"]],
+"mainTank": {"energyType":"gasoline", "fuelCapacity": 50, "startingFuelCapacity": "$fuel",
+             "fuel": {"[engineGroup]:":["fuel"]}, "breakTriggerBeam": "fuelTank"}
+```
+The fuel-tank nodes have `"engineGroup":["fuel"]`.
+
+## Panels, glass, lights, cameras, props
+
+- **Doors / hood / trunk** are separate parts with their own nodes and group. Hinges are breakable beam groups from two
+  panel nodes on the hinge line to several body nodes (`{"breakGroup":"doorhinge_a_R"}`, `…_b_R`). The latch is a
+  separate breakable group (`"doorlatch_R"`). SUPPORT beams keep panels out of the body.
+- **Glass**: flexbody modifier
+  `{"deformGroup":"windshield_break", "deformMaterialBase":"gallardo_glass", "deformMaterialDamaged":"gallardo_windshield_dmg"}`,
+  triggered by frame beams with `{"deformGroup":"windshield_break","deformationTriggerRatio":0.01}`.
+- **Flexbodies**: `["mesh", "[group]:", "nonFlexMaterials"]`; rows are `[meshName, [groups], [], {pos/rot/scale}]`.
+  Vertices bind to nodes of the listed groups, and the docs say the mesh "will not be generated" if `VX`/`VY` nodes
+  can't be found.
+- **Lights**: `glowMap` swaps a mesh material by `simpleFunction`, e.g.
+  `"gallardo_taillight_L":{"simpleFunction":{"lowhighbeam":0.49,"signal_L":0.49,"brake":0.49}, "off":"…", "on":"…", "on_intense":"…"}`.
+  Actual light sources are `props` with mesh `"SPOTLIGHT"` and light options (`lightRange`, `lightColor`,
+  `flareName`, `baseTranslation`).
+- **Cameras**:
+  - `cameraExternal` (`distance`, `distanceMin`, `offset`, `fov`) and `cameraChase`.
+  - `camerasInternal` header `["type","x","y","z","fov","id1:",…,"id6:"]`. The row creates a camera node beamed to
+    six nodes, using modifiers for `nodeWeight` and `beamSpring`. Types include `hood` and `dash`.
+- **Props**: `["func","mesh","idRef:","idX:","idY:","baseRotation","rotation","translation","min","max","offset","multiplier"]`.
+  A prop rotates around its *mesh origin* in the frame of the three nodes. The steering wheel is
+  `["steering", "steer_04a", "f1l","f1r","f6l", {"x":-78,…}, {"x":0,"y":0,"z":1}, …]`.
+- **Controllers**: `"controller": [["fileName"], ["vehicleController", {}], …]`, plus `powerSteering`
+  (`strengthFast`, `strengthSlow`, `speedSlow`, `speedFast`, `constantOffset`) on steering parts.
+
+## Variables (tuning menu)
+
+```
+"variables": [["name", "type", "unit", "category", "default", "min", "max", "title", "description"],
+              ["$spring_F", "range", "N/m", "Suspension", 200000, 50000, 250000, "Spring Rate", "Spring stiffness",
+               {"stepDis":500, "subCategory":"Front"}]]
+```
+- `range` is the only type. Options: `subCategory`, `stepDis`, `minDis`/`maxDis` (display only), `hideInUI`.
+- Values refer to a variable as `"$name"`, or compute an expression with `"$=…"`.
+- Real variable names: `$camber_FR`, `$caster_FR`, `$toe_FR`, `$spring_F`, `$springheight_F`, `$damp_bump_F`,
+  `$damp_rebound_F`, `$arb_spring_F`, `$brakebias`, `$tirepressure_F`, `$fuel`, `$gear_N`, `$wastegateStart`,
+  `$lsdpreload_C`, `$difftorquesplit_C`.
+
+## .pc and info files
+
+- `.pc`: `{"format":2, "model":"…", "parts":{slot: part}, "vars":{…}, "paints":[…]}`. The docs advise removing
+  `paints` and `licenseName` so player defaults apply.
+- `info.json`:
+  - documented: `brand`, `name`, `default_pc`, and a list of paints with a `defaultPaintName`.
+  - the Gallardo also has `Name`, `Brand`, `Author`, `Country`, `Body Style`, `Type`, `Years`, `default_pc`,
+    `default_color` and `colors` ("r g b metallic" strings).
+- `info_<config>.json`:
+  - identity: `Configuration`, `Description`, `Config Type`, `Value`, `Years`.
+  - drivetrain: `Drivetrain` (FWD/RWD/AWD/4WD), `Transmission` (Manual/Automatic/DCT/Sequential/CVT),
+    `Fuel Type`, `Induction Type` (NA/SC/Turbo/…), `Propulsion`.
+  - paint: `defaultPaintName1..3`.
+  - performance: `Power`, `PowerPeakRPM`, `Torque`, `TorquePeakRPM`, `Weight`, `Weight/Power`, `Top Speed` (m/s),
+    `0-100 km/h`, …
+
+## Verify in game
+
+Assumptions that could not be confirmed without BeamNG:
+
+1. **Triangle front face**: we wind triangles CCW seen from outside (normal outward). The docs only say "counter
+   clockwise".
+2. **pressureWheels mass**: we assume `2·numRays` tyre nodes × `nodeWeight` plus `2·numRays` hub nodes ×
+   `hubNodeWeight` when computing total mass and CG.
+3. **Inline wheel properties**: our wheel rows carry every property in an inline dict, not modifiers spread over
+   parts. Check that inline dicts are honoured for all wheel keys (brake thermals, `enableABS`, tyre beams).
+4. **Steering direction**: positive steering input = right turn. This is derived from the Gallardo rack hydro sign;
+   check that the car steers the right way and `steeringWheelLock` matches the wheel lock.
+5. **Precompression on hydros and `precompressionRange` with expressions**: used for toe/camber links and spring
+   preload (`"$=F/$spring_F+$springheight_F"`).
+6. **Torsionbar units**: Nm/rad; ARB `spring` = wheel-rate × arm².
+7. **Turbo mapping**:
+   - `pressurePSI` scaled from a vanilla table, `engineDef` from EngineSpec's boost curve.
+   - Torque table divided by (1 + boost bar), assuming BeamNG adds boost torque on top of the NA table.
+   - EngineSpec `count` > 1 only changes inertia and exhaust power.
+8. **Supercharger `type` `centrifugal` / `twinScrew`** support and the `pressurePSIPer1kRPM` semantics.
+9. **Engine sound samples** `V6` / `V8_cross_engine` exist in the vanilla common folder.
+10. **info files**: `paints` + `defaultPaintName1..3`, and `Power` in hp.
+11. **`invis` material** for shattered glass (used by vanilla glowMaps as "off").
+12. **Light functions**: glowMap `simpleFunction` weights. Indicators share one material, so both sides blink with
+    either signal. No SPOTLIGHT props are written, so lights glow but cast no light.
+13. **Locked diff `lockTorque`** and viscous `viscousTorque` scaling.
+14. **Panels open only by breaking**: latches are breakable beams, not couplers, so doors and hood can't be opened
+    by the player.
+15. **Steering wheel does not turn**: `steer` meshes are static flexbodies because props rotate about the mesh
+    origin and our meshes are exported in vehicle coordinates.
+16. **MacPherson approximation**: the strut slider is a long high upper link (no rails/slidenodes). Check the camber
+    curve and that nothing binds at full travel.
+17. **Stability at 2000 Hz**: our index (per-node 3×3 stiffness/damping estimate) is not BeamNG's integrator.
+    Check that nothing jitters at spawn, especially pushrod bell cranks and panel hinges.
+18. **Tyre beam values**: copied from a vanilla 235/35R19 sport tyre for every size (only pressure, mass and
+    sidewall scale).
+19. **Solid axles**: they tramp a little under drive in our simulator; check high-speed straight-line stability.
+20. **Ride height**: tyre deflection differs between our tyre model and BeamNG's pressure tyre, so ride height may
+    differ by about ±1 cm.
+21. **`paint_design` slot**: an empty slot with no parts should be harmless.
+22. **powerSteering controller** parameters copied from the Gallardo race steering.
