@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultDesign } from '../src/core/pipeline';
 import { DesignStore, Store } from '../src/ui/state/store';
-import { addFixture, duplicateFixture, newCar, removeFixture, validVehicleId, withValue } from '../src/ui/state/design-ops';
+import { addFixture, addHole, duplicateFixture, duplicateHole, newCar, removeFixture, removeHole, setPanelRemoved, validVehicleId, withHole, withValue } from '../src/ui/state/design-ops';
 
 function setup() {
   let t = 1000;
@@ -127,6 +127,23 @@ describe('design ops', () => {
     expect(validVehicleId('cw_untitled')).toBe(true);
     expect(validVehicleId('1abc')).toBe(false);
     expect(validVehicleId('ab')).toBe(false);
+  });
+
+  it('removes/restores panels and edits holes immutably', () => {
+    const d = createDefaultDesign();
+    const removed = setPanelRemoved(d, 'hood', true);
+    expect(removed.body.removedPanels).toEqual(['hood']);
+    expect(setPanelRemoved(removed, 'hood', true).body.removedPanels).toEqual(['hood']);
+    expect(setPanelRemoved(removed, 'hood', false).body.removedPanels).toEqual([]);
+
+    const a = addHole(d, 'slot', { u: 0.2, v: 0.3 });
+    expect(d.body.holes).toHaveLength(0);
+    expect(a.design.body.holes[0]).toMatchObject({ shape: 'slot', center: { u: 0.2, v: 0.3 } });
+    const edited = withHole(a.design, a.id, { mirror: true, rotation: 20 });
+    expect(edited.body.holes[0]).toMatchObject({ mirror: true, rotation: 20 });
+    const copy = duplicateHole(edited, a.id);
+    expect(copy.design.body.holes).toHaveLength(2);
+    expect(removeHole(copy.design, a.id).body.holes).toHaveLength(1);
   });
 });
 

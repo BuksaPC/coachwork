@@ -176,6 +176,10 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .warnings li { color: var(--warn); font-size: 12px; padding: 5px 8px; border-left: 2px solid var(--warn); background: rgba(240,163,90,0.06); }
 .fit-warning { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 8px 10px; border-left: 2px solid var(--warn); background: rgba(240,163,90,0.06); }
 .fit-warning p { margin: 0; color: var(--warn); font-size: 12px; }
+.fit-status { display: flex; align-items: flex-start; gap: 8px; color: var(--text-dim); font-size: 12px; }
+.fit-status.bad { color: var(--warn); }
+.reference { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius); font-size: 12px; }
+.reference span { color: var(--text-dim); }
 .issues li { padding: 5px 8px; border-left: 2px solid var(--line-strong); background: var(--surface-1); font-size: 12px; }
 .issues li.error { border-left-color: var(--bad); }
 .issues li.warning { border-left-color: var(--warn); }

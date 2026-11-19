@@ -9,8 +9,7 @@ import { FixturesTab } from './tabs/FixturesTab';
 import { PanelsTab } from './tabs/PanelsTab';
 import { SculptTab } from './tabs/SculptTab';
 import { buildStore, designStore, downloadBlob, notify, requestView, setTab, startApp, TABS, ui, type TabId } from './state/app';
-import { newCar } from './state/design-ops';
-import { removeFixture } from './state/design-ops';
+import { newCar, removeFixture, removeHole, setPanelRemoved } from './state/design-ops';
 import { useStore } from './state/store';
 import { Viewport } from './viewport/Viewport';
 import './styles.css';
@@ -187,6 +186,12 @@ function installShortcuts(): () => void {
         const s = ui.get().selection;
         if (s?.kind === 'fixture') {
           designStore.update((d) => removeFixture(d, s.id));
+          ui.patch({ selection: null });
+        } else if (s?.kind === 'panel' && ui.get().tab === 'panels') {
+          designStore.update((d) => setPanelRemoved(d, s.id, true));
+          ui.patch({ selection: null });
+        } else if (s?.kind === 'hole' && ui.get().tab === 'panels') {
+          designStore.update((d) => removeHole(d, s.id));
           ui.patch({ selection: null });
         }
       }

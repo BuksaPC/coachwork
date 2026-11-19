@@ -1,66 +1,87 @@
+import { useState } from 'preact/hooks';
 import { bodyParamDefs } from '../../body';
-import type { HingeKind } from '../../core/design';
+import type { BodyHole, HingeKind } from '../../core/design';
 import { ValuesPanel } from '../components/ValuesPanel';
 import { buildStore, designStore, ui } from '../state/app';
-import { effectiveCuts, withCut } from '../state/design-ops';
+import { duplicateHole, effectiveCuts, removeHole, setPanelRemoved, withCut, withHole } from '../state/design-ops';
 import { useStore } from '../state/store';
 
 const HINGES: HingeKind[] = ['front', 'rear', 'top', 'bottom', 'gullwing', 'scissor', 'none'];
+
+function Slider({ id, label, value, min, max, step, unit = '', scale = 1, onChange }: { id: string; label: string; value: number; min: number; max: number; step: number; unit?: string; scale?: number; onChange(v: number): void }) {
+  return (
+    <div class="param" data-param={id}>
+      <div class="param-head"><label class="param-label" for={`h-${id}`}>{label}</label></div>
+      <div class="num">
+        <input id={`h-${id}`} class="slider" type="range" {...{ min, max, step, value }} onInput={(e) => onChange(+(e.target as HTMLInputElement).value)} onChange={() => designStore.endCoalesce()} />
+        <span class="numeric mono ro">{(value * scale).toFixed(step * scale < 1 ? 2 : 0)}</span><span class="unit mono">{unit}</span>
+      </div>
+    </div>
+  );
+}
 
 export function PanelsTab() {
   const car = useStore(buildStore, (s) => s.car);
   const design = useStore(designStore.state, (s) => s.design);
   const sel = useStore(ui, (s) => s.selection);
+  const placing = useStore(ui, (s) => s.holePlace);
+  const [shape, setShape] = useState<Exclude<BodyHole['shape'], 'polygon'>>('circle');
   const cuts = effectiveCuts(design);
   const panels = car?.body.panels ?? [];
-  const rows = cuts.length
-    ? cuts.map((c) => ({ id: c.id, label: `${c.kind} ${c.side}`, cut: c, info: panels.find((p) => p.id === c.id) }))
-    : panels.map((p) => ({ id: p.id, label: `${p.kind} ${p.side}`, cut: null, info: p }));
-  const select = (id: string) => ui.patch({ selection: { kind: 'panel', id } });
+  const removed = new Set(design.body.removedPanels);
+  const rows = panels.filter((p) => !removed.has(p.id)).map((p) => ({ id: p.id, label: `${p.kind} ${p.side}`, cut: cuts.find((c) => c.id === p.id || p.id.startsWith(c.id)), info: p }));
+  const selectedHole = sel?.kind === 'hole' ? design.body.holes.find((h) => h.id === sel.id) : undefined;
   const allGap = cuts.length ? cuts[0].gap : 0.004;
+  const patchHole = (patch: Partial<BodyHole>, key: string) => selectedHole && designStore.update((d) => withHole(d, selectedHole.id, patch), `hole:${selectedHole.id}:${key}`);
   return (
     <div class="stack" data-testid="panels-tab">
       <h3 class="sub">Panels ({rows.length})</h3>
-      {rows.length === 0 && <div class="empty">No separate panels yet. The body module will list doors, hood and trunk here.</div>}
-      <ul class="list">
+      {rows.length === 0 && <div class="empty">No fitted panels. Restore a removed panel below, or add panel cuts in the body module.</div>}
+      <ul class="list" data-testid="panel-list">
         {rows.map((r) => (
           <li key={r.id} class={sel?.kind === 'panel' && sel.id === r.id ? 'sel' : ''}>
-            <button class="list-main" onClick={() => select(r.id)}>
-              <span class="name">{r.id}</span>
-              <span class="muted">{r.label}</span>
-            </button>
-            <select
-              aria-label={`Hinge for ${r.id}`}
-              value={r.cut?.hinge ?? r.info?.hinge ?? 'none'}
-              disabled={!r.cut}
-              onChange={(e) => designStore.update((d) => withCut(d, r.id, { hinge: (e.target as HTMLSelectElement).value as HingeKind }))}
-            >
-              {(r.cut ? HINGES : [r.info?.hinge ?? 'none']).map((h) => (
-                <option key={h} value={h}>
-                  {h}
-                </option>
-              ))}
+            <button class="list-main" onClick={() => ui.patch({ selection: { kind: 'panel', id: r.id }, holePlace: null })}><span class="name">{r.id}</span><span class="muted">{r.label}</span></button>
+            <select aria-label={`Hinge for ${r.id}`} value={r.cut?.hinge ?? r.info.hinge ?? 'none'} disabled={!r.cut} onChange={(e) => designStore.update((d) => withCut(d, r.cut!.id, { hinge: (e.target as HTMLSelectElement).value as HingeKind }))}>
+              {(r.cut ? HINGES : [r.info.hinge ?? 'none']).map((h) => <option key={h} value={h}>{h}</option>)}
             </select>
+            <button class="btn small danger" aria-label={`Remove ${r.id}`} onClick={() => { designStore.commit(setPanelRemoved(design, r.id, true)); if (sel?.kind === 'panel' && sel.id === r.id) ui.patch({ selection: null }); }}>Remove</button>
           </li>
         ))}
       </ul>
-      {cuts.length > 0 && (
-        <div class="param">
-          <div class="param-head"><label class="param-label" for="gap-all">Panel gap</label></div>
-          <div class="num">
-            <input id="gap-all" class="slider" type="range" min={0} max={0.03} step={0.0005} value={allGap}
-              onInput={(e) => {
-                const g = +(e.target as HTMLInputElement).value;
-                designStore.update((d) => ({ ...d, body: { ...d.body, cuts: effectiveCuts(d).map((c) => ({ ...c, gap: g })) } }), 'gap:all');
-              }}
-              onChange={() => designStore.endCoalesce()} />
-            <span class="numeric mono ro">{(allGap * 1000).toFixed(1)}</span><span class="unit mono">mm</span>
-          </div>
+      {design.body.removedPanels.length > 0 && (
+        <div data-testid="removed-panels">
+          <h3 class="sub">Removed panels ({design.body.removedPanels.length})</h3>
+          <ul class="list">{design.body.removedPanels.map((id) => <li key={id}><span class="list-main"><span class="name">{id}</span><span class="muted">removed</span></span><button class="btn small" onClick={() => designStore.commit(setPanelRemoved(design, id, false))}>Restore</button></li>)}</ul>
         </div>
       )}
+      {cuts.length > 0 && <Slider id="gap-all" label="Panel gap" value={allGap} min={0} max={0.03} step={0.0005} unit="mm" scale={1000} onChange={(gap) => designStore.update((d) => ({ ...d, body: { ...d.body, cuts: effectiveCuts(d).map((c) => ({ ...c, gap })) } }), 'gap:all')} />}
+
+      <h3 class="sub">Holes ({design.body.holes.length})</h3>
+      <div class="row-actions wrap">
+        <select aria-label="New hole shape" value={shape} onChange={(e) => setShape((e.target as HTMLSelectElement).value as typeof shape)}><option value="circle">Circle</option><option value="rect">Rectangle</option><option value="slot">Slot</option></select>
+        <button class={`btn ${placing ? 'primary' : ''}`} data-testid="add-hole" onClick={() => ui.patch({ holePlace: placing ? null : shape, selection: null })}>{placing ? `Click body for ${placing} hole` : 'Add hole'}</button>
+      </div>
+      {design.body.holes.length === 0 && <div class="empty">No body openings. Choose a shape, then click Add hole and place it on the body.</div>}
+      <ul class="list" data-testid="hole-list">
+        {design.body.holes.map((h) => <li key={h.id} class={sel?.kind === 'hole' && sel.id === h.id ? 'sel' : ''}><button class="list-main" onClick={() => ui.patch({ selection: { kind: 'hole', id: h.id }, holePlace: null })}><span class="name">{h.id}</span><span class="muted">{h.shape}{h.mirror ? ' · mirrored' : ''}</span></button></li>)}
+      </ul>
+      {selectedHole && (
+        <div class="selected-box" data-testid="hole-editor">
+          <label class="field"><span>Shape</span><select aria-label="Hole shape" value={selectedHole.shape} onChange={(e) => patchHole({ shape: (e.target as HTMLSelectElement).value as BodyHole['shape'] }, 'shape')}><option value="circle">Circle</option><option value="rect">Rectangle</option><option value="slot">Slot</option></select></label>
+          <Slider id="width" label="Width" value={selectedHole.size[0]} min={0.02} max={1.5} step={0.005} unit="mm" scale={1000} onChange={(v) => patchHole({ size: [v, selectedHole.size[1]] }, 'width')} />
+          <Slider id="height" label="Height" value={selectedHole.size[1]} min={0.02} max={1.5} step={0.005} unit="mm" scale={1000} onChange={(v) => patchHole({ size: [selectedHole.size[0], v] }, 'height')} />
+          <Slider id="rotation" label="Rotation" value={selectedHole.rotation} min={-180} max={180} step={1} unit="°" onChange={(rotation) => patchHole({ rotation }, 'rotation')} />
+          <Slider id="corner" label="Corner rounding" value={selectedHole.corner} min={0} max={1} step={0.01} unit="%" scale={100} onChange={(corner) => patchHole({ corner }, 'corner')} />
+          <Slider id="rim" label="Rolled rim depth" value={selectedHole.rim} min={0} max={0.08} step={0.001} unit="mm" scale={1000} onChange={(rim) => patchHole({ rim }, 'rim')} />
+          <label class="check"><input type="checkbox" checked={selectedHole.mirror} onChange={(e) => patchHole({ mirror: (e.target as HTMLInputElement).checked }, 'mirror')} /> Mirror to the other side</label>
+          <div class="row-actions"><button class="btn" onClick={() => { const r = duplicateHole(design, selectedHole.id); designStore.commit(r.design); ui.patch({ selection: { kind: 'hole', id: r.id } }); }}>Duplicate</button><button class="btn danger" onClick={() => { designStore.commit(removeHole(design, selectedHole.id)); ui.patch({ selection: null }); }}>Delete</button></div>
+          <span class="muted">Drag the outline in the 3D view to move it on the surface.</span>
+        </div>
+      )}
+
       <h3 class="sub">Door count and panel options</h3>
       <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="panel-body-params" filter={(d) => /door|panel|gap|hood|trunk|hatch/i.test(`${d.id} ${d.label} ${d.group}`)} empty="No door or panel options in the body module yet." />
-      <p class="muted">Dragging cut-line points on the surface is not available yet.</p>
+      <p class="muted">Select a panel and press Delete to remove it; removed panels remain restorable.</p>
     </div>
   );
 }

@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { EngineSpec } from '../../core/contracts';
 import { ENGINE_PRESETS, engineParamDefs, simulateEngine } from '../../engine';
+import * as engineMod from '../../engine';
+import { drivetrainParamDefs } from '../../beamng';
+import { bodyParamDefs } from '../../body';
 import { createEngineSound, type EngineSoundController } from '../../engine/sound';
 import { defaultsOf } from '../../core/params';
 import { EngineChart } from '../components/charts';
 import { ValuesPanel } from '../components/ValuesPanel';
 import { buildStore, designStore, ui } from '../state/app';
 import { uniqueId } from '../state/design-ops';
+import { withValue } from '../state/design-ops';
 import { useStore } from '../state/store';
+import { optionalExport } from '../state/optional';
 
 export function EngineTab() {
   const design = useStore(designStore.state, (s) => s.design);
@@ -103,6 +108,8 @@ export function EngineTab() {
         </label>
       )}
 
+      <Installation variantName={variant.name} />
+
       {spec ? (
         <>
           <div class="chart-wrap">
@@ -118,32 +125,8 @@ export function EngineTab() {
             <div class="legend"><span class="lg torque">Torque (Nm)</span><span class="lg power">Power ({unit})</span></div>
           </div>
           <Stats spec={spec} unit={unit} />
-          {(() => {
-            // Fit check from the last car build (src/core/pipeline placeEngine): offer to raise the hood bulge.
-            const fit = car?.warnings.find((w) => w.startsWith(`Engine "${variant.name}" doesn't fit`));
-            if (!fit) return null;
-            const cm = Number(/(\d+) cm taller/.exec(fit)?.[1] ?? 0);
-            const bulge = design.body.values['nose.hoodBulge'];
-            const canRaise = cm > 0 && design.body.values['layout.enginePlacement'] === 'front' && typeof bulge === 'number';
-            return (
-              <div class="fit-warning" data-testid="engine-fit">
-                <p>{fit}</p>
-                {canRaise && (
-                  <button
-                    class="btn small"
-                    onClick={() =>
-                      designStore.update((d) => ({
-                        ...d,
-                        body: { ...d.body, values: { ...d.body.values, 'nose.hoodBulge': Math.min(0.2, (bulge as number) + (cm + 1) / 100) } }
-                      }))
-                    }
-                  >
-                    Raise hood bulge to fit
-                  </button>
-                )}
-              </div>
-            );
-          })()}
+          <Reference spec={spec} />
+          <FuelConversion variantId={variant.id} values={variant.values} />
           {spec.warnings.length > 0 && (
             <ul class="warnings" data-testid="engine-warnings">
               {spec.warnings.map((w, i) => (<li key={i}>{w}</li>))}
@@ -178,6 +161,14 @@ function Stats({ spec, unit }: { spec: EngineSpec; unit: 'kW' | 'hp' }) {
     ['Fuel use', `${Math.round(spec.bsfcMin)} g/kWh`, `${spec.fuel}, best BSFC`],
     ['Boost', boost]
   ];
+  if (spec.hybrid) cards.push(
+    ['Motor power', `${spec.hybrid.motorKw.toFixed(0)} kW`],
+    ['Motor torque', `${spec.hybrid.motorNm.toFixed(0)} Nm`],
+    ['Battery', `${spec.hybrid.batteryKWh.toFixed(1)} kWh`],
+    ['EV range', `${spec.hybrid.evRangeKm.toFixed(0)} km`],
+    ['System power', `${spec.hybrid.systemPeakKw.toFixed(0)} kW`],
+    ['System torque', `${spec.hybrid.systemPeakNm.toFixed(0)} Nm`]
+  );
   return (
     <div class="cards" data-testid="engine-stats">
       {cards.map(([k2, v, s]) => (
@@ -189,6 +180,58 @@ function Stats({ spec, unit }: { spec: EngineSpec; unit: 'kW' | 'hp' }) {
       ))}
     </div>
   );
+}
+
+function Installation({ variantName }: { variantName: string }) {
+  const design = useStore(designStore.state, (s) => s.design);
+  const car = useStore(buildStore, (s) => s.car);
+  const fit = car?.warnings.find((w) => w.startsWith(`Engine "${variantName}" doesn't fit`));
+  const placementDef = bodyParamDefs.find((d) => d.id === 'layout.enginePlacement' && d.kind === 'choice');
+  const orientationDef = drivetrainParamDefs.find((d) => d.id === 'engine.orientation' && d.kind === 'choice');
+  const setBody = (id: string, value: string | number) => designStore.update((d) => withValue(d, { kind: 'body' }, id, value));
+  const bump = (patterns: RegExp[], amount: number) => {
+    const def = bodyParamDefs.find((d) => d.kind === 'number' && patterns.some((p) => p.test(`${d.id} ${d.label}`)));
+    if (!def || def.kind !== 'number') return;
+    const current = Number(design.body.values[def.id] ?? def.default);
+    setBody(def.id, Math.max(def.min, Math.min(def.max, current + amount)));
+  };
+  const cm = Number(/(\d+) cm taller/.exec(fit ?? '')?.[1] ?? 0);
+  return (
+    <div class="selected-box" data-testid="engine-installation">
+      <h3 class="sub">Installation</h3>
+      <div class="two">
+        <label class="field"><span>Placement</span><select aria-label="Engine placement" value={String(design.body.values['layout.enginePlacement'])} onChange={(e) => setBody('layout.enginePlacement', (e.target as HTMLSelectElement).value)}>{placementDef?.kind === 'choice' && placementDef.options.map((o) => <option value={o.value} key={o.value}>{o.label}</option>)}</select></label>
+        <label class="field"><span>Orientation</span><select aria-label="Engine orientation" value={String(design.drivetrain['engine.orientation'])} onChange={(e) => designStore.update((d) => withValue(d, { kind: 'drivetrain' }, 'engine.orientation', (e.target as HTMLSelectElement).value))}>{orientationDef?.kind === 'choice' && orientationDef.options.map((o) => <option value={o.value} key={o.value}>{o.label}</option>)}</select></label>
+      </div>
+      <div class={`fit-status ${fit ? 'bad' : 'ok'}`}><span class={`badge ${fit ? 'warn' : 'ok'}`}>{fit ? 'Does not fit' : 'Fits'}</span><span>{fit ?? 'The engine clears the current bay, body and wheel envelopes.'}</span></div>
+      {fit && <div class="row-actions wrap" data-testid="engine-fit">
+        {cm > 0 && typeof design.body.values['nose.hoodBulge'] === 'number' && <button class="btn small" onClick={() => bump([/hood.*bulge/i], (cm + 1) / 100)}>Raise hood bulge to fit</button>}
+        {/long|length|nose|tail/i.test(fit) && <button class="btn small" onClick={() => bump([/nose.*length/i, /hood.*length/i, /front.*overhang/i], 0.1)}>Lengthen hood</button>}
+        {/firewall|cabin/i.test(fit) && <button class="btn small" onClick={() => bump([/cabin.*position/i, /a.?pillar/i], 0.1)}>Move cabin back</button>}
+        {/wide|wheel|side/i.test(fit) && <button class="btn small" onClick={() => {
+          designStore.update((d) => {
+            let next = d;
+            for (const def of bodyParamDefs) if (def.kind === 'number' && /track/i.test(def.id)) next = withValue(next, { kind: 'body' }, def.id, Math.min(def.max, Number(next.body.values[def.id]) + 0.06));
+            return next;
+          });
+        }}>Widen track</button>}
+      </div>}
+    </div>
+  );
+}
+
+function Reference({ spec }: { spec: EngineSpec }) {
+  if (!spec.reference) return null;
+  const pd = ((spec.peakPower.kw - spec.reference.kw) / Math.max(1, spec.reference.kw)) * 100;
+  const td = ((spec.peakTorque.nm - spec.reference.nm) / Math.max(1, spec.reference.nm)) * 100;
+  return <div class="reference" data-testid="engine-reference"><strong>Real-world reference: {spec.reference.label} - {spec.reference.kw} kW / {spec.reference.nm} Nm</strong><span> Difference: power {pd >= 0 ? '+' : ''}{pd.toFixed(1)}%, torque {td >= 0 ? '+' : ''}{td.toFixed(1)}%</span></div>;
+}
+
+function FuelConversion({ variantId, values }: { variantId: string; values: Record<string, string | number | boolean> }) {
+  const convert = optionalExport<(input: Record<string, string | number | boolean>, fuel: string) => Record<string, string | number | boolean>>(engineMod, 'convertFuel');
+  if (!convert) return null;
+  const current = String(values['fuel.type'] ?? values.fuel ?? 'gasoline');
+  return <div class="selected-box" data-testid="fuel-conversion"><strong>Convert fuel calibration</strong><div class="row-actions wrap">{['gasoline', 'diesel', 'e85', 'methanol'].filter((f) => f !== current).map((fuel) => <button class="btn small" key={fuel} onClick={() => designStore.update((d) => ({ ...d, engines: d.engines.map((e) => e.id === variantId ? { ...e, values: convert(e.values, fuel) } : e) }))}>{fuel}</button>)}</div></div>;
 }
 
 function SoundPreview({ spec, values }: { spec: EngineSpec; values: Record<string, string | number | boolean> }) {

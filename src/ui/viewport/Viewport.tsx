@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { BrushStroke } from '../../body';
 import type { Vec3 } from '../../core/mesh';
 import { builder, buildStore, designStore, notify, projectPoint, requestView, service, ui } from '../state/app';
-import { withFixture } from '../state/design-ops';
+import { addHole, withFixture, withHole } from '../state/design-ops';
 import { useStore } from '../state/store';
 import { SceneController, type ViewOptions } from './scene';
 
@@ -60,11 +60,35 @@ export function Viewport() {
       highlightParts: sel?.kind === 'panel' ? [sel.id] : [],
       highlightNames: [...(sel?.kind === 'fixture' ? [sel.id] : []), ...(st.hoverFixture ? [st.hoverFixture] : [])],
       cageEdit: st.tab === 'sculpt' && st.sculptMode === 'cage',
-      cageSelection: st.cageSel
+      cageSelection: st.cageSel,
+      pillarEdit: st.tab === 'sculpt' && st.sculptMode === 'pillars',
+      holesEdit: st.tab === 'panels',
+      selectedHole: sel?.kind === 'hole' ? sel.id : null
     };
     void design;
     s.setOptions(opts);
   }, [st.wireframe, st.cage, st.xray, st.wheels, st.grid, st.engineView, st.tab, st.selection, st.hoverFixture, st.sculptMode, st.cageSel, car]);
+
+  useEffect(() => {
+    const s = sc.current;
+    if (!s) return;
+    let live = true;
+    if (st.tab === 'sculpt' && st.sculptMode === 'pillars' && car) {
+      const ds = designStore.state.get();
+      service.pillarHandles(ds.design, ds.rev).then((h) => live && s.setPillarHandles(h)).catch(() => live && s.setPillarHandles([]));
+    } else s.setPillarHandles([]);
+    return () => { live = false; };
+  }, [st.tab, st.sculptMode, car]);
+
+  useEffect(() => {
+    const s = sc.current;
+    if (!s) return;
+    let live = true;
+    const ds = designStore.state.get();
+    if (st.tab !== 'panels' || !car) s.setHoleOutlines([]);
+    else Promise.all(ds.design.body.holes.map(async (h) => ({ id: h.id, paths: await service.holeOutline(ds.design, ds.rev, h) }))).then((x) => live && s.setHoleOutlines(x)).catch(() => live && s.setHoleOutlines([]));
+    return () => { live = false; };
+  }, [st.tab, st.selection, car, designStore.design.body.holes]);
 
   useEffect(() => {
     sc.current?.setSculptNavigation(st.tab === 'sculpt');
@@ -96,7 +120,10 @@ export function Viewport() {
       {st.tab === 'sculpt' && st.sculptMode === 'cage' && (
         <div class="vp-hint">Click or shift-click points, drag a box on empty space to select. Drag a point to move it in the view plane; press X, Y or Z to lock an axis{st.axis ? ` (locked: ${st.axis.toUpperCase()})` : ''}. Right-drag orbits.</div>
       )}
+      {st.tab === 'sculpt' && st.sculptMode === 'pillars' && <div class="vp-hint">Drag a pillar handle in the view plane; press X, Y or Z to lock an axis{st.axis ? ` (locked: ${st.axis.toUpperCase()})` : ''}. Right-drag orbits.</div>}
       {st.tab === 'fixtures' && st.placeMode && <div class="vp-hint">Place mode: click or drag on the body to move the selected fixture.</div>}
+      {st.tab === 'panels' && st.holePlace && <div class="vp-hint">Click the body to place a {st.holePlace} hole.</div>}
+      {st.tab === 'panels' && st.selection?.kind === 'hole' && !st.holePlace && <div class="vp-hint">Drag the highlighted hole outline to move it.</div>}
     </div>
   );
 }
@@ -112,7 +139,7 @@ function Toggle({ k, label }: { k: 'wireframe' | 'cage' | 'xray' | 'wheels' | 'g
 
 function attachInteractions(scene: SceneController): () => void {
   const el = scene.renderer.domElement;
-  type Mode = 'select' | 'brush' | 'place' | 'cage-drag' | 'cage-box';
+  type Mode = 'select' | 'brush' | 'place' | 'cage-drag' | 'cage-box' | 'pillar-drag' | 'hole-drag' | 'hole-place';
   let down: { x: number; y: number; mode: Mode; shift: boolean } | null = null;
   let moved = false;
   let last = { x: 0, y: 0 };
@@ -121,6 +148,8 @@ function attachInteractions(scene: SceneController): () => void {
   let strokeId = 0;
   let stroke: { key: string; start: { point: Vec3; normal: Vec3 }; inflight: boolean; begun: boolean } | null = null;
   let cageDrag: { key: string; start: Vec3; indices: number[]; inflight: boolean; begun: boolean } | null = null;
+  let pillarDrag: { key: string; start: Vec3; id: string; inflight: boolean; begun: boolean } | null = null;
+  let holeDrag: { key: string; start: Vec3; id: string; inflight: boolean } | null = null;
   let strokeBase: ReturnType<typeof designStore.state.get>['design'] | null = null;
   let placeBusy = false;
   let lastAlt = false;
@@ -199,11 +228,46 @@ function attachInteractions(scene: SceneController): () => void {
       });
   }
 
+  function runPillar() {
+    if (!pillarDrag || pillarDrag.inflight || !down) return;
+    const p = scene.dragPoint(last.x, last.y, pillarDrag.start);
+    if (!p) return;
+    let d: Vec3 = [p[0] - pillarDrag.start[0], p[1] - pillarDrag.start[1], p[2] - pillarDrag.start[2]];
+    const axis = ui.get().axis;
+    if (axis) {
+      const k = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+      const v = d[k]; d = [0, 0, 0]; d[k] = v;
+    }
+    const ds = designStore.state.get();
+    if (!strokeBase) strokeBase = ds.design;
+    const begin = !pillarDrag.begun;
+    pillarDrag.begun = true;
+    pillarDrag.inflight = true;
+    const drag = pillarDrag;
+    service.pillar(strokeBase, ds.rev, drag.id, d, ui.get().brush.symmetric, begin)
+      .then((values) => designStore.update((design) => ({ ...design, body: { ...design.body, values } }), drag.key))
+      .catch((e) => notify(`Pillar edit failed: ${e instanceof Error ? e.message : e}`, 'error'))
+      .finally(() => { if (pillarDrag === drag) pillarDrag.inflight = false; });
+  }
+
+  async function runHoleDrag(x: number, y: number) {
+    if (!holeDrag || holeDrag.inflight) return;
+    const p = scene.dragPoint(x, y, holeDrag.start);
+    if (!p) return;
+    const drag = holeDrag;
+    drag.inflight = true;
+    try {
+      const sp = await projectPoint(p);
+      if (sp && holeDrag === drag) designStore.update((d) => withHole(d, drag.id, { center: { u: sp.u, v: sp.v } }), drag.key);
+    } finally { if (holeDrag === drag) drag.inflight = false; }
+  }
+
   let raf = 0;
   const frame = () => {
     raf = requestAnimationFrame(frame);
     runBrush();
     runCage();
+    runPillar();
   };
   raf = requestAnimationFrame(frame);
 
@@ -213,7 +277,7 @@ function attachInteractions(scene: SceneController): () => void {
     const s = ui.get();
     const t = e.target as HTMLElement;
     if (t instanceof HTMLInputElement && t.type === 'text') return;
-    if (s.tab === 'sculpt' && s.sculptMode === 'cage' && !e.ctrlKey && !e.metaKey) {
+    if (s.tab === 'sculpt' && (s.sculptMode === 'cage' || s.sculptMode === 'pillars') && !e.ctrlKey && !e.metaKey) {
       const k = e.key.toLowerCase();
       if (k === 'x' || k === 'y' || k === 'z') ui.patch({ axis: s.axis === k ? null : k });
       else if (e.key === 'Escape') ui.patch({ cageSel: [], axis: null });
@@ -252,6 +316,25 @@ function attachInteractions(scene: SceneController): () => void {
           cageDrag = { key: `cage:${++strokeId}:${Date.now()}`, start: scene.cagePoint(i)!, indices: sel, inflight: false, begun: false };
         }
       } else mode = 'cage-box';
+    } else if (e.button === 0 && s.tab === 'sculpt' && s.sculptMode === 'pillars') {
+      const h = scene.pickPillar(e.clientX, e.clientY);
+      if (h) {
+        mode = 'pillar-drag';
+        designStore.endCoalesce();
+        strokeBase = null;
+        pillarDrag = { key: `pillar:${h.id}:${++strokeId}:${Date.now()}`, start: h.position, id: h.id, inflight: false, begun: false };
+      }
+    } else if (e.button === 0 && s.tab === 'panels' && s.holePlace) {
+      const hit = scene.pickShell(e.clientX, e.clientY);
+      if (hit) { mode = 'hole-place'; void placeHole(hit.point, s.holePlace); }
+    } else if (e.button === 0 && s.tab === 'panels') {
+      const h = scene.pickHole(e.clientX, e.clientY);
+      if (h) {
+        mode = 'hole-drag';
+        ui.patch({ selection: { kind: 'hole', id: h.id } });
+        designStore.endCoalesce();
+        holeDrag = { key: `hole-move:${h.id}:${Date.now()}`, id: h.id, start: h.point, inflight: false };
+      }
     } else if (e.button === 0 && s.tab === 'fixtures' && s.placeMode && s.selection?.kind === 'fixture') {
       if (scene.pickShell(e.clientX, e.clientY)) {
         mode = 'place';
@@ -280,12 +363,21 @@ function attachInteractions(scene: SceneController): () => void {
     }
   }
 
+  async function placeHole(point: Vec3, shape: 'circle' | 'rect' | 'slot') {
+    const sp = await projectPoint(point);
+    if (!sp) return;
+    const r = addHole(designStore.design, shape, { u: sp.u, v: sp.v });
+    designStore.commit(r.design);
+    ui.patch({ selection: { kind: 'hole', id: r.id }, holePlace: null });
+  }
+
   const onMove = (e: PointerEvent) => {
     last = { x: e.clientX, y: e.clientY };
     lastAlt = e.altKey;
     const s = ui.get();
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) moved = true;
     if (down?.mode === 'place') void place(e.clientX, e.clientY);
+    if (down?.mode === 'hole-drag') void runHoleDrag(e.clientX, e.clientY);
     if (down?.mode === 'brush' && stroke) {
       // sample along the pointer path (including coalesced events) so fast strokes stay continuous
       const evs = e.getCoalescedEvents?.() ?? [];
@@ -316,11 +408,14 @@ function attachInteractions(scene: SceneController): () => void {
     down = null;
     scene.controls.enabled = true;
     rubber.hidden = true;
-    if (stroke || cageDrag) {
+    if (stroke || cageDrag || pillarDrag || holeDrag) {
       runBrush();
       runCage();
+      runPillar();
       stroke = null;
       cageDrag = null;
+      pillarDrag = null;
+      holeDrag = null;
       strokeBase = null;
       queue = [];
       designStore.endCoalesce();

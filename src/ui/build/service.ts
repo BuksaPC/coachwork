@@ -1,5 +1,5 @@
 /** Talks to the build worker; falls back to running the same host on the main thread if workers are unavailable. */
-import type { CarDesign, FixtureInstance } from '../../core/design';
+import type { BodyHole, CarDesign, FixtureInstance } from '../../core/design';
 import type { BrushStroke } from '../../body';
 import type { Vec3 } from '../../core/mesh';
 import { BuildHost } from './host';
@@ -26,6 +26,15 @@ class MainBackend implements BuildBackend {
   }
   async cage(design: CarDesign, rev: number, indices: number[], delta: Vec3, symmetric: boolean, radius: number, begin: boolean) {
     return (await this.call({ id: ++this.id, type: 'cage', design, rev, indices, delta, symmetric, radius, begin })).result as never;
+  }
+  async pillarHandles(design: CarDesign, rev: number) {
+    return (await this.call({ id: ++this.id, type: 'pillar-handles', design, rev })).result as never;
+  }
+  async pillar(design: CarDesign, rev: number, handleId: string, delta: Vec3, symmetric: boolean, begin: boolean) {
+    return (await this.call({ id: ++this.id, type: 'pillar', design, rev, handleId, delta, symmetric, begin })).result as never;
+  }
+  async holeOutline(design: CarDesign, rev: number, hole: BodyHole) {
+    return (await this.call({ id: ++this.id, type: 'hole-outline', design, rev, hole })).result as never;
   }
   async install(variantId: string, existing: FixtureInstance[]) {
     return (await this.call({ id: ++this.id, type: 'install', variantId, existing })).result as never;
@@ -78,6 +87,15 @@ class WorkerBackend implements BuildBackend {
   }
   async cage(design: CarDesign, rev: number, indices: number[], delta: Vec3, symmetric: boolean, radius: number, begin: boolean) {
     return (await this.call({ type: 'cage', design, rev, indices, delta, symmetric, radius, begin })).result as never;
+  }
+  async pillarHandles(design: CarDesign, rev: number) {
+    return (await this.call({ type: 'pillar-handles', design, rev })).result as never;
+  }
+  async pillar(design: CarDesign, rev: number, handleId: string, delta: Vec3, symmetric: boolean, begin: boolean) {
+    return (await this.call({ type: 'pillar', design, rev, handleId, delta, symmetric, begin })).result as never;
+  }
+  async holeOutline(design: CarDesign, rev: number, hole: BodyHole) {
+    return (await this.call({ type: 'hole-outline', design, rev, hole })).result as never;
   }
   async install(variantId: string, existing: FixtureInstance[]) {
     return (await this.call({ type: 'install', variantId, existing })).result as never;
@@ -135,6 +153,15 @@ export class BuildService implements BuildBackend {
   }
   cage(d: CarDesign, rev: number, indices: number[], delta: Vec3, symmetric: boolean, radius: number, begin: boolean) {
     return this.retry((b) => b.cage(d, rev, indices, delta, symmetric, radius, begin));
+  }
+  pillarHandles(d: CarDesign, rev: number) {
+    return this.retry((b) => b.pillarHandles(d, rev));
+  }
+  pillar(d: CarDesign, rev: number, handleId: string, delta: Vec3, symmetric: boolean, begin: boolean) {
+    return this.retry((b) => b.pillar(d, rev, handleId, delta, symmetric, begin));
+  }
+  holeOutline(d: CarDesign, rev: number, hole: BodyHole) {
+    return this.retry((b) => b.holeOutline(d, rev, hole));
   }
   install(variantId: string, existing: FixtureInstance[]) {
     return this.retry((b) => b.install(variantId, existing));

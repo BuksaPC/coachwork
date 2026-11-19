@@ -14,5 +14,5 @@ export default defineConfig({
     launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }
   },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
-  webServer: { command: 'npm run dev', url: 'http://127.0.0.1:5180', reuseExistingServer: true, timeout: 60_000 }
+  webServer: { command: 'vite --host 127.0.0.1 --config e2e/vite.config.ts --configLoader runner', url: 'http://127.0.0.1:5180', reuseExistingServer: true, timeout: 60_000 }
 });

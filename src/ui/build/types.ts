@@ -1,5 +1,5 @@
 import type { BeamNGVehicle, Box3, CarLayout, EngineSpec, PanelInfo, SurfacePoint, TireSpec } from '../../core/contracts';
-import type { CarDesign, FixtureInstance, SculptLayer } from '../../core/design';
+import type { BodyHole, CarDesign, FixtureInstance, SculptLayer, Values } from '../../core/design';
 import type { MeshData, Vec3 } from '../../core/mesh';
 import type { BrushStroke } from '../../body';
 import type { SettleResult } from '../../beamng';
@@ -17,10 +17,20 @@ export interface BuiltLite {
   triangles: number;
 }
 
+/** Serializable viewport handle returned by the optional body pillar editor. */
+export interface PillarHandle {
+  id: string;
+  label: string;
+  position: Vec3;
+}
+
 export type Request =
   | { id: number; type: 'build'; design: CarDesign; rev: number }
   | { id: number; type: 'brush'; design: CarDesign; rev: number; stroke: BrushStroke; begin: boolean; useBase: boolean }
   | { id: number; type: 'cage'; design: CarDesign; rev: number; indices: number[]; delta: Vec3; symmetric: boolean; radius: number; begin: boolean }
+  | { id: number; type: 'pillar-handles'; design: CarDesign; rev: number }
+  | { id: number; type: 'pillar'; design: CarDesign; rev: number; handleId: string; delta: Vec3; symmetric: boolean; begin: boolean }
+  | { id: number; type: 'hole-outline'; design: CarDesign; rev: number; hole: BodyHole }
   | { id: number; type: 'install'; variantId: string; existing: FixtureInstance[] }
   | { id: number; type: 'project'; p: Vec3 }
   | { id: number; type: 'package'; design: CarDesign; rev: number }
@@ -34,6 +44,9 @@ export interface BuildBackend {
   build(design: CarDesign, rev: number): Promise<{ car: BuiltLite; ms: number }>;
   brush(design: CarDesign, rev: number, stroke: BrushStroke, begin: boolean, useBase: boolean): Promise<SculptLayer>;
   cage(design: CarDesign, rev: number, indices: number[], delta: Vec3, symmetric: boolean, radius: number, begin: boolean): Promise<SculptLayer>;
+  pillarHandles(design: CarDesign, rev: number): Promise<PillarHandle[]>;
+  pillar(design: CarDesign, rev: number, handleId: string, delta: Vec3, symmetric: boolean, begin: boolean): Promise<Values>;
+  holeOutline(design: CarDesign, rev: number, hole: BodyHole): Promise<Vec3[][]>;
   install(variantId: string, existing: FixtureInstance[]): Promise<FixtureInstance[]>;
   project(p: Vec3): Promise<SurfacePoint | null>;
   packageMod(design: CarDesign, rev: number): Promise<Uint8Array>;
