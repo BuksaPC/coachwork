@@ -1,5 +1,5 @@
 /** Package layout (engine bay, cabin, trunk, seats, driver eye ...) from the cage info and the final surface. */
-import type { Box3, CarLayout } from '../core/contracts';
+import type { BodySurface, Box3, CarLayout } from '../core/contracts';
 import type { Vec3 } from '../core/mesh';
 import { num, str } from '../core/params';
 import type { CageInfo } from './cage';
@@ -32,7 +32,10 @@ function topAt(g: SurfaceGrid, x: number, y: number, r = 0.12): number {
   return best;
 }
 
-export function computeLayout(info: CageInfo, g: SurfaceGrid): CarLayout {
+/** Headroom needed above each seat hip point (m). */
+export const HEAD_ENVELOPE = 0.9;
+
+export function computeLayout(info: CageInfo, g: SurfaceGrid, surface: Pick<BodySurface, 'raycast'>): CarLayout {
   const P = info.values;
   const n = (id: string) => num(P, id);
   let min: Vec3 = [Infinity, Infinity, Infinity],
@@ -56,7 +59,7 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid): CarLayout {
   const roofInner = (y: number) => topAt(g, 0, y) - 0.03;
   const seatZ = floorZ + clamp(0.12 + 0.22 * (n('size.height') - 0.9), 0.1, 0.45);
   const hipToHeel = 0.85;
-  const driverY = Math.min(firewall + hipToHeel + 0.1, (pins.header + pins.roofEnd) / 2);
+  let driverY = Math.min(firewall + hipToHeel + 0.1, (pins.header + pins.roofEnd) / 2);
   const rowPitch = 0.82;
   // usable width at shoulder height inside the greenhouse (narrow canopies, tumblehome)
   const widthAt = (z0: number) => {
@@ -74,17 +77,71 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid): CarLayout {
   const headHalf = roofed ? widthAt(Math.min(seatZ + 0.78, roofInner(driverY) - 0.05)) : innerHalf + 0.08;
   const cabinHalf = Math.max(0.3, Math.min(innerHalf, shoulderHalf - 0.06, headHalf + 0.1));
   const seatX = Math.min(0.38, Math.max(0.2, Math.min(innerHalf * 0.55, shoulderHalf - 0.28, headHalf - 0.13)));
-  const seats: Vec3[] = [];
-  for (let r = 0; r < rows; r++) {
-    const y = driverY + r * rowPitch;
-    const z = seatZ + r * 0.03;
-    const dx = rhd ? -seatX : seatX;
-    seats.push([dx, y, z], [-dx, y, z]);
+  // --- seats: a row is placed only where the greenhouse has room for a person (hip + head envelope inside the
+  // skin); rear rows may move forward / sit lower, otherwise they are dropped
+  const up = (x: number, y: number, z: number) => {
+    const h = surface.raycast([x, y, z], [0, 0, 1]);
+    return h ? h.position[2] - z : Infinity;
+  };
+  const side = (x: number, y: number, z: number) => surface.raycast([x, y, z], [Math.sign(x) || 1, 0, 0]) !== null;
+  const minHip = floorZ + 0.09;
+  const fits = (x: number, y: number, hip: number) => {
+    for (const yy of [y - 0.05, y + 0.12]) {
+      if (roofed && up(x, yy, hip) < HEAD_ENVELOPE) return false;
+      if (!roofed && up(x, yy, hip) < 0.3) return false; // under a deck / tonneau
+      for (const sx of [x, -x]) {
+        if (!side(sx, yy, hip + 0.45)) return false;
+        if (roofed && !side(sx, yy, hip + 0.8)) return false;
+      }
+      if (!surface.raycast([x, yy, hip], [0, 0, -1])) return false;
+    }
+    return true;
+  };
+  const dx = rhd ? -seatX : seatX;
+  // driver row: under a low roof slide back toward the roof's high point, then lower the hip
+  if (roofed) {
+    const roomAt = (y: number) => Math.min(up(dx, y - 0.05, minHip), up(dx, y + 0.12, minHip));
+    let best = driverY,
+      bestRoom = roomAt(driverY);
+    for (let k = 1; k <= 8 && bestRoom < HEAD_ENVELOPE + (seatZ - minHip); k++) {
+      const y = driverY + k * 0.05;
+      if (y > pins.roofEnd - 0.2) break;
+      const r = roomAt(y);
+      if (r > bestRoom + 0.005) {
+        best = y;
+        bestRoom = r;
+      }
+    }
+    driverY = best;
   }
-  const lastSeatY = driverY + (rows - 1) * rowPitch;
+  let hip0 = seatZ;
+  if (roofed) {
+    const room = Math.min(up(dx, driverY - 0.05, hip0), up(dx, driverY + 0.12, hip0));
+    if (room < HEAD_ENVELOPE) hip0 = Math.max(minHip, hip0 - (HEAD_ENVELOPE - room) - 0.005);
+  }
+  const seats: Vec3[] = [
+    [dx, driverY, hip0],
+    [-dx, driverY, hip0]
+  ];
+  let prevY = driverY;
+  for (let r = 1; r < rows; r++) {
+    let placed: Vec3 | null = null;
+    for (const pitch of [rowPitch, 0.76, 0.7]) {
+      const y = prevY + pitch;
+      if (!roofed && y + 0.3 > pins.roofEnd) break;
+      for (let hip = seatZ + 0.03; hip >= minHip - 1e-9 && !placed; hip -= 0.04) if (fits(dx, y, hip)) placed = [dx, y, hip];
+      if (placed) break;
+    }
+    if (!placed) break;
+    seats.push(placed, [-placed[0], placed[1], placed[2]]);
+    prevY = placed[1];
+  }
+  const lastSeatY = prevY;
   const cabinRear = lastSeatY + 0.35;
-  const cabinTop = info.open ? seatZ + 0.75 : Math.max(seatZ + 0.6, roofInner(driverY));
-  const cabin: Box3 = { min: [-cabinHalf, firewall, floorZ], max: [cabinHalf, cabinRear, cabinTop] };
+  const cabinTop = info.open ? hip0 + 0.75 : Math.max(hip0 + 0.6, roofInner(driverY));
+  // keep the box behind the windscreen base and ahead of the rear glass / cab back
+  const cabinEnd = Math.min(cabinRear, roofed ? Math.max(lastSeatY + 0.15, pins.roofEnd + 0.25 * (pins.deckStart - pins.roofEnd)) : pins.roofEnd);
+  const cabin: Box3 = { min: [-cabinHalf, firewall, floorZ], max: [cabinHalf, Math.max(cabinEnd, lastSeatY + 0.15), cabinTop] };
 
   const eyeZ = info.open ? seats[0][2] + 0.68 : Math.max(seats[0][2] + 0.4, Math.min(seats[0][2] + 0.68, roofInner(driverY) - 0.08));
   const driverEye: Vec3 = [seats[0][0], driverY + 0.1, eyeZ];
