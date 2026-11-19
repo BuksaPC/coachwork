@@ -16,8 +16,10 @@ export interface VehicleBuildInput {
   /** One spec per design.engines entry, same order. */
   engines: EngineSpec[];
   wheels: WheelBuild;
-  /** Every visible mesh (body coords), with .part set. */
+  /** Every visible mesh (body coords), with .part set. Includes the active engine's meshes. */
   meshes: MeshData[];
+  /** Placed meshes of every engine variant (design.engines order); each variant becomes its own engine part. */
+  engineMeshes: MeshData[][];
 }
 
 export function buildVehicle(input: VehicleBuildInput): BeamNGVehicle {

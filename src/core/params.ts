@@ -44,7 +44,13 @@ export interface BooleanParam extends ParamBase {
   default: boolean;
 }
 
-export type ParamDef = NumberParam | ChoiceParam | BooleanParam;
+export interface ColorParam extends ParamBase {
+  kind: 'color';
+  /** '#rrggbb' */
+  default: string;
+}
+
+export type ParamDef = NumberParam | ChoiceParam | BooleanParam | ColorParam;
 
 export function defaultsOf(defs: ParamDef[]): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};
@@ -62,6 +68,8 @@ export function resolveParams(defs: ParamDef[], values: Record<string, ParamValu
       out[def.id] = Math.min(def.max, Math.max(def.min, n));
     } else if (def.kind === 'choice') {
       out[def.id] = typeof value === 'string' && def.options.some((o) => o.value === value) ? value : def.default;
+    } else if (def.kind === 'color') {
+      out[def.id] = typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase() : def.default;
     } else {
       out[def.id] = typeof value === 'boolean' ? value : def.default;
     }

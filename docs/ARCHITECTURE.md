@@ -26,3 +26,27 @@ BuiltCar ─ src/export  → Collada .dae, main.materials.json, info.json, .pc c
   `softMin`/`softMax` only produce warnings.
 - Interfaces between modules live in src/core/contracts.ts and src/core/design.ts. Change them only additively.
 - Each module owns its folder and its tests (tests/<module>*.test.ts). `npm test` must pass (it type-checks too).
+
+## Part names (MeshData.part)
+
+The BeamNG generator maps each part to a node group / flexbody. Use these names:
+
+| Part | Contents | Moves with |
+|---|---|---|
+| `body` | main shell, fixed fixtures, chassis-mounted trim | body structure |
+| `hood`, `trunk`, `roof` | opening / separate panels | their panel nodes (hinged) |
+| `door_FL`, `door_FR`, `door_RL`, `door_RR` | doors incl. their glass and handles | door nodes (hinged) |
+| `bumper_F`, `bumper_R`, `fender_FL` … | bolt-on panels | own nodes (breakable) |
+| `glass` | fixed glass: windscreen, rear and fixed side windows | body (breakGroup) |
+| `wheel_FL` … `wheel_RR` | tyre (`tire_XX` mesh), rim (`rim_XX`), brake disc — rotating | wheel nodes |
+| `hub_FL` … `hub_RR` | caliper, upright — non-rotating, follows suspension | hub/knuckle nodes |
+| `engine` | engine assembly | engine/subframe nodes |
+| `interior` | seats, dash, floor, cage | body |
+| `steer` | steering wheel (rotates with steering input) | body |
+| `aero` | wings, splitters — mounted to body | body |
+
+## Ownership of exported files
+
+- src/beamng: every `.jbeam`, the `.pc` configs, `info.json` and `info_<config>.json`.
+- src/export: `.dae` meshes, `main.materials.json`, textures and preview images, the zip / folder packaging.
+- Wheel size ids shared between body and parts: src/core/wheels.ts.

@@ -105,7 +105,8 @@ export function buildCar(design: CarDesign): BuiltCar {
     body,
     engines: engineVariants.map((e) => e.spec),
     wheels,
-    meshes
+    meshes,
+    engineMeshes: engineVariants.map((e) => e.meshes)
   });
   warnings.push(...vehicle.issues.filter((i) => i.level === 'warning').map((i) => `${i.where}: ${i.message}`));
   return { design, body, engine: active.spec, engineVariants, wheels, meshes, vehicle, warnings };
