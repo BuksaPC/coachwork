@@ -12,7 +12,7 @@ import { NS, RING } from './cage';
 import { buildShape, SCULPT_LEVEL, TOPOLOGY, type ShapeBuild } from './build';
 import { computeLayout } from './layout';
 import { buildMeshes } from './mesher';
-import { computeLayout2D, partName, Probe } from './panels';
+import { computeLayout2D, expandCuts, partName, Probe } from './panels';
 import { brush, moveCage, type BrushStroke } from './sculpt';
 import { makeSurface } from './surface';
 import { pushClear } from './grid';
@@ -46,7 +46,7 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
   const warnings = [...sb.warnings];
   const userCuts = Array.isArray(design.body.cuts) && design.body.cuts.length ? design.body.cuts : null;
   const l2 = computeLayout2D(probeFor(sb), userCuts);
-  const cuts = userCuts ?? l2.cuts;
+  const cuts = expandCuts(userCuts ?? l2.cuts);
   const { meshes } = buildMeshes(sb.grid, l2.ops, l2.panes);
   // cut points interpolate along cell edges and can dip a few mm into a tyre near the arch: clear them too
   for (const m of meshes) pushClear(m.positions, sb.cage.info.arches);
@@ -125,7 +125,7 @@ function panelInfos(cuts: PanelCut[], meshes: MeshData[], pointAt: PointAt): Pan
           min[k] = Math.min(min[k], m.positions[i + k]);
           max[k] = Math.max(max[k], m.positions[i + k]);
         }
-    const side: PanelInfo['side'] = c.side === 'LR' ? 'L' : c.side;
+    const side: PanelInfo['side'] = c.side === 'LR' ? 'L' : c.side; // LR is expanded before this point
     const info: PanelInfo = { id, kind: c.kind, side, hinge: c.hinge, bounds: { min, max } };
     const axis = hingeAxis(c, pointAt);
     if (axis) info.hingeAxis = axis;

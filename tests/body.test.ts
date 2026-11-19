@@ -510,3 +510,13 @@ describe('body: robustness', () => {
     }
   });
 });
+
+describe('body: user cuts', () => {
+  it("mirrors 'LR' cuts to both sides", () => {
+    const d = design('coupe');
+    const door = defaultCuts(d).find((c) => c.id === 'door_FL')!;
+    const b = buildBody({ ...d, body: { ...d.body, cuts: [{ ...door, id: 'door_F', side: 'LR' }] } });
+    expect(b.panels.map((p) => p.id).sort()).toEqual(['door_FL', 'door_FR']);
+    expect(b.panels.find((p) => p.id === 'door_FR')?.side).toBe('R');
+  });
+});

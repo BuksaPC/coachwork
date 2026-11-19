@@ -351,7 +351,7 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
     cuts.push({ id: 'fender_FR', kind: 'fender', side: 'R', loop: mirrorLoop(left), hinge: 'none', gap });
   }
 
-  const cuts2 = cutsIn && cutsIn.length ? cutsIn : cuts;
+  const cuts2 = expandCuts(cutsIn && cutsIn.length ? cutsIn : cuts);
 
   // ------------------------------------------------------------------ glass
   const panes: GlassPane[] = [];
@@ -528,6 +528,21 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
 
 export function partName(c: PanelCut): string {
   return c.id;
+}
+
+/** 'LR' cuts are mirrored to both sides as `<id>L` (loop as given, mirrored onto the left if needed) and `<id>R`. */
+export function expandCuts(cuts: PanelCut[]): PanelCut[] {
+  const out: PanelCut[] = [];
+  for (const c of cuts) {
+    if (c.side !== 'LR' || !Array.isArray(c.loop) || c.loop.length < 3) {
+      out.push(c);
+      continue;
+    }
+    const meanV = c.loop.reduce((a, p) => a + p[1], 0) / c.loop.length;
+    const left = meanV <= 0.5 ? c.loop : mirrorLoop(c.loop);
+    out.push({ ...c, id: `${c.id}L`, side: 'L', loop: left }, { ...c, id: `${c.id}R`, side: 'R', loop: mirrorLoop(left) });
+  }
+  return out;
 }
 
 function containsCentroid(loop: [number, number][], other: [number, number][]): boolean {
