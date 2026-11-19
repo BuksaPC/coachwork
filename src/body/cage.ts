@@ -493,7 +493,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
   const mix = (a: RowPt[], b: RowPt[], t: number): RowPt[] => a.map((p, i) => ({ x: lerp(p.x, b[i].x, t), y: lerp(p.y, b[i].y, t), z: lerp(p.z, b[i].z, t) }));
 
   const bedFloor = (y: number) => Math.max(zFloor(y) + 0.12, belt(y) - n('rear.bedDepth'));
-  const cockpitFloor = (y: number) => zFloor(y) + 0.2;
+  const cockpitFloor = (y: number) => zFloor(y) + 0.06;
 
   const upperAt = (s: number): Upper => {
     const y = yUp[s];

@@ -270,7 +270,7 @@ const PRESETS: Record<string, Values> = {
     'details.cornerRear': 0.15, 'layout.lowerTrim': true, 'under.frontLip': 0.14
   },
   supercar: {
-    'size.length': 4.55, 'size.width': 2.0, 'size.height': 0.98, 'size.wheelbase': 2.7, 'size.frontOverhang': 1.0,
+    'size.length': 4.55, 'size.width': 2.0, 'size.height': 1.03, 'size.wheelbase': 2.7, 'size.frontOverhang': 1.0,
     'size.trackFront': 1.68, 'size.trackRear': 1.65, 'size.rideHeight': 0.1, 'layout.enginePlacement': 'mid', 'layout.seatRows': 1,
     'layout.doorStyle': 'scissor', 'size.rearWidth': 1.03,
     'nose.height': 0.18, 'nose.hoodSlope': 14, 'nose.bluntness': 0.3, 'nose.faceLean': 50, 'nose.fenderPeak': 0.07, 'nose.length': 1.0,
@@ -286,7 +286,7 @@ const PRESETS: Record<string, Values> = {
     'details.cornerFront': 0.4, 'details.cornerRear': 0.2, 'details.edgeTop': 0.12
   },
   prototype: {
-    'size.length': 4.95, 'size.width': 2.0, 'size.height': 1.02, 'size.wheelbase': 3.05, 'size.frontOverhang': 1.0,
+    'size.length': 4.95, 'size.width': 2.0, 'size.height': 1.07, 'size.wheelbase': 3.05, 'size.frontOverhang': 1.0,
     'size.trackFront': 1.65, 'size.trackRear': 1.62, 'size.rideHeight': 0.07, 'layout.enginePlacement': 'mid',
     'layout.seatRows': 1, 'layout.doorStyle': 'gullwing',
     'nose.height': 0.08, 'nose.hoodSlope': 11, 'nose.bluntness': 0.2, 'nose.faceLean': 62, 'nose.fenderPeak': 0.15, 'nose.length': 1.1,
@@ -302,6 +302,7 @@ const PRESETS: Record<string, Values> = {
     'details.cornerFront': 0.75, 'details.cornerRear': 0.1, 'details.edgeTop': 0.12, 'details.edgeTopRear': 0.03
   },
   kei: {
+    'layout.seatRows': 1,
     'size.length': 3.39, 'size.width': 1.47, 'size.height': 1.5, 'size.wheelbase': 2.45, 'size.frontOverhang': 0.5,
     'size.trackFront': 1.3, 'size.trackRear': 1.3, 'size.rideHeight': 0.15, 'layout.doors': '4',
     'nose.height': 0.42, 'nose.hoodSlope': 22, 'nose.bluntness': 0.8, 'nose.faceLean': 30, 'nose.length': 0.35, 'nose.fenderPeak': 0.0,
