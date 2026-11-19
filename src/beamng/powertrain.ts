@@ -96,7 +96,7 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
     const p = ctx.nodes.get(id)!.pos;
     const bottom = id.startsWith('e1') || id.startsWith('e2');
     for (const a of anchors(ctx.bodyNodes, p, bottom ? 3 : 2)) {
-      const props: Props = { beamSpring: 801000, beamDamp: 350, beamDeform: 90000, beamStrength: 260000 };
+      const props: Props = { beamSpring: 801000, beamDamp: Math.round(Math.max(350, 3.5 * m)), beamDeform: 90000, beamStrength: 260000 };
       if (!named) {
         props.name = 'engine';
         named = true;
