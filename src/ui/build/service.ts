@@ -1,5 +1,5 @@
 /** Talks to the build worker; falls back to running the same host on the main thread if workers are unavailable. */
-import type { CarDesign } from '../../core/design';
+import type { CarDesign, FixtureInstance } from '../../core/design';
 import type { BrushStroke } from '../../body';
 import type { Vec3 } from '../../core/mesh';
 import { BuildHost } from './host';
@@ -26,6 +26,9 @@ class MainBackend implements BuildBackend {
   }
   async cage(design: CarDesign, rev: number, indices: number[], delta: Vec3, symmetric: boolean, radius: number, begin: boolean) {
     return (await this.call({ id: ++this.id, type: 'cage', design, rev, indices, delta, symmetric, radius, begin })).result as never;
+  }
+  async install(variantId: string, existing: FixtureInstance[]) {
+    return (await this.call({ id: ++this.id, type: 'install', variantId, existing })).result as never;
   }
   async project(p: Vec3) {
     return (await this.call({ id: ++this.id, type: 'project', p })).result as never;
@@ -75,6 +78,9 @@ class WorkerBackend implements BuildBackend {
   }
   async cage(design: CarDesign, rev: number, indices: number[], delta: Vec3, symmetric: boolean, radius: number, begin: boolean) {
     return (await this.call({ type: 'cage', design, rev, indices, delta, symmetric, radius, begin })).result as never;
+  }
+  async install(variantId: string, existing: FixtureInstance[]) {
+    return (await this.call({ type: 'install', variantId, existing })).result as never;
   }
   async project(p: Vec3) {
     return (await this.call({ type: 'project', p })).result as never;
@@ -129,6 +135,9 @@ export class BuildService implements BuildBackend {
   }
   cage(d: CarDesign, rev: number, indices: number[], delta: Vec3, symmetric: boolean, radius: number, begin: boolean) {
     return this.retry((b) => b.cage(d, rev, indices, delta, symmetric, radius, begin));
+  }
+  install(variantId: string, existing: FixtureInstance[]) {
+    return this.retry((b) => b.install(variantId, existing));
   }
   project(p: Vec3) {
     return this.retry((b) => b.project(p));

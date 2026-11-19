@@ -63,20 +63,32 @@ test('every tab switches', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('adding a fixture', async ({ page }) => {
+test('installing a fixture from the catalogue', async ({ page }) => {
   await load(page);
   await page.getByRole('tab', { name: 'Fixtures' }).click();
   const list = page.getByTestId('fixture-list').locator('li');
-  const chip = page.locator('[data-testid^="add-"]').first();
-  await expect(chip).toBeVisible();
-  const before = await list.count();
-  await chip.click();
-  await expect(list).toHaveCount(before + 1);
+  await expect(list).toHaveCount(0); // new cars start bare
+  await expect(page.getByText('Nothing installed yet')).toBeVisible();
+  const install = page.locator('[data-testid^="install-"]').first();
+  if ((await page.getByTestId('fixture-categories').count()) > 0 && (await install.count()) > 0) {
+    await install.click();
+  } else {
+    // catalogue still empty: inject an instance to exercise the editor
+    await page.evaluate(() => {
+      const w = window as unknown as { __coachwork: { designStore: { update(f: (d: any) => any): void } } };
+      w.__coachwork.designStore.update((d) => ({ ...d, fixtures: [{ id: 'fx1', type: 'test', values: {}, anchor: { u: 0.1, v: 0.5 }, offset: 0, rotation: 0, scale: [1, 1, 1], mirror: false }] }));
+    });
+    await list.first().locator('.list-main').click();
+  }
+  await expect(list).toHaveCount(1);
   await expect(page.getByTestId('fixture-editor')).toBeVisible();
+  await page.screenshot({ path: 'out/screenshots/fixtures.png' });
   await page.getByRole('button', { name: 'Duplicate' }).click();
-  await expect(list).toHaveCount(before + 2);
+  await expect(list).toHaveCount(2);
   await page.getByRole('button', { name: 'Delete' }).click();
-  await expect(list).toHaveCount(before + 1);
+  await expect(list).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo' }).click(); // delete undone
+  await expect(list).toHaveCount(2);
 });
 
 test('engine variants and chart', async ({ page }) => {

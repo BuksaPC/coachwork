@@ -1,8 +1,11 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { FIXTURE_TYPES } from '../../parts';
+import { FIXTURE_CATEGORIES, FIXTURE_VARIANTS, fixtureCategoryOf, type FixtureVariant } from '../../parts/catalog';
+import type { FixtureInstance } from '../../core/design';
 import { ValuesPanel } from '../components/ValuesPanel';
-import { designStore, ui } from '../state/app';
-import { addFixture, duplicateFixture, removeFixture, withFixture } from '../state/design-ops';
+import { designStore, notify, service, ui } from '../state/app';
+import { variantThumbnail } from '../viewport/thumbnails';
+import { duplicateFixture, removeFixture, removeFixturesWhere, withFixture } from '../state/design-ops';
 import { useStore } from '../state/store';
 
 function Slider({ label, value, min, max, step, unit, onChange, scale = 1, id }: { label: string; value: number; min: number; max: number; step: number; unit: string; onChange(v: number): void; scale?: number; id: string }) {
@@ -18,66 +21,149 @@ function Slider({ label, value, min, max, step, unit, onChange, scale = 1, id }:
   );
 }
 
+
+const safeCat = (f: FixtureInstance) => {
+  try {
+    return fixtureCategoryOf(f);
+  } catch {
+    return null;
+  }
+};
+
+function Thumb({ variantId }: { variantId: string }) {
+  const paint = useStore(designStore.state, (s) => s.design.paint);
+  const [url, setUrl] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setUrl(variantThumbnail(variantId, paint)));
+    return () => cancelAnimationFrame(id);
+  }, [variantId, paint]);
+  return <div class="thumb">{url ? <img src={url} alt="" /> : <span class="thumb-empty" aria-hidden="true" />}</div>;
+}
+
 export function FixturesTab() {
   const design = useStore(designStore.state, (s) => s.design);
   const sel = useStore(ui, (s) => s.selection);
   const place = useStore(ui, (s) => s.placeMode);
-  const [q, setQ] = useState('');
+  const catSel = useStore(ui, (s) => s.fixtureCategory);
+  const [busy, setBusy] = useState<string | null>(null);
   const selected = sel?.kind === 'fixture' ? design.fixtures.find((f) => f.id === sel.id) : undefined;
   const type = selected ? FIXTURE_TYPES.find((t) => t.id === selected.type) : undefined;
 
-  const cats: Record<string, typeof FIXTURE_TYPES> = {};
-  for (const t of FIXTURE_TYPES) if (`${t.label} ${t.category}`.toLowerCase().includes(q.toLowerCase())) (cats[t.category] ??= []).push(t);
+  const cats = FIXTURE_CATEGORIES;
+  const catId = cats.some((c) => c.id === catSel) ? (catSel as string) : cats[0]?.id;
+  const cat = cats.find((c) => c.id === catId);
+  const variants = FIXTURE_VARIANTS.filter((v) => v.category === catId);
+  const installedBy = (id: string) => design.fixtures.filter((f) => safeCat(f) === id);
+  const variantOf = (f: FixtureInstance) => FIXTURE_VARIANTS.find((v) => v.type === f.type && Object.entries(v.values).every(([k, x]) => f.values[k] === x));
+  const nameOf = (f: FixtureInstance) => variantOf(f)?.label ?? FIXTURE_TYPES.find((t) => t.id === f.type)?.label ?? f.type;
 
-  const add = (t: (typeof FIXTURE_TYPES)[number]) => {
-    const r = addFixture(design, t);
-    designStore.commit(r.design);
-    ui.patch({ selection: { kind: 'fixture', id: r.id } });
+  const install = async (v: FixtureVariant) => {
+    setBusy(v.id);
+    try {
+      let base = design;
+      if (cat?.exclusive) base = removeFixturesWhere(design, (f) => safeCat(f) === v.category);
+      const created = await service.install(v.id, base.fixtures);
+      if (!created.length) return notify('That fixture could not be placed on this body.', 'error');
+      designStore.commit({ ...base, fixtures: [...base.fixtures, ...created] });
+      ui.patch({ selection: { kind: 'fixture', id: created[0].id }, placeMode: false });
+    } catch (e) {
+      notify(`Install failed: ${e instanceof Error ? e.message : e}`, 'error');
+    } finally {
+      setBusy(null);
+    }
   };
+  const removeCat = (id: string) => designStore.commit(removeFixturesWhere(design, (f) => safeCat(f) === id));
   const patch = (p: Parameters<typeof withFixture>[2], key?: string) => selected && designStore.update((d) => withFixture(d, selected.id, p), key ? `${key}:${selected.id}` : undefined);
+
+  const groups: { name: string; items: FixtureInstance[] }[] = [];
+  for (const f of design.fixtures) {
+    const c = safeCat(f);
+    const name = cats.find((x) => x.id === c)?.label ?? 'Other';
+    (groups.find((g) => g.name === name) ?? (groups.push({ name, items: [] }), groups[groups.length - 1])).items.push(f);
+  }
 
   return (
     <div class="stack" data-testid="fixtures-tab">
-      <h3 class="sub">Catalogue</h3>
-      {FIXTURE_TYPES.length === 0 ? (
-        <div class="empty">The parts module has no fixture types yet.</div>
+      <h3 class="sub">Install fixtures</h3>
+      {cats.length === 0 ? (
+        <div class="empty" data-testid="fixtures-empty">No fixtures are available to install yet. The parts catalogue is empty.</div>
       ) : (
         <>
-          <input class="search" type="search" placeholder="Search fixtures" aria-label="Search fixtures" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-          {Object.entries(cats).map(([cat, items]) => (
-            <div key={cat} class="cat">
-              <div class="cat-name">{cat}</div>
-              <div class="chips">
-                {items.map((t) => (
-                  <button key={t.id} class="chip" data-testid={`add-${t.id}`} onClick={() => add(t)} title={`Add ${t.label}`}>
-                    + {t.label}
-                  </button>
-                ))}
+          <div class="cat-list" role="tablist" aria-label="Fixture categories" data-testid="fixture-categories">
+            {cats.map((c) => {
+              const inst = installedBy(c.id);
+              return (
+                <button key={c.id} role="tab" aria-selected={c.id === catId} class={`cat-btn ${c.id === catId ? 'on' : ''}`} onClick={() => ui.patch({ fixtureCategory: c.id })} data-cat={c.id}>
+                  <span class="cat-title">{c.label}</span>
+                  <span class="cat-sub">{c.exclusive ? (inst[0] ? nameOf(inst[0]) : 'None') : inst.length ? `${inst.length} installed` : 'none'}</span>
+                </button>
+              );
+            })}
+          </div>
+          {cat?.description && <p class="muted">{cat.description}</p>}
+          <div class="gallery" data-testid="variant-gallery">
+            {cat?.exclusive && (
+              <div class={`vcard ${installedBy(cat.id).length === 0 ? 'installed' : ''}`}>
+                <div class="thumb"><span class="thumb-none">None</span></div>
+                <div class="vlabel">None</div>
+                <button class="btn small" disabled={installedBy(cat.id).length === 0} onClick={() => removeCat(cat.id)}>Remove</button>
               </div>
-            </div>
-          ))}
+            )}
+            {variants.length === 0 && <div class="empty">No variants in this category yet.</div>}
+            {variants.map((v) => {
+              const inst = design.fixtures.filter((f) => safeCat(f) === v.category && variantOf(f)?.id === v.id);
+              const isOn = inst.length > 0;
+              return (
+                <div key={v.id} class={`vcard ${isOn ? 'installed' : ''}`} data-variant={v.id}>
+                  <Thumb variantId={v.id} />
+                  <div class="vlabel">{v.label} {isOn && <span class="badge ok">installed</span>}</div>
+                  {v.description && <div class="vdesc">{v.description}</div>}
+                  {isOn && !cat?.exclusive ? (
+                    <div class="row-actions">
+                      <button class="btn small" disabled={busy !== null} onClick={() => install(v)}>Add another</button>
+                      <button class="btn small danger" onClick={() => designStore.commit(removeFixturesWhere(design, (f) => inst.includes(f)))}>Remove</button>
+                    </div>
+                  ) : isOn ? (
+                    <button class="btn small danger" onClick={() => removeCat(v.category)}>Remove</button>
+                  ) : (
+                    <button class="btn small primary" data-testid={`install-${v.id}`} disabled={busy !== null} onClick={() => install(v)}>
+                      {busy === v.id ? 'Installing…' : 'Install'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </>
       )}
+
       <h3 class="sub">On this car ({design.fixtures.length})</h3>
-      {design.fixtures.length === 0 && <div class="empty">Nothing added yet.</div>}
-      <ul class="list" data-testid="fixture-list">
-        {design.fixtures.map((f) => (
-          <li key={f.id} class={selected?.id === f.id ? 'sel' : ''}>
-            <button class="list-main" onClick={() => ui.patch({ selection: { kind: 'fixture', id: f.id } })}>
-              <span class="name">{FIXTURE_TYPES.find((t) => t.id === f.type)?.label ?? f.type}</span>
-              <span class="muted mono">{f.id}</span>
-            </button>
-          </li>
+      {design.fixtures.length === 0 && <div class="empty">Nothing installed yet. The car is bare.</div>}
+      <div data-testid="fixture-list">
+        {groups.map((g) => (
+          <div key={g.name} class="cat">
+            <div class="cat-name">{g.name}</div>
+            <ul class="list">
+              {g.items.map((f) => (
+                <li key={f.id} class={selected?.id === f.id ? 'sel' : ''} onMouseEnter={() => ui.patch({ hoverFixture: f.id })} onMouseLeave={() => ui.patch({ hoverFixture: null })}>
+                  <button class="list-main" onClick={() => ui.patch({ selection: { kind: 'fixture', id: f.id } })}>
+                    <span class="name">{nameOf(f)}</span>
+                    <span class="muted mono">{f.id}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         ))}
-      </ul>
+      </div>
       {selected && (
         <div class="selected-box" data-testid="fixture-editor">
-          <div class="row-actions">
+          <div class="row-actions wrap">
             <button class={`btn ${place ? 'primary' : ''}`} aria-pressed={place} onClick={() => ui.patch({ placeMode: !place })}>
               {place ? 'Placing: click the body' : 'Place on body'}
             </button>
             <button class="btn" onClick={() => { const r = duplicateFixture(design, selected.id); designStore.commit(r.design); ui.patch({ selection: { kind: 'fixture', id: r.id } }); }}>Duplicate</button>
-            <button class="btn danger" onClick={() => { designStore.commit(removeFixture(design, selected.id)); ui.patch({ selection: null }); }}>Delete</button>
+            <button class="btn danger" onClick={() => { designStore.commit(removeFixture(design, selected.id)); ui.patch({ selection: null, hoverFixture: null }); }}>Delete</button>
           </div>
           <label class="check"><input type="checkbox" checked={selected.mirror} disabled={type ? !type.mirrorable : false} onChange={(e) => patch({ mirror: (e.target as HTMLInputElement).checked })} /> Mirror to the other side</label>
           <Slider id="u" label="Position along car" value={selected.anchor.u} min={0} max={1} step={0.002} unit="%" scale={100} onChange={(u) => patch({ anchor: { ...selected.anchor, u } }, 'fx-u')} />
