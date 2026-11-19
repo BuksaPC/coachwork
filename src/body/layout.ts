@@ -1,0 +1,141 @@
+/** Package layout (engine bay, cabin, trunk, seats, driver eye ...) from the cage info and the final surface. */
+import type { Box3, CarLayout } from '../core/contracts';
+import type { Vec3 } from '../core/mesh';
+import { num, str } from '../core/params';
+import type { CageInfo } from './cage';
+import type { SurfaceGrid } from './grid';
+
+const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+
+/** Lowest/highest z and half width of the surface around station y (from the grid). */
+function sliceStats(g: SurfaceGrid, y0: number, y1: number) {
+  let zTop = -Infinity,
+    zBot = Infinity,
+    half = 0;
+  for (let k = 0; k < g.U * g.V; k++) {
+    const y = g.pos[k * 3 + 1];
+    if (y < y0 || y > y1) continue;
+    zTop = Math.max(zTop, g.pos[k * 3 + 2]);
+    zBot = Math.min(zBot, g.pos[k * 3 + 2]);
+    half = Math.max(half, Math.abs(g.pos[k * 3]));
+  }
+  return { zTop, zBot, half };
+}
+
+/** Highest surface point above (x, y) near the centreline region: the inner roof / hood height. */
+function topAt(g: SurfaceGrid, x: number, y: number, r = 0.12): number {
+  let best = -Infinity;
+  for (let k = 0; k < g.U * g.V; k++) {
+    if (Math.abs(g.pos[k * 3 + 1] - y) > r || Math.abs(g.pos[k * 3] - x) > r) continue;
+    best = Math.max(best, g.pos[k * 3 + 2]);
+  }
+  return best;
+}
+
+export function computeLayout(info: CageInfo, g: SurfaceGrid): CarLayout {
+  const P = info.values;
+  const n = (id: string) => num(P, id);
+  let min: Vec3 = [Infinity, Infinity, Infinity],
+    max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (let k = 0; k < g.pos.length; k += 3) {
+    min = [Math.min(min[0], g.pos[k]), Math.min(min[1], g.pos[k + 1]), Math.min(min[2], g.pos[k + 2])];
+    max = [Math.max(max[0], g.pos[k]), Math.max(max[1], g.pos[k + 1]), Math.max(max[2], g.pos[k + 2])];
+  }
+  const [fl, , rl] = info.wheels;
+  const [aF, aR] = info.arches;
+  const placement = str(P, 'layout.enginePlacement') as 'front' | 'mid' | 'rear';
+  const rhd = str(P, 'layout.driverSide') === 'rhd';
+  const rows = Math.round(n('layout.seatRows'));
+  const pins = info.pins;
+  const floorZ = info.zb(0);
+  const mid = sliceStats(g, -0.2, 0.2);
+  const innerHalf = Math.max(0.35, Math.min(aF.xIn, aR.xIn, mid.half - 0.08));
+
+  // cabin: firewall just behind the front wheels / cowl, to behind the last seat row
+  const firewall = Math.max(pins.cowl - 0.04, aF.y + aF.ra + 0.05);
+  const roofInner = (y: number) => topAt(g, 0, y) - 0.03;
+  const seatZ = floorZ + clamp(0.12 + 0.22 * (n('size.height') - 0.9), 0.1, 0.45);
+  const hipToHeel = 0.85;
+  const driverY = Math.min(firewall + hipToHeel + 0.1, (pins.header + pins.roofEnd) / 2);
+  const rowPitch = 0.82;
+  // usable width at shoulder height inside the greenhouse (narrow canopies, tumblehome)
+  const widthAt = (z0: number) => {
+    let h = 0;
+    for (let k = 0; k < g.U * g.V; k++) {
+      const y = g.pos[k * 3 + 1],
+        z = g.pos[k * 3 + 2];
+      if (Math.abs(y - driverY) > 0.15 || Math.abs(z - z0) > 0.05) continue;
+      h = Math.max(h, Math.abs(g.pos[k * 3]));
+    }
+    return h || innerHalf + 0.08;
+  };
+  const roofed = !info.open;
+  const shoulderHalf = roofed ? Math.min(widthAt(seatZ + 0.5), widthAt(seatZ + 0.62)) : innerHalf + 0.08;
+  const headHalf = roofed ? widthAt(Math.min(seatZ + 0.78, roofInner(driverY) - 0.05)) : innerHalf + 0.08;
+  const cabinHalf = Math.max(0.3, Math.min(innerHalf, shoulderHalf - 0.06, headHalf + 0.1));
+  const seatX = Math.min(0.38, Math.max(0.2, Math.min(innerHalf * 0.55, shoulderHalf - 0.28, headHalf - 0.13)));
+  const seats: Vec3[] = [];
+  for (let r = 0; r < rows; r++) {
+    const y = driverY + r * rowPitch;
+    const z = seatZ + r * 0.03;
+    const dx = rhd ? -seatX : seatX;
+    seats.push([dx, y, z], [-dx, y, z]);
+  }
+  const lastSeatY = driverY + (rows - 1) * rowPitch;
+  const cabinRear = lastSeatY + 0.35;
+  const cabinTop = info.open ? seatZ + 0.75 : Math.max(seatZ + 0.6, roofInner(driverY));
+  const cabin: Box3 = { min: [-cabinHalf, firewall, floorZ], max: [cabinHalf, cabinRear, cabinTop] };
+
+  const eyeZ = info.open ? seats[0][2] + 0.68 : Math.max(seats[0][2] + 0.4, Math.min(seats[0][2] + 0.68, roofInner(driverY) - 0.08));
+  const driverEye: Vec3 = [seats[0][0], driverY + 0.1, eyeZ];
+  const steeringWheel: Vec3 = [seats[0][0], driverY - 0.48, seats[0][2] + 0.38];
+
+  // engine bay and trunk
+  const bayHalf = Math.max(0.25, Math.min(aF.xIn, aR.xIn) - 0.02);
+  const hoodAt = (y: number) => topAt(g, 0, y, 0.15) - 0.04;
+  let engineBay: Box3;
+  let trunk: Box3;
+  const front0 = info.yF + 0.18,
+    rear1 = info.yR - 0.15;
+  if (placement === 'front') {
+    const y0 = Math.min(front0, firewall - 0.4);
+    engineBay = { min: [-bayHalf, y0, floorZ + 0.05], max: [bayHalf, firewall, Math.max(floorZ + 0.35, hoodAt((y0 + firewall) / 2))] };
+    const t0 = cabinRear + 0.02;
+    trunk = { min: [-bayHalf, Math.min(t0, rear1 - 0.25), floorZ + 0.08], max: [bayHalf, rear1, Math.max(floorZ + 0.35, info.heights.deck - 0.05)] };
+  } else if (placement === 'mid') {
+    const y0 = cabinRear + 0.02;
+    const y1 = Math.max(y0 + 0.5, aR.y + 0.35);
+    engineBay = { min: [-bayHalf, y0, floorZ + 0.05], max: [bayHalf, y1, Math.max(floorZ + 0.35, hoodAt((y0 + y1) / 2))] };
+    trunk = { min: [-bayHalf, front0, floorZ + 0.1], max: [bayHalf, Math.max(front0 + 0.25, firewall - 0.05), Math.max(floorZ + 0.3, hoodAt(firewall - 0.4))] };
+  } else {
+    const y0 = Math.max(cabinRear + 0.02, aR.y - 0.25);
+    const y1 = Math.max(y0 + 0.4, rear1);
+    engineBay = { min: [-bayHalf, y0, floorZ + 0.05], max: [bayHalf, y1, Math.max(floorZ + 0.35, hoodAt((y0 + y1) / 2))] };
+    trunk = { min: [-bayHalf, front0, floorZ + 0.1], max: [bayHalf, Math.max(front0 + 0.25, firewall - 0.05), Math.max(floorZ + 0.3, hoodAt(firewall - 0.4))] };
+  }
+
+  return {
+    length: max[1] - min[1],
+    width: max[0] - min[0],
+    height: max[2],
+    wheelbase: rl.y - fl.y,
+    frontAxleY: fl.y,
+    rearAxleY: rl.y,
+    trackFront: fl.x * 2,
+    trackRear: rl.x * 2,
+    wheelRadiusFront: fl.radius,
+    wheelRadiusRear: rl.radius,
+    wheelWidthFront: fl.width,
+    wheelWidthRear: rl.width,
+    hubZFront: fl.z,
+    hubZRear: rl.z,
+    floorZ,
+    engineBay,
+    cabin,
+    trunk,
+    seats,
+    driverEye,
+    steeringWheel,
+    enginePlacement: placement
+  };
+}

@@ -1,0 +1,210 @@
+# Body module (src/body)
+
+A subdivision-surface car body driven by ~110 sliders plus freeform sculpt, split into panels with gaps, glass,
+recesses and dark trim. Pure TypeScript (no three.js, no DOM): runs in Node tests and in the UI's Web Worker.
+
+```
+values ──► cage.ts (42 x 26 control cage + crease sharpness)
+             └─► subdiv.ts (Catmull-Clark, 2 levels preview / 3 export)
+                   └─► build.ts (+ sculpt offsets in local frames, wheel clearance push)
+                         ├─► panels.ts (cut loops, glass openings, recesses, trim regions in (u,v))
+                         │     └─► mesher.ts (field clipping → per-part meshes, gaps, flanges, seals, glass)
+                         ├─► surface.ts (BodySurface: pointAt / project / raycast / section)
+                         └─► layout.ts (CarLayout)
+```
+
+## Public API (src/body/index.ts)
+
+| Export | Notes |
+|---|---|
+| `BODY_TYPES` | coupe (default, first), hatchback, sedan, wagon, convertible, pickup, van, suv, supercar, prototype, kei |
+| `bodyParamDefs` | 112 ParamDefs in groups Layout, Size, Nose, Cabin, Rear, Sides, Arches, Underbody, Details, Panels |
+| `bodyPreset(type)` | full value set for a type (defaults + the type's deltas) |
+| `buildBody(design, opts?)` | `opts.quality: 'preview' \| 'export'` (export = one more subdivision level, ~4x triangles) |
+| `applyBrush(design, body, stroke)` | returns a new `SculptLayer` |
+| `moveCagePoints(design, body, indices, delta, symmetric)` | drags control-cage points (indices into `body.cage.positions / 3`), returns a `SculptLayer` |
+| `defaultCuts(design)` | the default `PanelCut`s; `design.body.cuts`, when non-empty, replaces them |
+| `BrushKind`, `BrushStroke` | as in the stub |
+| `SCULPT_TOPOLOGY`, `TAIL_TYPES` | additions: the current sculpt topology id; the tail type ids |
+
+No contract changes were needed.
+
+## Coordinates and surface parameters
+
+BeamNG convention: metres, +Z up, ground z = 0, car faces −Y, y = 0 at mid-wheelbase, +X = left.
+
+`u` and `v` are fixed per cage station / ring index (part of the topology), frozen from the reference coupe:
+
+* `u ≈ (y − front) / length` (0 = nose, 1 = tail); the nose and tail faces occupy u ∈ [0, 0.02] and [0.98, 1].
+* `v` = angle around the section centre: 0 bottom centreline, ≈0.25 left side (+x), 0.5 roof centreline,
+  ≈0.75 right side; `v` and `1 − v` are mirror images. Rows: 0.09 floor, ~0.14 arch lip / sill, ~0.18 rocker,
+  ~0.23 character line, ~0.28 beltline, ~0.35 roof rail, 0.5 roof.
+
+Because `u`/`v` are attached to the cage, a fixture anchored at (u, v) or a cut line follows slider changes.
+
+## Representation
+
+### Control cage (cage.ts)
+
+* **42 stations × 26 ring points**, open along the car, periodic around it. Ring index m: 0 bottom centre,
+  1..12 rows k1..k12 on the left, 13 roof centre, 14..25 mirrored right rows.
+* **Rows** have fixed roles: k0–k2 floor, k3 sill bottom, **k4 sill corner / arch lip**, k5 rocker / door
+  bottom, **k6 character line**, k7 shoulder, **k8 beltline / fender top**, k9 glass base / hood or deck edge,
+  k10 glass middle, **k11 roof rail / A-pillar**, k12 roof side, k13 roof centre.
+* **Stations** have fixed roles on two "plans":
+  * the *lower plan* is pinned to the wheels: nose cap (0–2), overhang, arch support, **7 arch stations** whose
+    lip row follows the arch outline by arc length (vertical segments, superellipse top), support, middle,
+    rear arch (same), tail cap (39–41);
+  * the *upper plan* is pinned to the cabin: hood front (3), **cowl (15)**, **header (18)**, **roof end (26)**,
+    **deck start (30)**, tail top (38).
+  Rows k0–k5 use the lower plan, k8–k13 the upper plan, k6/k7 blend. So a van can put its windscreen over the
+  front wheels without any topology change.
+* **One topology for all body types.** Types differ by values and a few switches that change what the upper rows
+  do per station: *top surface* (hood / deck), *greenhouse* (glass and roof), *tub* (open cockpit for
+  `layout.roof = open`, pickup bed for `rear.tailType = bed`; the rows dive into the tub). Box/wagon tails run the
+  greenhouse out to the tail face.
+* **Caps**: the first/last three stations shrink each ring onto the vertical centreline (flat front/rear face with
+  plan-view corner radius, lean, bluntness and a side-view top-edge bend). Face rows stay horizontal.
+* **Wheel wells**: at arch stations the lip row (k4) runs over the tyre at `radius + wheelGap`, the row below
+  (k3) is the well ceiling at the liner's inner x (+`wellDepth` for suspension travel) and k2 drops to the floor:
+  the well liner is part of the surface, so the shell is closed and you cannot look into the body. Rows above the
+  lip lift smoothly over the arch; everything outboard of the liner stays above the well ceiling (fender humps on
+  low hoods). Arch flares can auto-grow to cover wide tyres.
+
+### Subdivision (subdiv.ts)
+
+On a regular grid Catmull-Clark is exactly the tensor product of the 1D cubic B-spline rules, so refinement is
+two separable passes per level. The open ends use the boundary rule. **Creases are per vertex and per
+direction** (`sharpV`: the row through the vertex, e.g. beltline, character line, arch lip, glass base, roof rail;
+`sharpU`: the station ring through it, e.g. cowl, header, ducktail, arch ends), semi-sharp with fractional
+blending and decrement per level, as in CC semi-sharp creases. Crease strengths come from sliders
+(`shoulderSharpness`, `charSharpness`, `lipSharpness`, `creaseSharpness` global multiplier, `headerRadius` ...).
+Preview: level 2 (165 × 104 vertices). Export: level 3.
+
+### Wheel clearance (grid.ts `pushClear`)
+
+After sculpting, every vertex is pushed out of the tyre in all clearance poses: straight, steered ±12°/±24°
+(front), and at bump travel. The same push runs over the final mesh vertices (cut points interpolated along cell
+edges could otherwise dip a few mm into a tyre). Tests check every body type at ride height, ±22° steer and
+20 mm bump.
+
+## Sliders
+
+Units are SI (metres, degrees); small lengths display in mm (`displayScale`). Vertical shape values are measured
+from the floor, so ride height lifts the whole body (wheels and arches stay with the hubs). Hard limits are wide;
+`softMin/softMax` mark the realistic range.
+
+- **Layout** (8): `enginePlacement`, `driverSide`, `doors` (2/4/none), `doorStyle` (conventional/gullwing/scissor),
+  `seatRows`, `roof` (hardtop/open), `lowerTrim` (black sills and lower bumpers), `twoToneRoof` (paint2)
+- **Size** (10): `length`, `width`, `height` (floor to roof), `wheelbase`, `frontOverhang` (rear overhang is the
+  rest), `trackFront`, `trackRear`, `rideHeight`, `rake`, `rearWidth`
+- **Nose** (14): `height` (nose tip), `length` (taper length), `bluntness`, `hoodSlope`, `hoodBulge`, `hoodCamber`,
+  `fenderPeak`, `grilleSize`, `grilleHeight`, `intakeSize`, `splitter`, `planTaper`, `faceLean`, `chin`
+- **Cabin** (19): `windscreenAngle`, `aPillar` (windscreen base from the front axle), `position`, `roofLength`,
+  `roofCrown`, `roofCamber`, `roofWidth`, `roofTaper`, `tumblehome`, `baseWidth`, `bPillar`, `aPillarWidth`,
+  `bPillarWidth`, `cPillarWidth`, `sideGlassCurve`, `windscreenCurve`, `cowlRise`, `headerRadius`, `quarterWindow`
+- **Rear** (16): `tailType` (fastback/notchback/hatch/kammback/wagon/bed/box), `windowAngle`, `deckHeight`,
+  `deckLength` (minimum), `ducktail`, `taper`, `tailLength`, `tailDrop`, `bumperHeight`, `faceLean`, `chin`,
+  `tailHeight`, `bluntness`, `haunch`, `deckCamber`, `bedDepth`
+- **Sides** (16): `beltline`, `beltRise`, `shoulderWidth`, `shoulderDrop`, `shoulderSharpness`, `charHeight`,
+  `charDepth`, `charSharpness`, `charRise`, `doorCurvature`, `sillHeight`, `sillFlare`, `sideIntake`,
+  `intakeLength`, `waist`, `tuckUnder`
+- **Arches** (9): `flareFront`, `flareRear`, `shape` (round/square/flattop), `lipSharpness`, `wheelGap`, `band`,
+  `wellDepth`, `steerClearance`, `autoCover`
+- **Underbody** (6): `floorTuck`, `flatness`, `frontLip`, `diffuserAngle`, `diffuserLength`, `rearLip`
+- **Details** (8): `cornerFront`, `cornerRear`, `creaseSharpness`, `panelGap`, `edgeTop`, `edgeTopRear`,
+  `grilleDepth`, `flangeDepth`
+- **Panels** (6): `doorFront`, `doorRear`, `doorBottom`, `bumperLineFront`, `trunkFace`, `frameless`
+
+Over-constrained inputs are resolved, not rejected: roof length + rear window angle place the rear glass and
+`deckLength` acts as a minimum (the glass steepens); pins (cowl, header, roof end, deck start, tail top) are kept
+ordered; a too-short length grows to wheelbase + minimal overhangs. Each case adds a warning.
+
+## Sculpt
+
+* Stored in `design.body.sculpt` at **subdivision level 2** (165 × 104 vertices). `offsets[vertexIndex] =
+  [along normal, along u-tangent, along v-tangent]` in metres, in the local frame of the **unsculpted** surface.
+  When sliders change, the offsets are re-applied in the new frames, so sculpt follows the shape (tested with a
+  wheelbase change). Export (level 3) upsamples the offsets bilinearly in grid space.
+* `topology` = `cw-body-1:42x26:L2`. A layer with another topology is ignored with a warning.
+* Brushes work in world space with a spherical falloff `(1 − (d/r)²)²` around the 3D hit point, so they behave the
+  same from any camera angle and across panel seams. `symmetric` applies the mirrored stroke too.
+  * `grab`: moves by `delta` (call with the design/body from the stroke start and the cumulative delta)
+  * `inflate` / invert deflate: along the vertex normal
+  * `smooth` / invert sharpen: toward the 4-neighbour average
+  * `flatten` / invert: toward the weighted average plane
+  * `pinch` / invert spread: tangentially toward the hit point
+  * `crease` / invert ridge: pinch plus a groove along the stroke normal
+  Vertices facing away from the stroke (normal · stroke normal < −0.3) are skipped (e.g. the far side of a thin
+  lip). A dab takes < 3 ms on the default car.
+* `moveCagePoints` refines a displacement on the cage with the same creased subdivision (it is linear) and stores
+  the result as sculpt, so the cage handles move the surface smoothly. `body.cage.positions` shows the handles
+  moved by the sculpt (approximately).
+
+## Panels
+
+* `defaultCuts(design)` gives closed loops in (u, v): `hood`, `trunk` (deck lid for notchback/open/long-deck
+  fastback, hatch/tailgate from the roof end for hatch/kammback/wagon/box/short fastback, bed tailgate hinged at
+  the bottom for pickups), `door_FL`/`door_FR` (+ `door_RL`/`door_RR` with 4 doors; none for `doors = none`),
+  `bumper_F`, `bumper_R`, `fender_FL`, `fender_FR`. Door and window edges given in metres along the car are
+  converted with a probe over the unsculpted surface. Segments on the domain border (u = 0/1, v = 0/1) are seams,
+  not cuts, so bumpers can wrap the whole nose/tail.
+* **Ids**: `PanelCut.id` = `PanelInfo.id` = `MeshData.part`. Default cuts are per side (`side: 'L' | 'R' | 'C'`).
+  A user cut with `side: 'LR'` is mirrored to both sides as two panels `<id>L` and `<id>R` (so `door_F` + LR
+  gives `door_FL` / `door_FR`).
+* **Mesher**: every region becomes a signed distance field (metres, local surface metric) at the grid vertices;
+  cells are clipped along the level sets, cut points are shared between neighbouring cells (watertight). Order:
+  glass openings (removed, with a dark 22 mm seal flange), panels (inside the loop shrunk by gap/2 → panel; a band
+  of width `panelGap` sunk by `flangeDepth` with a dark floor; both edges get return flanges down to the floor, so
+  there is no see-through hole), recesses (grille/intakes/side intakes sunk with walls), materials (black underbody,
+  wheel-well liners, optional lower trim, two-tone roof). Cells not crossed by any line take a fast path.
+* Glass panes are the openings enlarged by 14 mm and inset 8 mm below the skin, so their edges hide under the seal
+  flanges. Door windows belong to their door part; windscreen, rear window (unless inside the hatch/tailgate
+  loop) and quarter windows are part `glass`.
+* **Hinges** (`PanelInfo.hingeAxis`, points 2 cm inside the skin): doors at their front edge; `rear` at the rear
+  edge (hood at the windscreen); `top` at the front edge of a lid; `bottom` along the lower edge (bed tailgate);
+  `gullwing` along the roof centreline over the door; `scissor` a transverse axis at the door's front lower corner.
+
+### Mesh names and parts
+
+`body_shell` (paint), `body_trim` (underbody, liners, lower trim), `body_gaps` (gap floors), `body_seal`
+(window seals, recess walls), `body_recess`; per panel `<part>_skin`, `<part>_trim`, `<part>_seal`,
+`<part>_recess`, `<part>_paint2`; glass `glass_windscreen`, `glass_rear`, `glass_side_FL` …, `glass_quarter_L/R`.
+Normals are smooth with splits where adjacent faces meet at more than 32° (crisp creases); UVs are the surface
+(u, v).
+
+## BodySurface and CarLayout
+
+* `pointAt(u, v)`: bilinear on the final grid (position and normal). `project(p)`: closest point via a uniform
+  bucket grid over the quads (built lazily). `raycast`: 3D DDA through the buckets, nearest hit, two-sided.
+  `section(y, n)`: crossing of each v-line with the plane y, resampled to n points by v; null outside the length.
+  All on the final (sculpted, clearance-pushed) surface before panel gaps.
+* `CarLayout`: measured length/width/height; axles, tracks and tyre sizes from `tireDims`; hub heights = tyre
+  radius; floorZ = ride height; engine bay ahead of the firewall (front), behind the seats (mid) or behind the rear
+  axle (rear); trunk accordingly (frunk for mid/rear); cabin box and seats sized to the greenhouse at shoulder and
+  head height (driver on +x for LHD); driver eye under the roof; steering wheel ahead of the driver.
+
+## Performance (Node, this machine)
+
+* `buildBody` default coupe, preview: ~36–45 ms median (cage+subdivision 3 ms, mesher ~30 ms). Export: ~160 ms.
+* `applyBrush`: 0.3–2 ms per dab; `moveCagePoints`: ~1 ms.
+
+## Checking the looks
+
+`npx vite-node scripts/snapshot-body.ts [types…] [--bare] [--wire] [--view=q3|side|front|rear|r3|top|dx,dy,dz,y,z,zoom]`
+renders `out/snapshots/<type>.png` (3/4 front, side, 3/4 rear, top) with Playwright's Chromium and three.js; by
+default it adds the parts module's wheels, default fixtures and interior.
+
+## Known limitations
+
+* The topology is fixed: no extra rows for very complex surfacing (e.g. separate headlight pods, multiple
+  character lines, open-wheel bodies). Sculpt and the cage tool cover local changes.
+* Cut lines follow the grid smoothly but sharp loop corners are slightly chamfered at the cell scale (~2–4 cm).
+* Panel gaps use the local surface metric without shear, so gap widths vary a little on strongly sheared areas
+  (where the lower and upper station plans diverge, e.g. cab-forward vans).
+* The cage handle positions shown after sculpting are approximate (scaled response of the matching fine vertex).
+* Sculpt is stored at level 2; detail finer than ~3 cm is not representable.
+* Default fixture anchors in src/parts were tuned on the mock surface; with this body a few of them (e.g. the
+  plates at u = 0/1, v = 0 on the lower lip) sit at odd spots. Placing fixtures with `surface.project`/`raycast`
+  from layout points would fix that on the parts side.
+* Wheel size comes from the design's wheel values; the body presets do not change wheel sizes.

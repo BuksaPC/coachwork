@@ -1,0 +1,323 @@
+/**
+ * Body sliders (ParamDefs) and the body-type presets. Values are stored in SI units (metres, degrees) and shown
+ * through `unit`/`displayScale`. Hard limits are wide on purpose; soft ranges only drive "unrealistic" warnings.
+ * Vertical shape values are measured from the body floor (so ride height lifts the whole body).
+ */
+import type { Values } from '../core/design';
+import type { ParamDef } from '../core/params';
+
+export const BODY_TYPES: { id: string; label: string }[] = [
+  { id: 'coupe', label: 'Coupe' },
+  { id: 'hatchback', label: 'Hatchback' },
+  { id: 'sedan', label: 'Sedan' },
+  { id: 'wagon', label: 'Wagon' },
+  { id: 'convertible', label: 'Convertible' },
+  { id: 'pickup', label: 'Pickup' },
+  { id: 'van', label: 'Van' },
+  { id: 'suv', label: 'SUV' },
+  { id: 'supercar', label: 'Supercar' },
+  { id: 'prototype', label: 'Prototype (endurance racer)' },
+  { id: 'kei', label: 'Kei car' }
+];
+
+type N = { id: string; label: string; min: number; max: number; step: number; default: number; unit?: string; displayScale?: number; softMin?: number; softMax?: number; help?: string; advanced?: boolean; visible?: (v: Values) => boolean };
+
+const group = (name: string, items: (N | ParamDef)[]): ParamDef[] =>
+  items.map((p) => ('kind' in p ? { ...p, group: name } : ({ kind: 'number', group: name, ...p } as ParamDef)));
+
+const m = (id: string, label: string, min: number, max: number, def: number, soft?: [number, number], help?: string): N => ({
+  id, label, min, max, step: 0.01, default: def, unit: 'm', softMin: soft?.[0], softMax: soft?.[1], help
+});
+const mm = (id: string, label: string, min: number, max: number, def: number, soft?: [number, number], help?: string): N => ({
+  id, label, min, max, step: 0.001, default: def, unit: 'mm', displayScale: 1000, softMin: soft?.[0], softMax: soft?.[1], help
+});
+const deg = (id: string, label: string, min: number, max: number, def: number, soft?: [number, number], help?: string): N => ({
+  id, label, min, max, step: 0.5, default: def, unit: '°', softMin: soft?.[0], softMax: soft?.[1], help
+});
+const pct = (id: string, label: string, min: number, max: number, def: number, soft?: [number, number], help?: string): N => ({
+  id, label, min, max, step: 0.01, default: def, unit: '%', displayScale: 100, softMin: soft?.[0], softMax: soft?.[1], help
+});
+const sharp = (id: string, label: string, def: number, help?: string): N => ({ id, label, min: 0, max: 4, step: 0.05, default: def, help });
+const adv = (p: N): N => ({ ...p, advanced: true });
+const choice = (id: string, label: string, options: [string, string][], def: string, help?: string): ParamDef => ({
+  kind: 'choice', id, label, group: '', options: options.map(([value, l]) => ({ value, label: l })), default: def, help
+});
+const flag = (id: string, label: string, def: boolean, help?: string): ParamDef => ({ kind: 'boolean', id, label, group: '', default: def, help });
+
+export const TAIL_TYPES = ['fastback', 'notchback', 'hatch', 'kammback', 'wagon', 'bed', 'box'] as const;
+export type TailType = (typeof TAIL_TYPES)[number];
+
+export const bodyParamDefs: ParamDef[] = [
+  ...group('Size', [
+    m('size.length', 'Length', 2.2, 7.5, 4.45, [2.9, 5.8]),
+    m('size.width', 'Width', 1.2, 2.8, 1.84, [1.42, 2.1]),
+    m('size.height', 'Height (floor to roof)', 0.6, 2.8, 1.2, [0.8, 2.1], 'Overall height is this plus the ride height'),
+    m('size.wheelbase', 'Wheelbase', 1.4, 4.5, 2.65, [1.9, 3.6]),
+    m('size.frontOverhang', 'Front overhang', 0.25, 2.0, 0.9, [0.45, 1.25], 'Rear overhang = length - wheelbase - front overhang'),
+    m('size.trackFront', 'Track front', 1.0, 2.4, 1.58, [1.25, 1.8]),
+    m('size.trackRear', 'Track rear', 1.0, 2.4, 1.6, [1.25, 1.8]),
+    m('size.rideHeight', 'Ride height (floor)', 0.03, 0.6, 0.13, [0.07, 0.32]),
+    deg('size.rake', 'Rake (nose down)', -4, 4, 0.3, [-1.5, 2]),
+    pct('size.rearWidth', 'Rear width', 0.75, 1.2, 1.0, [0.92, 1.08], 'Body width at the rear axle relative to the front')
+  ]),
+  ...group('Layout', [
+    choice('layout.enginePlacement', 'Engine placement', [['front', 'Front'], ['mid', 'Mid'], ['rear', 'Rear']], 'front'),
+    choice('layout.driverSide', 'Driver side', [['lhd', 'Left-hand drive'], ['rhd', 'Right-hand drive']], 'lhd'),
+    choice('layout.doors', 'Doors', [['2', '2 doors'], ['4', '4 doors'], ['none', 'No doors']], '2'),
+    choice('layout.doorStyle', 'Door opening', [['conventional', 'Conventional'], ['gullwing', 'Gullwing'], ['scissor', 'Scissor']], 'conventional'),
+    { id: 'layout.seatRows', label: 'Seat rows', min: 1, max: 3, step: 1, default: 2, softMax: 3 },
+    choice('layout.roof', 'Roof', [['hardtop', 'Fixed roof'], ['open', 'Open (no roof)']], 'hardtop'),
+    flag('layout.lowerTrim', 'Black lower trim', false, 'Sills and lower bumpers in black plastic'),
+    flag('layout.twoToneRoof', 'Two-tone roof', false, 'Roof in the secondary paint colour')
+  ]),
+  ...group('Nose', [
+    m('nose.height', 'Nose tip height', 0.05, 1.4, 0.33, [0.15, 0.8], 'Height of the forward-most point of the nose above the floor'),
+    m('nose.length', 'Nose taper length', 0.1, 2.0, 0.7, [0.3, 1.2]),
+    pct('nose.bluntness', 'Bluntness', 0, 1, 0.45, undefined, 'Flat face (100%) or pointed nose (0%)'),
+    deg('nose.hoodSlope', 'Hood slope', -10, 45, 7.5, [0, 25]),
+    mm('nose.hoodBulge', 'Hood bulge', -0.05, 0.2, 0.015, [0, 0.08]),
+    mm('nose.hoodCamber', 'Hood camber', 0, 0.2, 0.035),
+    mm('nose.fenderPeak', 'Fender peak height', -0.08, 0.3, 0.025, [-0.02, 0.16], 'How far the fender tops rise above the hood edge'),
+    pct('nose.grilleSize', 'Grille opening', 0, 1, 0.5),
+    pct('nose.grilleHeight', 'Grille position', 0, 1, 0.5),
+    pct('nose.intakeSize', 'Lower intake', 0, 1, 0.45),
+    mm('nose.splitter', 'Splitter lip', 0, 0.2, 0.0, [0, 0.1]),
+    pct('nose.planTaper', 'Plan-view taper', 0, 0.5, 0.14, [0, 0.3]),
+    deg('nose.faceLean', 'Upper face lean', -20, 70, 32),
+    deg('nose.chin', 'Chin undercut', -10, 70, 30)
+  ]),
+  ...group('Cabin', [
+    deg('cabin.windscreenAngle', 'Windscreen angle', 12, 88, 27, [16, 70], 'Measured from horizontal'),
+    m('cabin.aPillar', 'Windscreen base (from front axle)', -2.0, 3.0, 0.7, [-0.6, 1.6]),
+    m('cabin.position', 'Cabin fore/aft', -1.5, 1.5, 0),
+    m('cabin.roofLength', 'Roof length', 0.05, 4.0, 0.85, [0.3, 3.4]),
+    mm('cabin.roofCrown', 'Roof arch', 0, 0.3, 0.045),
+    mm('cabin.roofCamber', 'Roof crown (sideways)', 0, 0.25, 0.055),
+    pct('cabin.roofWidth', 'Roof width', 0.3, 1.3, 0.94, [0.6, 1.1]),
+    pct('cabin.roofTaper', 'Roof taper (rear)', -0.2, 0.5, 0.05),
+    deg('cabin.tumblehome', 'Tumblehome', -15, 50, 22, [5, 35], 'Inward lean of the side glass'),
+    pct('cabin.baseWidth', 'Greenhouse base width', 0.3, 1.0, 0.96, [0.5, 1.0]),
+    pct('cabin.bPillar', 'B-pillar position', 0.15, 0.9, 0.55),
+    mm('cabin.aPillarWidth', 'A-pillar thickness', 0.02, 0.3, 0.07),
+    mm('cabin.bPillarWidth', 'B-pillar thickness', 0.0, 0.35, 0.08),
+    mm('cabin.cPillarWidth', 'C-pillar thickness', 0.02, 0.8, 0.12),
+    mm('cabin.sideGlassCurve', 'Side glass curvature', -0.03, 0.08, 0.012),
+    mm('cabin.windscreenCurve', 'Windscreen bow', -0.05, 0.15, 0.02),
+    mm('cabin.cowlRise', 'Cowl rise', -0.05, 0.2, 0.025),
+    pct('cabin.headerRadius', 'Header roundness', 0, 1, 0.5),
+    flag('cabin.quarterWindow', 'Rear quarter window', true)
+  ]),
+  ...group('Rear', [
+    choice('rear.tailType', 'Tail', TAIL_TYPES.map((t) => [t, t[0].toUpperCase() + t.slice(1)] as [string, string]), 'fastback'),
+    deg('rear.windowAngle', 'Rear window angle', 5, 90, 22, [10, 85], 'Measured from horizontal'),
+    m('rear.deckHeight', 'Deck height', 0.2, 2.0, 0.76, [0.35, 1.6]),
+    m('rear.deckLength', 'Deck length (min)', 0, 2.0, 0.12),
+    mm('rear.ducktail', 'Ducktail', -0.05, 0.2, 0.02, [0, 0.1]),
+    pct('rear.taper', 'Rear plan taper', 0, 0.5, 0.1, [0, 0.3], 'Boat-tail narrowing toward the tail'),
+    m('rear.tailLength', 'Rear taper length', 0.1, 2.0, 0.6),
+    mm('rear.tailDrop', 'Deck drop toward tail', -0.1, 0.4, 0.0),
+    m('rear.bumperHeight', 'Rear bumper line', 0.1, 1.2, 0.36),
+    deg('rear.faceLean', 'Tail face lean', -20, 70, 12),
+    deg('rear.chin', 'Rear undercut', -10, 70, 30),
+    m('rear.tailHeight', 'Tail tip height', 0.05, 1.6, 0.5, undefined, 'Height of the rear-most point above the floor'),
+    pct('rear.bluntness', 'Tail bluntness', 0, 1, 0.75),
+    mm('rear.haunch', 'Rear haunch height', -0.08, 0.3, 0.015),
+    mm('rear.deckCamber', 'Deck camber', 0, 0.2, 0.03),
+    { ...m('rear.bedDepth', 'Bed depth', 0.15, 1.2, 0.48), visible: (v: Values) => v['rear.tailType'] === 'bed' }
+  ]),
+  ...group('Sides', [
+    m('sides.beltline', 'Beltline height', 0.2, 1.8, 0.76, [0.4, 1.2], 'Bottom edge of the side glass, above the floor'),
+    mm('sides.beltRise', 'Beltline rise to rear', -0.3, 0.4, 0.04),
+    mm('sides.shoulderWidth', 'Shoulder bulge', -0.06, 0.15, 0.015),
+    m('sides.shoulderDrop', 'Shoulder line below beltline', 0.0, 0.5, 0.09),
+    sharp('sides.shoulderSharpness', 'Shoulder crease', 1.4),
+    m('sides.charHeight', 'Character line height', 0.1, 1.4, 0.48),
+    mm('sides.charDepth', 'Character line depth', -0.05, 0.08, 0.008),
+    sharp('sides.charSharpness', 'Character line crease', 2),
+    mm('sides.charRise', 'Character line rise to rear', -0.3, 0.4, 0.05),
+    mm('sides.doorCurvature', 'Side curvature', -0.05, 0.3, 0.08, undefined, 'How much the lower side tucks under'),
+    m('sides.sillHeight', 'Sill height', 0.04, 0.8, 0.2),
+    mm('sides.sillFlare', 'Sill flare', -0.08, 0.15, 0.0),
+    mm('sides.sideIntake', 'Side intake depth', 0, 0.25, 0.0, [0, 0.15]),
+    m('sides.intakeLength', 'Side intake length', 0.1, 1.5, 0.55),
+    mm('sides.waist', 'Waist (coke bottle)', -0.05, 0.15, 0.0),
+    mm('sides.tuckUnder', 'Lower tuck-under', -0.05, 0.25, 0.06)
+  ]),
+  ...group('Arches', [
+    mm('arches.flareFront', 'Arch flare front', -0.02, 0.3, 0.012, [0, 0.12]),
+    mm('arches.flareRear', 'Arch flare rear', -0.02, 0.3, 0.02, [0, 0.12]),
+    choice('arches.shape', 'Arch shape', [['round', 'Round'], ['square', 'Square'], ['flattop', 'Flat top']], 'round'),
+    sharp('arches.lipSharpness', 'Arch lip crease', 2.5),
+    mm('arches.wheelGap', 'Wheel gap', 0.008, 0.3, 0.035, [0.015, 0.1], 'Gap between tyre top and arch at design ride height'),
+    mm('arches.band', 'Arch band', 0.02, 0.35, 0.05),
+    adv(mm('arches.wellDepth', 'Well extra height', 0.02, 0.25, 0.06, undefined, 'Room for suspension travel above the tyre')),
+    adv(mm('arches.steerClearance', 'Steering clearance', 0, 0.25, 0.07)),
+    flag('arches.autoCover', 'Flare to cover wide tyres', true)
+  ]),
+  ...group('Underbody', [
+    mm('under.floorTuck', 'Floor centre raise', -0.05, 0.2, 0.02),
+    pct('under.flatness', 'Floor flatness', 0, 1, 0.8),
+    m('under.frontLip', 'Front underside rise', 0, 0.6, 0.07),
+    deg('under.diffuserAngle', 'Diffuser angle', 0, 30, 5, [0, 18]),
+    m('under.diffuserLength', 'Diffuser length', 0, 2.0, 0.55),
+    m('under.rearLip', 'Rear underside rise', 0, 0.8, 0.14)
+  ]),
+  ...group('Details', [
+    m('details.cornerFront', 'Front corner radius', 0.02, 1.2, 0.4),
+    m('details.cornerRear', 'Rear corner radius', 0.02, 1.2, 0.26),
+    { id: 'details.creaseSharpness', label: 'Crease sharpness (all)', min: 0, max: 2, step: 0.05, default: 1 },
+    mm('details.panelGap', 'Panel gap', 0.001, 0.025, 0.0045, [0.002, 0.008]),
+    m('details.edgeTop', 'Nose top edge radius', 0.01, 0.5, 0.08),
+    m('details.edgeTopRear', 'Tail top edge radius', 0.01, 0.5, 0.08),
+    mm('details.grilleDepth', 'Grille recess depth', 0, 0.2, 0.05),
+    adv(mm('details.flangeDepth', 'Panel flange depth', 0.004, 0.06, 0.014))
+  ]),
+  ...group('Panels', [
+    m('panels.doorFront', 'Door front edge offset', -0.4, 0.4, 0),
+    m('panels.doorRear', 'Door rear edge offset', -0.6, 0.6, 0),
+    pct('panels.doorBottom', 'Door bottom line', 0, 1, 0.55),
+    pct('panels.bumperLineFront', 'Front bumper line', 0, 1, 0.55),
+    pct('panels.trunkFace', 'Lid reach down the tail', 0, 1, 0.55),
+    flag('panels.frameless', 'Frameless door glass', false, 'Doors end at the beltline; glass stays with the door')
+  ])
+];
+
+// ---------------------------------------------------------------------------------------------------------------
+// Presets: deltas from the defaults (the defaults are the coupe).
+
+const PRESETS: Record<string, Values> = {
+  coupe: {},
+  hatchback: {
+    'size.length': 4.1, 'size.width': 1.77, 'size.height': 1.32, 'size.wheelbase': 2.58, 'size.frontOverhang': 0.84,
+    'size.trackFront': 1.53, 'size.trackRear': 1.52, 'size.rideHeight': 0.14, 'layout.doors': '4',
+    'nose.height': 0.42, 'nose.hoodSlope': 9, 'nose.fenderPeak': 0.012, 'nose.faceLean': 24, 'nose.bluntness': 0.62,
+    'cabin.windscreenAngle': 30, 'cabin.aPillar': 0.56, 'cabin.roofLength': 1.45, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 18,
+    'cabin.cPillarWidth': 0.2, 'cabin.bPillar': 0.52,
+    'rear.tailType': 'hatch', 'rear.windowAngle': 58, 'rear.deckHeight': 0.8, 'rear.deckLength': 0.02, 'rear.faceLean': 4,
+    'rear.tailHeight': 0.55, 'rear.bluntness': 0.88, 'rear.bumperHeight': 0.38, 'rear.ducktail': 0.01, 'rear.taper': 0.05,
+    'sides.beltline': 0.76, 'sides.beltRise': 0.06, 'sides.charHeight': 0.52, 'sides.sillHeight': 0.2,
+    'details.cornerFront': 0.3, 'details.cornerRear': 0.18, 'details.edgeTopRear': 0.05, 'layout.lowerTrim': true
+  },
+  sedan: {
+    'size.length': 4.8, 'size.width': 1.84, 'size.height': 1.3, 'size.wheelbase': 2.84, 'size.frontOverhang': 0.93,
+    'size.rideHeight': 0.14, 'layout.doors': '4', 'layout.seatRows': 2,
+    'nose.height': 0.4, 'nose.hoodSlope': 5, 'nose.faceLean': 20,
+    'cabin.windscreenAngle': 28, 'cabin.aPillar': 0.74, 'cabin.roofLength': 1.05, 'cabin.roofCrown': 0.04, 'cabin.tumblehome': 20,
+    'cabin.cPillarWidth': 0.16, 'cabin.bPillar': 0.5,
+    'rear.tailType': 'notchback', 'rear.windowAngle': 26, 'rear.deckHeight': 0.82, 'rear.deckLength': 0.42, 'rear.ducktail': 0.015,
+    'rear.tailHeight': 0.56, 'rear.bumperHeight': 0.42,
+    'sides.beltline': 0.76, 'sides.beltRise': 0.05, 'sides.charHeight': 0.53, 'sides.sillHeight': 0.2
+  },
+  wagon: {
+    'nose.faceLean': 22,
+    'size.length': 4.8, 'size.width': 1.84, 'size.height': 1.36, 'size.wheelbase': 2.84, 'size.frontOverhang': 0.93,
+    'size.rideHeight': 0.14, 'layout.doors': '4',
+    'nose.height': 0.4, 'nose.hoodSlope': 5,
+    'cabin.windscreenAngle': 29, 'cabin.aPillar': 0.72, 'cabin.roofLength': 2.15, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 18,
+    'cabin.cPillarWidth': 0.1, 'cabin.bPillar': 0.4, 'cabin.roofTaper': 0.06,
+    'rear.tailType': 'wagon', 'rear.windowAngle': 68, 'rear.deckHeight': 0.78, 'rear.deckLength': 0.02, 'rear.faceLean': 6,
+    'rear.tailHeight': 0.55, 'rear.bluntness': 0.9, 'rear.bumperHeight': 0.4,
+    'sides.beltline': 0.76, 'sides.beltRise': 0.03, 'sides.charHeight': 0.53, 'sides.sillHeight': 0.2,
+    'details.cornerRear': 0.16, 'details.edgeTopRear': 0.05
+  },
+  convertible: {
+    'layout.roof': 'open', 'size.height': 1.12, 'size.length': 4.4, 'size.wheelbase': 2.55,
+    'cabin.windscreenAngle': 27, 'cabin.aPillar': 0.78, 'cabin.roofLength': 1.1,
+    'rear.tailType': 'notchback', 'rear.deckHeight': 0.74, 'rear.deckLength': 0.7, 'rear.windowAngle': 30,
+    'sides.beltline': 0.68, 'layout.seatRows': 1, 'nose.hoodSlope': 7
+  },
+  pickup: {
+    'size.length': 5.35, 'size.width': 1.98, 'size.height': 1.55, 'size.wheelbase': 3.3, 'size.frontOverhang': 0.92,
+    'size.trackFront': 1.68, 'size.trackRear': 1.68, 'size.rideHeight': 0.25, 'layout.doors': '4',
+    'nose.height': 0.6, 'nose.hoodSlope': 3, 'nose.bluntness': 0.9, 'nose.faceLean': 6, 'nose.chin': 20, 'nose.fenderPeak': 0.0,
+    'nose.hoodCamber': 0.02, 'nose.planTaper': 0.03, 'nose.grilleSize': 0.8, 'nose.length': 0.4,
+    'cabin.windscreenAngle': 33, 'cabin.aPillar': 1.0, 'cabin.roofLength': 1.45, 'cabin.roofCrown': 0.02, 'cabin.tumblehome': 10,
+    'cabin.cPillarWidth': 0.08, 'cabin.bPillar': 0.5, 'cabin.roofCamber': 0.025,
+    'rear.tailType': 'bed', 'rear.deckHeight': 0.96, 'rear.bedDepth': 0.5, 'rear.taper': 0.0, 'rear.faceLean': 0,
+    'rear.bluntness': 1, 'rear.tailHeight': 0.6, 'rear.bumperHeight': 0.3, 'rear.ducktail': 0,
+    'sides.beltline': 0.96, 'sides.beltRise': 0, 'sides.charHeight': 0.61, 'sides.sillHeight': 0.21, 'sides.shoulderDrop': 0.12,
+    'sides.doorCurvature': 0.02, 'sides.tuckUnder': 0.02, 'sides.charRise': 0,
+    'arches.shape': 'flattop', 'arches.flareFront': 0.03, 'arches.flareRear': 0.03, 'arches.wheelGap': 0.06,
+    'under.frontLip': 0.12, 'under.diffuserAngle': 0, 'under.rearLip': 0.16,
+    'details.cornerFront': 0.14, 'details.cornerRear': 0.06, 'details.edgeTop': 0.06, 'details.edgeTopRear': 0.03,
+    'layout.lowerTrim': true
+  },
+  van: {
+    'size.length': 5.0, 'size.width': 1.96, 'size.height': 1.85, 'size.wheelbase': 3.25, 'size.frontOverhang': 0.95,
+    'size.trackFront': 1.68, 'size.trackRear': 1.68, 'size.rideHeight': 0.17, 'layout.doors': '4', 'layout.seatRows': 3,
+    'nose.height': 0.5, 'nose.hoodSlope': 30, 'nose.bluntness': 0.8, 'nose.faceLean': 30, 'nose.fenderPeak': 0.0,
+    'nose.length': 0.5, 'nose.planTaper': 0.06,
+    'cabin.windscreenAngle': 44, 'cabin.aPillar': 0.25, 'cabin.roofLength': 3.4, 'cabin.roofCrown': 0.02, 'cabin.tumblehome': 6,
+    'cabin.cPillarWidth': 0.1, 'cabin.bPillar': 0.22, 'cabin.roofCamber': 0.03, 'cabin.headerRadius': 0.7,
+    'rear.tailType': 'box', 'rear.windowAngle': 86, 'rear.deckHeight': 0.93, 'rear.deckLength': 0, 'rear.faceLean': 0,
+    'rear.bluntness': 1, 'rear.tailHeight': 0.8, 'rear.taper': 0.0, 'rear.bumperHeight': 0.32,
+    'sides.beltline': 0.9, 'sides.beltRise': 0, 'sides.charHeight': 0.56, 'sides.sillHeight': 0.19, 'sides.doorCurvature': 0.02,
+    'sides.charRise': 0, 'sides.shoulderDrop': 0.15, 'sides.tuckUnder': 0.02,
+    'arches.wheelGap': 0.05, 'details.cornerFront': 0.3, 'details.cornerRear': 0.08, 'details.edgeTopRear': 0.06,
+    'details.edgeTop': 0.15, 'layout.lowerTrim': true, 'under.rearLip': 0.1
+  },
+  suv: {
+    'details.edgeTop': 0.06,
+    'size.length': 4.75, 'size.width': 1.93, 'size.height': 1.48, 'size.wheelbase': 2.86, 'size.frontOverhang': 0.92,
+    'size.trackFront': 1.65, 'size.trackRear': 1.65, 'size.rideHeight': 0.21, 'layout.doors': '4',
+    'nose.height': 0.6, 'nose.hoodSlope': 4, 'nose.bluntness': 0.75, 'nose.faceLean': 16, 'nose.fenderPeak': 0.02,
+    'cabin.windscreenAngle': 31, 'cabin.aPillar': 0.72, 'cabin.roofLength': 1.95, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 15,
+    'cabin.cPillarWidth': 0.2, 'cabin.bPillar': 0.47,
+    'rear.tailType': 'wagon', 'rear.windowAngle': 62, 'rear.deckHeight': 0.92, 'rear.deckLength': 0.02, 'rear.faceLean': 8,
+    'rear.tailHeight': 0.65, 'rear.bluntness': 0.85, 'rear.bumperHeight': 0.38,
+    'sides.beltline': 0.88, 'sides.beltRise': 0.04, 'sides.charHeight': 0.56, 'sides.sillHeight': 0.22,
+    'arches.flareFront': 0.03, 'arches.flareRear': 0.035, 'arches.wheelGap': 0.05, 'arches.shape': 'square',
+    'details.cornerRear': 0.15, 'layout.lowerTrim': true, 'under.frontLip': 0.14
+  },
+  supercar: {
+    'size.length': 4.55, 'size.width': 2.0, 'size.height': 0.98, 'size.wheelbase': 2.7, 'size.frontOverhang': 1.0,
+    'size.trackFront': 1.68, 'size.trackRear': 1.65, 'size.rideHeight': 0.1, 'layout.enginePlacement': 'mid', 'layout.seatRows': 1,
+    'layout.doorStyle': 'scissor', 'size.rearWidth': 1.03,
+    'nose.height': 0.18, 'nose.hoodSlope': 14, 'nose.bluntness': 0.3, 'nose.faceLean': 50, 'nose.fenderPeak': 0.07, 'nose.length': 1.0,
+    'nose.planTaper': 0.16, 'nose.hoodCamber': 0.03, 'nose.splitter': 0.03, 'nose.grilleSize': 0.25,
+    'cabin.windscreenAngle': 21, 'cabin.aPillar': 0.35, 'cabin.roofLength': 0.55, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 30,
+    'cabin.cPillarWidth': 0.3, 'cabin.baseWidth': 0.86, 'cabin.roofWidth': 0.92, 'cabin.quarterWindow': false,
+    'rear.tailType': 'fastback', 'rear.windowAngle': 11, 'rear.deckHeight': 0.66, 'rear.deckLength': 0.3, 'rear.ducktail': 0.03,
+    'rear.haunch': 0.07, 'rear.tailHeight': 0.42, 'rear.bluntness': 0.8, 'rear.faceLean': -5, 'rear.taper': 0.06,
+    'sides.beltline': 0.63, 'sides.beltRise': 0.08, 'sides.charHeight': 0.36, 'sides.sillHeight': 0.15,
+    'sides.sideIntake': 0.09, 'sides.intakeLength': 0.6, 'sides.doorCurvature': 0.09, 'sides.waist': 0.04,
+    'arches.flareFront': 0.03, 'arches.flareRear': 0.06, 'arches.wheelGap': 0.025,
+    'under.diffuserAngle': 10, 'under.diffuserLength': 0.8, 'under.frontLip': 0.05,
+    'details.cornerFront': 0.4, 'details.cornerRear': 0.2, 'details.edgeTop': 0.12
+  },
+  prototype: {
+    'size.length': 4.95, 'size.width': 2.0, 'size.height': 1.02, 'size.wheelbase': 3.05, 'size.frontOverhang': 1.0,
+    'size.trackFront': 1.65, 'size.trackRear': 1.62, 'size.rideHeight': 0.07, 'layout.enginePlacement': 'mid',
+    'layout.seatRows': 1, 'layout.doorStyle': 'gullwing',
+    'nose.height': 0.08, 'nose.hoodSlope': 11, 'nose.bluntness': 0.2, 'nose.faceLean': 62, 'nose.fenderPeak': 0.15, 'nose.length': 1.1,
+    'nose.planTaper': 0.18, 'nose.hoodCamber': 0.0, 'nose.splitter': 0.06, 'nose.grilleSize': 0.06, 'nose.hoodBulge': 0.02,
+    'cabin.windscreenAngle': 20, 'cabin.aPillar': 0.45, 'cabin.roofLength': 0.6, 'cabin.roofCrown': 0.03, 'cabin.tumblehome': 24,
+    'cabin.baseWidth': 0.64, 'cabin.roofWidth': 0.97, 'cabin.cPillarWidth': 0.12, 'cabin.quarterWindow': false, 'cabin.roofCamber': 0.06,
+    'rear.tailType': 'fastback', 'rear.windowAngle': 9, 'rear.deckHeight': 0.7, 'rear.deckLength': 0.6, 'rear.ducktail': 0.01,
+    'rear.haunch': 0.16, 'rear.tailHeight': 0.6, 'rear.bluntness': 0.95, 'rear.faceLean': 0, 'rear.taper': 0.04,
+    'sides.beltline': 0.58, 'sides.beltRise': 0.1, 'sides.charHeight': 0.31, 'sides.sillHeight': 0.13, 'sides.shoulderDrop': 0.12,
+    'sides.sideIntake': 0.12, 'sides.intakeLength': 0.8, 'sides.doorCurvature': 0.14, 'sides.waist': 0.08,
+    'arches.flareFront': 0.02, 'arches.flareRear': 0.03, 'arches.wheelGap': 0.02, 'arches.band': 0.09,
+    'under.diffuserAngle': 12, 'under.diffuserLength': 1.0, 'under.frontLip': 0.03, 'under.rearLip': 0.2,
+    'details.cornerFront': 0.75, 'details.cornerRear': 0.1, 'details.edgeTop': 0.12, 'details.edgeTopRear': 0.03
+  },
+  kei: {
+    'size.length': 3.39, 'size.width': 1.47, 'size.height': 1.5, 'size.wheelbase': 2.45, 'size.frontOverhang': 0.5,
+    'size.trackFront': 1.3, 'size.trackRear': 1.3, 'size.rideHeight': 0.15, 'layout.doors': '4',
+    'nose.height': 0.42, 'nose.hoodSlope': 22, 'nose.bluntness': 0.8, 'nose.faceLean': 30, 'nose.length': 0.35, 'nose.fenderPeak': 0.0,
+    'nose.planTaper': 0.05,
+    'cabin.windscreenAngle': 38, 'cabin.aPillar': 0.32, 'cabin.roofLength': 1.75, 'cabin.roofCrown': 0.02, 'cabin.tumblehome': 8,
+    'cabin.cPillarWidth': 0.12, 'cabin.bPillar': 0.45, 'cabin.headerRadius': 0.7,
+    'rear.tailType': 'hatch', 'rear.windowAngle': 82, 'rear.deckHeight': 0.8, 'rear.deckLength': 0, 'rear.faceLean': 2,
+    'rear.bluntness': 1, 'rear.tailHeight': 0.5, 'rear.taper': 0.0, 'rear.bumperHeight': 0.3,
+    'sides.beltline': 0.8, 'sides.beltRise': 0.0, 'sides.charHeight': 0.54, 'sides.sillHeight': 0.19, 'sides.doorCurvature': 0.02,
+    'sides.charRise': 0, 'sides.shoulderWidth': 0.005, 'sides.tuckUnder': 0.02,
+    'arches.wheelGap': 0.04, 'details.cornerFront': 0.2, 'details.cornerRear': 0.1, 'details.edgeTop': 0.12, 'details.edgeTopRear': 0.05
+  }
+};
+
+export function bodyPreset(type: string): Values {
+  const base: Values = {};
+  for (const d of bodyParamDefs) base[d.id] = d.default;
+  return { ...base, ...(PRESETS[type] ?? {}) };
+}
