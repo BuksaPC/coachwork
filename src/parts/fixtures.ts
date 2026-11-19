@@ -1,5 +1,5 @@
 /** Fixture registry, placement on the body surface, and sensible default sets per body type. */
-import type { BodySurface, SurfacePoint } from '../core/contracts';
+import type { BodySurface, PanelInfo, SurfacePoint } from '../core/contracts';
 import type { CarDesign, FixtureInstance } from '../core/design';
 import { computeNormals, type MeshData } from '../core/mesh';
 import { resolveParams } from '../core/params';
@@ -111,9 +111,48 @@ function place(meshes: MeshData[], surface: BodySurface, f: FixtureFrame, confor
 }
 
 /** Places every fixture on the surface. Mesh names contain the instance id: fx_<id>_<suffix>, mirrored fx_<id>_m_<suffix>. */
-export function buildFixtures(design: CarDesign, surface: BodySurface): MeshData[] {
+function insidePoly(poly: [number, number][], u: number, v: number): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i],
+      [xj, yj] = poly[j];
+    if (yi > v !== yj > v && u < ((xj - xi) * (v - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** True when the anchor lies in a cut-out hole or on a removed panel (such fixtures are not built). */
+export function fixtureIsCutAway(design: CarDesign, surface: BodySurface, anchor: { u: number; v: number }, panels?: PanelInfo[]): boolean {
+  const p = surface.pointAt(clamp(anchor.u, 0, 1), anchor.v).position;
+  for (const h of design.body?.holes ?? []) {
+    for (const vc of h.mirror ? [h.center.v, 1 - h.center.v] : [h.center.v]) {
+      if (h.shape === 'polygon' && h.loop) {
+        const loop = h.center.v === vc ? h.loop : h.loop.map(([u, v]): [number, number] => [u, 1 - v]);
+        if (insidePoly(loop, anchor.u, anchor.v)) return true;
+        continue;
+      }
+      const c = surface.pointAt(clamp(h.center.u, 0, 1), vc).position;
+      const r = Math.max(h.size[0], h.size[1]) / 2;
+      if (Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) < r) return true;
+    }
+  }
+  const removed = design.body?.removedPanels ?? [];
+  if (removed.length) {
+    for (const cut of design.body.cuts ?? []) if (removed.includes(cut.id) && insidePoly(cut.loop, anchor.u, anchor.v)) return true;
+    for (const pi of panels ?? [])
+      if (removed.includes(pi.id) && p[0] >= pi.bounds.min[0] - 0.01 && p[0] <= pi.bounds.max[0] + 0.01 && p[1] >= pi.bounds.min[1] - 0.01 && p[1] <= pi.bounds.max[1] + 0.01 && p[2] >= pi.bounds.min[2] - 0.01 && p[2] <= pi.bounds.max[2] + 0.01) return true;
+  }
+  return false;
+}
+
+/**
+ * Places every fixture on the surface. Fixtures sitting in a hole or on a removed panel are skipped (pass the body's
+ * `panels` so removed panels can be matched by their bounds).
+ */
+export function buildFixtures(design: CarDesign, surface: BodySurface, panels?: PanelInfo[]): MeshData[] {
   const out: MeshData[] = [];
   for (const inst of design.fixtures) {
+    if (fixtureIsCutAway(design, surface, inst.anchor, panels)) continue;
     const type = FIXTURE_TYPES.find((t) => t.id === inst.type);
     if (!type) continue;
     const values = resolveParams(type.paramDefs, inst.values);

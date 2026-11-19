@@ -33,8 +33,8 @@ export interface FixtureVariant {
 
 /** Ordered for display. */
 export const FIXTURE_CATEGORIES: FixtureCategory[] = [
-  { id: 'front_lights', label: 'Front lights', exclusive: true, description: 'Headlights' },
-  { id: 'rear_lights', label: 'Rear lights', exclusive: true, description: 'Taillights' },
+  { id: 'front_lights', label: 'Front lights', exclusive: false, description: 'Headlights; install several (they are placed beside each other)' },
+  { id: 'rear_lights', label: 'Rear lights', exclusive: false, description: 'Taillights; install several (they are placed beside each other)' },
   { id: 'indicators_fog', label: 'Indicators & fog lights', exclusive: false },
   { id: 'grilles', label: 'Grilles', exclusive: true },
   { id: 'front_lips', label: 'Front lips & splitters', exclusive: true },
@@ -455,8 +455,34 @@ export function installFixture(variantId: string, surface: BodySurface, existing
   const c = context(surface);
   curSurface = surface;
   const [name, ...args] = d.place.split(':');
-  const placed = PLACERS[name]?.(c, d, args) ?? [];
   const exclusive = CATEGORY.get(d.category)?.exclusive;
+  const lightCats = ['front_lights', 'rear_lights', 'indicators_fog'];
+  const rg0 = ((/^rear/.test(d.place) || d.category === 'rear_lights' || d.category === 'diffusers' ? c.rear : c.front) as Face);
+  let placed: Placed[];
+  if (lightCats.includes(d.category) && (name === 'front' || name === 'rear') && +args[0] > 0.01) {
+    // several lights allowed: pick the first candidate spot that is clear of every light already installed
+    const taken: V3[] = [];
+    for (const e of existing) {
+      if (!lightCats.includes(fixtureCategoryOf(e) ?? '')) continue;
+      taken.push(surface.pointAt(e.anchor.u, e.anchor.v).position);
+      if (e.mirror) taken.push(surface.pointAt(e.anchor.u, 1 - e.anchor.v).position);
+    }
+    const w = Number(valuesFor(d, c.bw, rg0.zHi - rg0.zLo).width ?? valuesFor(d, c.bw, 0).size ?? 0.1);
+    const clear = Math.max(0.1, w * 0.95);
+    const xf0 = +args[0],
+      zf0 = +args[1];
+    const xs = [xf0, xf0 * 0.58, Math.min(0.93, xf0 * 1.2), xf0 * 0.3];
+    const zs = [zf0, Math.max(0.08, zf0 - 0.28), Math.min(0.95, zf0 + 0.2), Math.max(0.05, zf0 - 0.5)];
+    placed = [];
+    outer: for (const zf of zs)
+      for (const xf of xs) {
+        const cand = endPlace(c, name === 'front', xf, zf, d);
+        if (!cand.length) continue;
+        placed = cand;
+        const p = surface.pointAt(cand[0].a.u, cand[0].a.v).position;
+        if (taken.every((t) => Math.hypot(t[0] - p[0], t[1] - p[1], t[2] - p[2]) > clear && Math.hypot(t[0] + p[0], t[1] - p[1], t[2] - p[2]) > clear * 0.6)) break outer;
+      }
+  } else placed = PLACERS[name]?.(c, d, args) ?? [];
   const taken = new Set(existing.filter((e) => !(exclusive && fixtureCategoryOf(e) === d.category)).map((e) => e.id));
   const f = /^rear/.test(d.place) || d.category === 'rear_lights' || d.category === 'diffusers' ? c.rear : c.front;
   const rg = f.zHi - f.zLo;
