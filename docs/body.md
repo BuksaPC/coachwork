@@ -183,6 +183,13 @@ Normals are smooth with splits where adjacent faces meet at more than 32° (cris
   radius; floorZ = ride height; engine bay ahead of the firewall (front), behind the seats (mid) or behind the rear
   axle (rear); trunk accordingly (frunk for mid/rear); cabin box and seats sized to the greenhouse at shoulder and
   head height (driver on +x for LHD); driver eye under the roof; steering wheel ahead of the driver.
+* Seats: `layout.seatRows` rows are requested; a row is kept only where a person fits, checked with rays on the
+  final surface: hip point + 0.9 m head envelope under the roof (`HEAD_ENVELOPE`), body sides at torso and head
+  height, floor below (open tops: cockpit length and no deck overhead). The driver slides back toward the roof's
+  high point and sits lower under low roofs; rear rows move forward (pitch 0.82 → 0.70 m) and down before they
+  are dropped. Result for the presets: coupe 2+2 with a low rear row, 2 rows for hatchback/sedan/wagon/SUV/pickup,
+  3 for the van, 2 seats for convertible, supercar, prototype and kei. The cabin box ends behind the last row and
+  inside the greenhouse.
 
 ## Performance (Node, this machine)
 
