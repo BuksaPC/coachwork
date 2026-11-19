@@ -216,7 +216,7 @@ export const bodyParamDefs: ParamDef[] = [
 // Presets: deltas from the defaults (the defaults are the coupe).
 
 const PRESETS: Record<string, Values> = {
-  coupe: {},
+  coupe: { 'nose.hoodBulge': 0.08, 'cabin.cowlRise': 0.08 },
   hatchback: {
     'size.length': 4.1, 'size.width': 1.77, 'size.height': 1.32, 'size.wheelbase': 2.58, 'size.frontOverhang': 0.84,
     'size.trackFront': 1.53, 'size.trackRear': 1.52, 'size.rideHeight': 0.14, 'layout.doors': '4',
