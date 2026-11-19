@@ -8,8 +8,15 @@ Design a car in 3D, its body, engine, chassis and drivetrain, then export it as 
   control cage. Limits are wide on purpose: unrealistic shapes are allowed, and only warned about.
 - **Panels:** the hood, trunk, doors, bumpers and fenders are separate panels with gaps and hinges (normal,
   gullwing, scissor). In BeamNG each panel dents and breaks off on its own.
-- **Fixtures:** 28 types (lights, grilles, mirrors, vents, scoops, wings, splitters, plates, badges, exhausts and
-  accessories), placed on the surface. They follow the body when you change sliders.
+- **Fixtures:** new cars start bare, and you install parts yourself from a catalogue of about 135 variants in 16
+  categories: front and rear lights, indicators and fog lights, grilles, front lips and splitters, spoilers and
+  wings, diffusers, side skirts, fenders (flares, arch trims, vents), hood (scoops, vents, louvres), mirrors,
+  exhausts, roof, bumpers and guards, plates and badges, and details. Each part is placed on the body for you,
+  as a mirrored pair where it makes sense. Then you can move it in 3D and adjust its settings. Parts follow the
+  body when you change sliders. In BeamNG each installed category is its own part that can be removed in the
+  parts menu, and aero parts can break off.
+- **Engine fit:** the engine is placed as low as ground clearance allows and slid under the cowl if needed. If it
+  still breaks through the hood you get the exact overhang and a one-click "raise hood bulge" fix.
 - **Wheels:** 9 rim styles, 5 tyre types and compounds, brakes with drilled or slotted discs and calipers.
 - **Engines:** inline, V, flat, W, VR, rotary and single-cylinder layouts, with 53 settings: bore and stroke,
   materials, valvetrain, VVT and VVL, cams, intake (carburettors or individual throttle bodies), turbos (single,
