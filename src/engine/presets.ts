@@ -28,7 +28,7 @@ const P = (id: string, label: string, kw: number, nm: number, v: Values): Engine
 export const ENGINE_PRESETS: EnginePreset[] = [
   P('i3_turbo_1_0', '1.0 turbo I3', 85, 200, {
     'layout.type': 'inline', 'layout.cylinders': 3, 'bottom.bore': 0.0745, 'bottom.stroke': 0.0767, 'bottom.compression': 10,
-    'bottom.block': 'aluminium', 'bottom.balance': true, 'top.vvt': 'both', 'top.cam': 'economy',
+    'bottom.block': 'aluminium', 'bottom.pistons': 'forged', 'bottom.rods': 'forged', 'bottom.crank': 'forged', 'bottom.balance': true, 'top.vvt': 'both', 'top.cam': 'economy',
     'ind.aspiration': 'twin_scroll', 'ind.turboSize': 0.034, 'ind.turboAR': 0.48, 'ind.boost': 1.5,
     'ind.intercooler': 'air_air', 'intake.runner': 0.36, 'fuel.system': 'direct', 'fuel.type': 'gas100',
     'exh.manifold': 'cast', 'exh.diameter': 0.048, 'misc.redline': 5000, 'misc.flywheel': 7
@@ -75,7 +75,7 @@ export const ENGINE_PRESETS: EnginePreset[] = [
     'bottom.pistons': 'forged', 'bottom.rods': 'forged', 'top.vvt': 'both', 'top.cam': 'economy', 'ind.aspiration': 'twin_turbo',
     'ind.turboSize': 0.044, 'ind.turboAR': 0.55, 'ind.boost': 1.25, 'ind.intercooler': 'water_air', 'ind.intercoolerSize': 1.2,
     'intake.runner': 0.34, 'fuel.system': 'direct', 'fuel.type': 'gas98', 'exh.manifold': 'short', 'exh.diameter': 0.064,
-    'misc.redline': 6000, 'misc.flywheel': 9
+    'misc.redline': 6000, 'misc.flywheel': 9, 'misc.cooling': 1.2
   }),
   P('v8_cross_5_0', '5.0 naturally aspirated V8', 300, 530, {
     'layout.type': 'v', 'layout.cylinders': 8, 'layout.bankAngle': 90, 'layout.crank': 'crossplane', 'bottom.bore': 0.0925, 'bottom.stroke': 0.092,
@@ -154,27 +154,27 @@ export const ENGINE_PRESETS: EnginePreset[] = [
   P('i6_truck_diesel_6_7', '6.7 truck diesel I6', 300, 1300, {
     'layout.type': 'inline', 'layout.cylinders': 6, 'bottom.bore': 0.107, 'bottom.stroke': 0.124, 'bottom.deck': 0.34, 'bottom.compression': 17.3,
     'bottom.block': 'cgi', 'bottom.crank': 'forged', 'bottom.pistons': 'forged', 'bottom.rods': 'forged', 'top.valvetrain': 'ohv',
-    'top.valves': 4, 'top.cam': 'economy', 'top.springs': 'stiff', 'ind.aspiration': 'compound', 'ind.turboSize': 0.052,
+    'top.valves': 2, 'top.cam': 'economy', 'top.springs': 'stiff', 'ind.aspiration': 'compound', 'ind.turboSize': 0.052,
     'ind.turboAR': 0.55, 'ind.boost': 2.1, 'ind.intercooler': 'air_air', 'ind.intercoolerSize': 1.8, 'intake.runner': 0.45,
     'fuel.system': 'direct', 'fuel.type': 'diesel', 'exh.diameter': 0.09, 'misc.redline': 2800, 'misc.flywheel': 28, 'misc.cooling': 2
   }),
   P('i4_mild_hybrid_1_5', '1.5 turbo I4 mild hybrid', 115, 250, {
     'layout.type': 'inline', 'layout.cylinders': 4, 'bottom.bore': 0.0745, 'bottom.stroke': 0.0859, 'bottom.compression': 10.5,
-    'top.vvt': 'both', 'top.cam': 'economy', 'ind.aspiration': 'twin_scroll', 'ind.turboSize': 0.039, 'ind.turboAR': 0.5,
-    'ind.boost': 1.1, 'fuel.system': 'direct', 'fuel.type': 'gas95', 'misc.redline': 5000,
+    'bottom.pistons': 'forged', 'bottom.rods': 'forged', 'bottom.crank': 'forged', 'top.vvt': 'both', 'top.cam': 'economy', 'ind.aspiration': 'twin_scroll', 'ind.turboSize': 0.039, 'ind.turboAR': 0.5,
+    'ind.boost': 0.95, 'fuel.system': 'direct', 'fuel.type': 'gas98', 'misc.redline': 5000,
     'hybrid.kind': 'mild', 'hybrid.power': 12, 'hybrid.torque': 55, 'hybrid.maxRpm': 12000, 'hybrid.battery': 0.5,
     'hybrid.voltage': 48, 'hybrid.chemistry': 'lto', 'hybrid.regen': 0.35
   }),
   P('i4_full_hybrid_2_0', '2.0 naturally aspirated I4 full hybrid', 110, 190, {
     'layout.type': 'inline', 'layout.cylinders': 4, 'bottom.bore': 0.084, 'bottom.stroke': 0.0902, 'bottom.compression': 13,
-    'top.vvt': 'both', 'top.cam': 'economy', 'intake.runner': 0.38, 'fuel.system': 'direct', 'fuel.type': 'gas95', 'misc.redline': 6200,
+    'top.vvt': 'both', 'top.cam': 'economy', 'intake.runner': 0.38, 'fuel.system': 'direct', 'fuel.type': 'gas98', 'misc.redline': 6200,
     'hybrid.kind': 'full', 'hybrid.placement': 'crank', 'hybrid.power': 80, 'hybrid.torque': 210, 'hybrid.maxRpm': 13500,
     'hybrid.battery': 1.8, 'hybrid.voltage': 300, 'hybrid.chemistry': 'nimh', 'hybrid.regen': 0.7, 'hybrid.strategy': 'balanced'
   }),
   P('i4_plugin_hybrid_2_0', '2.0 turbo I4 plug-in hybrid', 200, 400, {
     'layout.type': 'inline', 'layout.cylinders': 4, 'bottom.bore': 0.082, 'bottom.stroke': 0.0947, 'bottom.compression': 10,
     'top.vvt': 'both', 'top.cam': 'economy', 'ind.aspiration': 'twin_scroll', 'ind.turboSize': 0.046, 'ind.turboAR': 0.55,
-    'ind.boost': 1.35, 'ind.intercooler': 'water_air', 'fuel.system': 'direct', 'fuel.type': 'gas98', 'misc.redline': 6500,
+    'ind.boost': 1.35, 'ind.intercooler': 'water_air', 'bottom.pistons': 'forged', 'bottom.rods': 'forged', 'bottom.crank': 'forged', 'fuel.system': 'direct', 'fuel.type': 'gas98', 'misc.redline': 6500,
     'hybrid.kind': 'plugin', 'hybrid.placement': 'rear_axle', 'hybrid.power': 150, 'hybrid.torque': 330, 'hybrid.maxRpm': 16000,
     'hybrid.battery': 22, 'hybrid.voltage': 400, 'hybrid.chemistry': 'nmc', 'hybrid.regen': 0.8, 'hybrid.strategy': 'ev'
   })
