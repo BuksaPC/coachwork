@@ -159,3 +159,56 @@ test('cage mode toggles and box-select / axis keys do not error', async ({ page 
   await expect(page.getByRole('radio', { name: 'X', exact: true })).toHaveAttribute('aria-checked', 'true');
   expect(errors).toEqual([]);
 });
+
+test('pillar mode exposes handles, axis lock and pillar sliders', async ({ page }) => {
+  const errors = await load(page);
+  await page.getByRole('tab', { name: 'Sculpt' }).click();
+  await page.getByRole('radio', { name: 'Pillars' }).click();
+  await expect(page.getByTestId('pillar-tools')).toBeVisible();
+  await expect(page.locator('#pillar-params')).toContainText(/pillar/i);
+  await page.keyboard.press('y');
+  await expect(page.getByRole('radio', { name: 'Pillar Y' })).toHaveAttribute('aria-checked', 'true');
+  expect(errors).toEqual([]);
+});
+
+test('panels can be removed/restored and holes edited', async ({ page }) => {
+  await load(page);
+  await page.getByRole('tab', { name: 'Panels' }).click();
+  const first = page.getByTestId('panel-list').locator('li').first();
+  const id = await first.locator('.name').textContent();
+  await first.getByRole('button', { name: `Remove ${id}` }).click();
+  await expect(page.getByTestId('removed-panels')).toContainText(id!);
+  await page.getByTestId('removed-panels').getByRole('button', { name: 'Restore' }).first().click();
+  await expect(page.getByTestId('removed-panels')).toHaveCount(0);
+
+  await page.evaluate(() => {
+    const w = window as unknown as { __coachwork: { designStore: { update(f: (d: any) => any): void }; ui: { patch(v: any): void } } };
+    w.__coachwork.designStore.update((d) => ({ ...d, body: { ...d.body, holes: [{ id: 'hole1', shape: 'circle', center: { u: 0.3, v: 0.25 }, size: [0.18, 0.18], rotation: 0, corner: 0.2, mirror: false, rim: 0.01 }] } }));
+    w.__coachwork.ui.patch({ selection: { kind: 'hole', id: 'hole1' } });
+  });
+  await expect(page.getByTestId('hole-editor')).toBeVisible();
+  await page.getByLabel('Mirror to the other side').check();
+  await page.getByTestId('hole-editor').getByRole('button', { name: 'Duplicate' }).click();
+  await expect(page.getByTestId('hole-list').locator('li')).toHaveCount(2);
+  await page.getByTestId('hole-editor').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByTestId('hole-list').locator('li')).toHaveCount(1);
+});
+
+test('engine installation controls rebuild the layout', async ({ page }) => {
+  await load(page);
+  await page.getByRole('tab', { name: 'Engine' }).click();
+  await expect(page.getByTestId('engine-installation')).toContainText(/Fits|Does not fit/);
+  const before = await builds(page);
+  await page.getByLabel('Engine placement').selectOption('rear');
+  await page.getByLabel('Engine orientation').selectOption('transverse');
+  await expect.poll(() => builds(page)).toBeGreaterThan(before);
+});
+
+test('front light variants allow another installation', async ({ page }) => {
+  await load(page);
+  await page.getByRole('tab', { name: 'Fixtures' }).click();
+  await page.locator('[data-cat="front_lights"]').click();
+  const install = page.getByTestId('variant-gallery').locator('[data-testid^="install-"]').first();
+  await install.click();
+  await expect(page.getByTestId('variant-gallery').getByRole('button', { name: 'Add another' }).first()).toBeVisible();
+});

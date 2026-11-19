@@ -34,6 +34,20 @@ Preact + three.js front end in `src/ui`. Everything generic is driven by `ParamD
 - Sculpt (cage points): shows the `BodyResult.cage` points as handles. Click / shift-click / box-select, drag in the view
   plane, X/Y/Z lock an axis. Uses `moveCagePoints(design, bodyResult, indices, delta, symmetric)` from `src/body` if it
   exists (return a `SculptLayer` or a `CarDesign`); otherwise one grab stroke per point is applied.
+- Sculpt (pillars): shows A/B/C/(D) handles from optional `pillarHandles`. Drags are worker RPCs to optional
+  `movePillar`, use view-plane movement and X/Y/Z locks, and coalesce to one undo step. Older body modules get
+  surface-derived handles and conservative pillar-param edits. Pillar-related body sliders remain available below.
+- Panels can be removed into `body.removedPanels` and restored later. Delete removes the selected viewport panel.
+- Holes are placed and dragged through worker-side surface projection. Their optional `holeOutline` is displayed in
+  the viewport; a surface-following circle/rectangle/slot outline is used until that body export is present.
 - Fixture meshes are matched to `FixtureInstance.id` by `mesh.name.includes(id)` for click selection and highlight.
+- Front and rear light categories are stackable even when an older catalogue marks them exclusive.
 - Optional exports are feature-detected: `parts.defaultFixtures(template)`, `export.writeObj(meshes)`, `export.modFiles(built)`
-  (used for the default.png preview).
+  (used for the default.png preview), the body pillar/hole functions above, and `engine.convertFuel(values, fuel)`.
+
+## Engine installation
+
+The Engine tab owns an Installation block for body-side placement and drivetrain-side orientation. It reports the
+pipeline fit result and exposes contextual hood-length, cabin-position and track-width fixes. Hybrid simulations add
+motor, battery, EV-range and combined-output cards. Preset reference figures are shown with percentage deltas, while
+fuel conversion buttons appear only when the engine module exports `convertFuel`.

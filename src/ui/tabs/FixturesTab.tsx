@@ -52,6 +52,8 @@ export function FixturesTab() {
   const cats = FIXTURE_CATEGORIES;
   const catId = cats.some((c) => c.id === catSel) ? (catSel as string) : cats[0]?.id;
   const cat = cats.find((c) => c.id === catId);
+  // Head- and tail-light layers are intentionally stackable (main lamp, DRL, marker, etc.).
+  const exclusive = !!cat?.exclusive && cat.id !== 'front_lights' && cat.id !== 'rear_lights';
   const variants = FIXTURE_VARIANTS.filter((v) => v.category === catId);
   const installedBy = (id: string) => design.fixtures.filter((f) => safeCat(f) === id);
   const variantOf = (f: FixtureInstance) => FIXTURE_VARIANTS.find((v) => v.type === f.type && Object.entries(v.values).every(([k, x]) => f.values[k] === x));
@@ -61,7 +63,7 @@ export function FixturesTab() {
     setBusy(v.id);
     try {
       let base = design;
-      if (cat?.exclusive) base = removeFixturesWhere(design, (f) => safeCat(f) === v.category);
+      if (exclusive) base = removeFixturesWhere(design, (f) => safeCat(f) === v.category);
       const created = await service.install(v.id, base.fixtures);
       if (!created.length) return notify('That fixture could not be placed on this body.', 'error');
       designStore.commit({ ...base, fixtures: [...base.fixtures, ...created] });
@@ -95,14 +97,14 @@ export function FixturesTab() {
               return (
                 <button key={c.id} role="tab" aria-selected={c.id === catId} class={`cat-btn ${c.id === catId ? 'on' : ''}`} onClick={() => ui.patch({ fixtureCategory: c.id })} data-cat={c.id}>
                   <span class="cat-title">{c.label}</span>
-                  <span class="cat-sub">{c.exclusive ? (inst[0] ? nameOf(inst[0]) : 'None') : inst.length ? `${inst.length} installed` : 'none'}</span>
+                  <span class="cat-sub">{c.exclusive && c.id !== 'front_lights' && c.id !== 'rear_lights' ? (inst[0] ? nameOf(inst[0]) : 'None') : inst.length ? `${inst.length} installed` : 'none'}</span>
                 </button>
               );
             })}
           </div>
           {cat?.description && <p class="muted">{cat.description}</p>}
           <div class="gallery" data-testid="variant-gallery">
-            {cat?.exclusive && (
+            {exclusive && (
               <div class={`vcard ${installedBy(cat.id).length === 0 ? 'installed' : ''}`}>
                 <div class="thumb"><span class="thumb-none">None</span></div>
                 <div class="vlabel">None</div>
@@ -118,7 +120,7 @@ export function FixturesTab() {
                   <Thumb variantId={v.id} />
                   <div class="vlabel">{v.label} {isOn && <span class="badge ok">installed</span>}</div>
                   {v.description && <div class="vdesc">{v.description}</div>}
-                  {isOn && !cat?.exclusive ? (
+                  {isOn && !exclusive ? (
                     <div class="row-actions">
                       <button class="btn small" disabled={busy !== null} onClick={() => install(v)}>Add another</button>
                       <button class="btn small danger" onClick={() => designStore.commit(removeFixturesWhere(design, (f) => inst.includes(f)))}>Remove</button>

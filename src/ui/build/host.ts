@@ -5,12 +5,12 @@ import type { BrushStroke } from '../../body';
 import { settleTest } from '../../beamng';
 import * as exportMod from '../../export';
 import type { BuiltCar } from '../../core/contracts';
-import type { CarDesign, SculptLayer } from '../../core/design';
+import type { BodyHole, CarDesign, SculptLayer, Values } from '../../core/design';
 import type { Vec3 } from '../../core/mesh';
 import { computeNormals } from '../../core/mesh';
 import { buildCar } from '../../core/pipeline';
 import { optionalExport } from '../state/optional';
-import type { BuiltLite, Request } from './types';
+import type { BuiltLite, PillarHandle, Request } from './types';
 
 export class BuildHost {
   /** Last live (preview-quality) build: the viewport, brushes and surface queries use it. */
@@ -18,6 +18,7 @@ export class BuildHost {
   /** Last export-quality build (ride height trimmed): packaging, settle test and preview image use it. */
   private exported: { car: BuiltCar; rev: number } | null = null;
   private base: { design: CarDesign; car: BuiltCar } | null = null;
+  private pillarBase: { design: CarDesign; car: BuiltCar } | null = null;
 
   private ensure(design: CarDesign, rev: number): BuiltCar {
     if (!this.exported || this.exported.rev !== rev) this.exported = { car: buildCar(design, { quality: 'export' }), rev };
@@ -82,6 +83,19 @@ export class BuildHost {
         if (req.begin || !this.base) this.base = { design: req.design, car: this.last.car };
         return { result: this.moveCage(this.base, req), ms: performance.now() - t0, transfer: [] };
       }
+      case 'pillar-handles': {
+        if (!this.last) throw new Error('Nothing built yet');
+        return { result: this.pillarHandles(req.design, this.last.car), ms: performance.now() - t0, transfer: [] };
+      }
+      case 'pillar': {
+        if (!this.last) throw new Error('Nothing built yet');
+        if (req.begin || !this.pillarBase) this.pillarBase = { design: req.design, car: this.last.car };
+        return { result: this.movePillar(this.pillarBase, req.handleId, req.delta, req.symmetric), ms: performance.now() - t0, transfer: [] };
+      }
+      case 'hole-outline': {
+        if (!this.last) throw new Error('Nothing built yet');
+        return { result: this.holeOutline(req.design, this.last.car, req.hole), ms: performance.now() - t0, transfer: [] };
+      }
       case 'install': {
         if (!this.last) throw new Error('Nothing built yet');
         return { result: installFixture(req.variantId, this.last.car.body.surface, req.existing), ms: 0, transfer: [] };
@@ -127,5 +141,81 @@ export class BuildHost {
       design = { ...design, body: { ...design.body, sculpt: bodyMod.applyBrush(design, base.car.body, stroke) } };
     }
     return design.body.sculpt;
+  }
+
+  private pillarHandles(design: CarDesign, car: BuiltCar): PillarHandle[] {
+    const fn = optionalExport<(d: CarDesign, b: BuiltCar['body']) => unknown>(bodyMod, 'pillarHandles');
+    const raw = fn?.(design, car.body);
+    const out: PillarHandle[] = [];
+    const add = (id: string, value: unknown) => {
+      const o = value as { id?: unknown; label?: unknown; position?: unknown; point?: unknown } | number[];
+      const p = Array.isArray(o) ? o : (o.position ?? o.point);
+      if (!Array.isArray(p) || p.length < 3 || !p.slice(0, 3).every(Number.isFinite)) return;
+      const hid = String(Array.isArray(o) ? id : o.id ?? id);
+      out.push({ id: hid, label: Array.isArray(o) ? hid : String(o.label ?? hid), position: [Number(p[0]), Number(p[1]), Number(p[2])] });
+    };
+    if (Array.isArray(raw)) raw.forEach((x, i) => add(String((x as { id?: unknown })?.id ?? i), x));
+    else if (raw && typeof raw === 'object') Object.entries(raw as Record<string, unknown>).forEach(([id, v]) => add(id, v));
+    if (out.length) return out;
+
+    // Older body modules still get useful A/B/C(/D) handles, derived from their queryable surface.
+    const l = car.body.surface.layout;
+    const ys = [l.cabin.min[1], l.cabin.min[1] + (l.cabin.max[1] - l.cabin.min[1]) * 0.5, l.cabin.max[1]];
+    const doors = String(design.body.values['layout.doors'] ?? '2');
+    if (doors === '4' || l.cabin.max[1] - l.cabin.min[1] > 2.1) ys.splice(2, 0, l.cabin.min[1] + (l.cabin.max[1] - l.cabin.min[1]) * 0.76);
+    return ys.map((y, i) => {
+      const sp = car.body.surface.project([car.body.surface.bounds.max[0] + 0.5, y, l.cabin.max[2] * 0.72]);
+      const id = `${String.fromCharCode(65 + i)}_pillar`;
+      return { id, label: `${String.fromCharCode(65 + i)}-pillar`, position: sp.position };
+    });
+  }
+
+  private movePillar(base: { design: CarDesign; car: BuiltCar }, handleId: string, delta: Vec3, symmetric: boolean): Values {
+    const fn = optionalExport<(d: CarDesign, b: BuiltCar['body'], id: string, delta: Vec3, symmetric: boolean) => unknown>(bodyMod, 'movePillar');
+    const r = fn?.(base.design, base.car.body, handleId, delta, symmetric) as Values | { body?: { values?: Values }; values?: Values } | undefined;
+    const wrapped = r as { body?: { values?: Values }; values?: Values } | undefined;
+    if (wrapped?.body?.values) return wrapped.body.values;
+    if (wrapped?.values && typeof wrapped.values === 'object') return wrapped.values;
+    if (r) return r as Values;
+
+    const values = { ...base.design.body.values };
+    const id = handleId.toLowerCase();
+    const put = (key: string, v: number) => {
+      if (typeof values[key] === 'number') values[key] = v;
+    };
+    if (id.startsWith('a')) put('cabin.aPillar', Number(values['cabin.aPillar']) + delta[1]);
+    else if (id.startsWith('b')) put('cabin.bPillar', Math.max(0.15, Math.min(0.9, Number(values['cabin.bPillar']) + delta[1] / Math.max(0.4, Number(values['cabin.roofLength'])))));
+    else {
+      put('cabin.roofLength', Math.max(0.05, Number(values['cabin.roofLength']) + delta[1]));
+      put('cabin.cPillarWidth', Math.max(0.02, Number(values['cabin.cPillarWidth']) + delta[0] * (symmetric ? 1 : 0.5)));
+    }
+    return values;
+  }
+
+  private holeOutline(design: CarDesign, car: BuiltCar, hole: BodyHole): Vec3[][] {
+    const fn = optionalExport<(d: CarDesign, b: BuiltCar['body'], h: BodyHole) => Vec3[]>(bodyMod, 'holeOutline');
+    const one = (h: BodyHole): Vec3[] => {
+      const got = fn?.(design, car.body, h);
+      if (Array.isArray(got) && got.length > 2) return got;
+      const n = h.shape === 'rect' ? 4 : h.shape === 'slot' ? 20 : 32;
+      const b = car.body.surface.bounds;
+      const du = h.size[0] / Math.max(0.1, b.max[1] - b.min[1]);
+      const dv = h.size[1] / Math.max(0.1, 2 * ((b.max[0] - b.min[0]) + (b.max[2] - b.min[2])));
+      const a = (h.rotation * Math.PI) / 180;
+      const pts: Vec3[] = [];
+      for (let i = 0; i < n; i++) {
+        const t = (i / n) * Math.PI * 2;
+        let x = Math.cos(t), y = Math.sin(t);
+        if (h.shape === 'rect') { x = i === 0 || i === 3 ? -1 : 1; y = i < 2 ? -1 : 1; }
+        if (h.shape === 'slot') x += Math.sign(x || 1) * 0.8;
+        const ru = x * du * 0.5, rv = y * dv * 0.5;
+        pts.push(car.body.surface.pointAt(Math.max(0, Math.min(1, h.center.u + ru * Math.cos(a) - rv * Math.sin(a))), Math.max(0, Math.min(1, h.center.v + ru * Math.sin(a) + rv * Math.cos(a)))).position);
+      }
+      return pts;
+    };
+    const base = { ...hole, mirror: false };
+    const paths = [one(base)];
+    if (hole.mirror && Math.abs(hole.center.v - 0.5) > 0.001) paths.push(one({ ...base, center: { u: hole.center.u, v: 1 - hole.center.v } }));
+    return paths;
   }
 }

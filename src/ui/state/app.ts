@@ -23,7 +23,7 @@ export const TABS = [
 ] as const;
 export type TabId = (typeof TABS)[number]['id'];
 
-export type Selection = { kind: 'panel'; id: string } | { kind: 'fixture'; id: string } | null;
+export type Selection = { kind: 'panel'; id: string } | { kind: 'fixture'; id: string } | { kind: 'hole'; id: string } | null;
 
 export interface UiState {
   tab: TabId;
@@ -38,9 +38,10 @@ export interface UiState {
   placeMode: boolean;
   hoverFixture: string | null;
   fixtureCategory: string | null;
-  sculptMode: 'brush' | 'cage';
+  sculptMode: 'brush' | 'cage' | 'pillars';
   cageSel: number[];
   axis: 'x' | 'y' | 'z' | null;
+  holePlace: 'circle' | 'rect' | 'slot' | null;
   engineEditId: string | null;
   notice: { text: string; kind: 'info' | 'error' } | null;
   viewRequest: { preset: string; n: number } | null;
@@ -62,6 +63,7 @@ export const ui = new Store<UiState>({
   sculptMode: 'brush',
   cageSel: [],
   axis: null,
+  holePlace: null,
   engineEditId: null,
   notice: null,
   viewRequest: null
@@ -101,7 +103,7 @@ export function notify(text: string, kind: 'info' | 'error' = 'info'): void {
 }
 
 export function setTab(tab: TabId): void {
-  ui.patch({ tab, placeMode: false });
+  ui.patch({ tab, placeMode: false, holePlace: null });
 }
 export function requestView(preset: string): void {
   ui.patch({ viewRequest: { preset, n: (ui.get().viewRequest?.n ?? 0) + 1 } });

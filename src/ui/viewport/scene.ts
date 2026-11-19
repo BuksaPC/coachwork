@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { MaterialLook } from '../../core/contracts';
 import type { MaterialId, MeshData, Vec3 } from '../../core/mesh';
 import { materialLook } from '../../parts';
-import type { BuiltLite } from '../build/types';
+import type { BuiltLite, PillarHandle } from '../build/types';
 
 export interface ViewOptions {
   wireframe: boolean;
@@ -19,6 +19,9 @@ export interface ViewOptions {
   /** Cage edit mode: show draggable control points; indices of the selected ones. */
   cageEdit: boolean;
   cageSelection: number[];
+  pillarEdit: boolean;
+  holesEdit: boolean;
+  selectedHole: string | null;
 }
 
 export interface Hit {
@@ -50,11 +53,15 @@ export class SceneController {
   private sphere: THREE.Mesh;
   private cagePts = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 8, sizeAttenuation: false, color: 0x7fd6c9, depthTest: false, transparent: true }));
   private cageSelPts = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 12, sizeAttenuation: false, color: 0xe9b86a, depthTest: false, transparent: true }));
+  private pillarPts = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 14, sizeAttenuation: false, color: 0xe9b86a, depthTest: false, transparent: true }));
+  private pillarHandles: PillarHandle[] = [];
+  private holeLines = new THREE.Group();
+  private holeCenters = new Map<string, Vec3>();
   private raycaster = new THREE.Raycaster();
   private dirty = true;
   private raf = 0;
   private ro: ResizeObserver;
-  private opts: ViewOptions = { wireframe: false, cage: false, xray: false, wheels: true, grid: true, engineView: false, highlightParts: [], highlightNames: [], cageEdit: false, cageSelection: [] };
+  private opts: ViewOptions = { wireframe: false, cage: false, xray: false, wheels: true, grid: true, engineView: false, highlightParts: [], highlightNames: [], cageEdit: false, cageSelection: [], pillarEdit: false, holesEdit: false, selectedHole: null };
   private car: BuiltLite | null = null;
   private tween: { t0: number; dur: number; fromPos: THREE.Vector3; toPos: THREE.Vector3; fromT: THREE.Vector3; toT: THREE.Vector3 } | null = null;
   private framed = false;
@@ -80,7 +87,7 @@ export class SceneController {
     fill.position.set(6, 3, 3);
     const rim = new THREE.DirectionalLight(0xffffff, 0.5);
     rim.position.set(0, 7, 4);
-    this.scene.add(key, fill, rim, this.root, this.overlay);
+    this.scene.add(key, fill, rim, this.root, this.overlay, this.holeLines);
 
     this.grid = new THREE.GridHelper(20, 40, 0x3b4452, 0x262d37);
     this.grid.rotation.x = Math.PI / 2;
@@ -110,7 +117,7 @@ export class SceneController {
     this.sphere.visible = false;
     this.sphere.renderOrder = 19;
     this.scene.add(this.sphere);
-    for (const p of [this.cagePts, this.cageSelPts]) {
+    for (const p of [this.cagePts, this.cageSelPts, this.pillarPts]) {
       p.visible = false;
       p.renderOrder = 30;
       p.frustumCulled = false;
@@ -351,6 +358,69 @@ export class SceneController {
     return out;
   }
 
+  setPillarHandles(handles: PillarHandle[]) {
+    this.pillarHandles = handles;
+    const a = new Float32Array(handles.length * 3);
+    handles.forEach((h, i) => a.set(h.position, i * 3));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+    this.pillarPts.geometry.dispose();
+    this.pillarPts.geometry = g;
+    this.pillarPts.visible = this.opts.pillarEdit;
+    this.dirty = true;
+  }
+
+  pickPillar(clientX: number, clientY: number, px = 14): PillarHandle | null {
+    let best: PillarHandle | null = null, bestD = px * px;
+    for (const h of this.pillarHandles) {
+      const d = this.screenDistance(h.position, clientX, clientY);
+      if (d < bestD) { best = h; bestD = d; }
+    }
+    return best;
+  }
+
+  setHoleOutlines(items: { id: string; paths: Vec3[][] }[]) {
+    for (const c of [...this.holeLines.children]) {
+      this.holeLines.remove(c);
+      (c as THREE.Line).geometry?.dispose();
+      ((c as THREE.Line).material as THREE.Material)?.dispose();
+    }
+    this.holeCenters.clear();
+    for (const item of items) {
+      const all = item.paths[0] ?? [];
+      if (all.length) this.holeCenters.set(item.id, all.reduce<Vec3>((s, p) => [s[0] + p[0] / all.length, s[1] + p[1] / all.length, s[2] + p[2] / all.length], [0, 0, 0]));
+      for (const path of item.paths) {
+        if (path.length < 2) continue;
+        const g = new THREE.BufferGeometry().setFromPoints(path.map((p) => new THREE.Vector3(...p)));
+        const selected = this.opts.selectedHole === item.id;
+        const line = new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color: selected ? 0xffd48a : 0x7fd6c9, depthTest: false, transparent: true, opacity: selected ? 1 : 0.85 }));
+        line.userData.holeId = item.id;
+        line.renderOrder = 35;
+        this.holeLines.add(line);
+      }
+    }
+    this.holeLines.visible = this.opts.holesEdit;
+    this.dirty = true;
+  }
+
+  pickHole(clientX: number, clientY: number, px = 18): { id: string; point: Vec3 } | null {
+    let best: { id: string; point: Vec3 } | null = null, bestD = px * px;
+    for (const [id, p] of this.holeCenters) {
+      const d = this.screenDistance(p, clientX, clientY);
+      if (d < bestD) { best = { id, point: p }; bestD = d; }
+    }
+    return best;
+  }
+
+  private screenDistance(p: Vec3, x: number, y: number): number {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const v = new THREE.Vector3(...p).project(this.camera);
+    if (v.z < -1 || v.z > 1) return Infinity;
+    const dx = ((v.x + 1) / 2) * r.width + r.left - x;
+    const dy = ((1 - v.y) / 2) * r.height + r.top - y;
+    return dx * dx + dy * dy;
+  }
+
   setOptions(o: ViewOptions) {
     const prev = this.opts;
     this.opts = o;
@@ -358,6 +428,8 @@ export class SceneController {
     this.cage.visible = (o.cage || o.cageEdit) && !o.engineView;
     this.cagePts.visible = o.cageEdit && !o.engineView;
     this.cageSelPts.visible = this.cagePts.visible;
+    this.pillarPts.visible = o.pillarEdit && !o.engineView;
+    this.holeLines.visible = o.holesEdit && !o.engineView;
     this.updateCageSelection();
     const matChanged = prev.xray !== o.xray || prev.wireframe !== o.wireframe || prev.wheels !== o.wheels || prev.engineView !== o.engineView;
     if (matChanged) {

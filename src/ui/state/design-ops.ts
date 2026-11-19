@@ -1,6 +1,6 @@
 /** Pure helpers that produce new designs. */
 import * as bodyMod from '../../body';
-import type { CarDesign, FixtureInstance, PanelCut, Values } from '../../core/design';
+import type { BodyHole, CarDesign, FixtureInstance, PanelCut, Values } from '../../core/design';
 import { createDefaultDesign } from '../../core/pipeline';
 import { defaultsOf, type ParamValue } from '../../core/params';
 
@@ -103,4 +103,33 @@ export function validVehicleId(id: string): boolean {
 /** Removes every fixture whose category matches (used before installing into an exclusive category). */
 export function removeFixturesWhere(design: CarDesign, pred: (f: FixtureInstance) => boolean): CarDesign {
   return { ...design, fixtures: design.fixtures.filter((f) => !pred(f)) };
+}
+
+export function setPanelRemoved(design: CarDesign, id: string, removed: boolean): CarDesign {
+  const ids = new Set(design.body.removedPanels);
+  if (removed) ids.add(id);
+  else ids.delete(id);
+  return { ...design, body: { ...design.body, removedPanels: [...ids] } };
+}
+
+export function addHole(design: CarDesign, shape: BodyHole['shape'], center: BodyHole['center']): { design: CarDesign; id: string } {
+  const id = uniqueId('hole', design.body.holes.map((h) => h.id));
+  const hole: BodyHole = { id, shape, center: { ...center }, size: shape === 'circle' ? [0.18, 0.18] : [0.28, 0.14], rotation: 0, corner: shape === 'slot' ? 1 : 0.2, mirror: false, rim: 0.012 };
+  return { design: { ...design, body: { ...design.body, holes: [...design.body.holes, hole] } }, id };
+}
+
+export function withHole(design: CarDesign, id: string, patch: Partial<BodyHole>): CarDesign {
+  return { ...design, body: { ...design.body, holes: design.body.holes.map((h) => (h.id === id ? { ...h, ...patch } : h)) } };
+}
+
+export function duplicateHole(design: CarDesign, id: string): { design: CarDesign; id: string } {
+  const src = design.body.holes.find((h) => h.id === id);
+  if (!src) return { design, id };
+  const nid = uniqueId('hole', design.body.holes.map((h) => h.id));
+  const copy: BodyHole = { ...src, id: nid, center: { u: Math.min(1, src.center.u + 0.025), v: src.center.v }, size: [...src.size], loop: src.loop?.map((p) => [...p]) as [number, number][] | undefined };
+  return { design: { ...design, body: { ...design.body, holes: [...design.body.holes, copy] } }, id: nid };
+}
+
+export function removeHole(design: CarDesign, id: string): CarDesign {
+  return { ...design, body: { ...design.body, holes: design.body.holes.filter((h) => h.id !== id) } };
 }
