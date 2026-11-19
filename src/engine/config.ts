@@ -14,8 +14,39 @@ export const FUELS: Record<string, FuelInfo> = {
   race110: { id: 'race110', spec: 'gasoline', ron: 110, lhv: 43.8, afr: 14.7, coolK: 0, flame: 1.03, diesel: false },
   e85: { id: 'e85', spec: 'e85', ron: 105, lhv: 29.2, afr: 9.8, coolK: 22, flame: 1.08, diesel: false },
   methanol: { id: 'methanol', spec: 'methanol', ron: 109, lhv: 19.9, afr: 6.47, coolK: 45, flame: 1.12, diesel: false },
+  lpg: { id: 'lpg', spec: 'lpg', ron: 105, lhv: 46.1, afr: 15.5, coolK: 3, flame: 1.02, diesel: false },
+  cng: { id: 'cng', spec: 'cng', ron: 120, lhv: 48.0, afr: 17.2, coolK: 0, flame: 0.94, diesel: false },
   diesel: { id: 'diesel', spec: 'diesel', ron: 0, lhv: 42.8, afr: 14.5, coolK: 0, flame: 0.45, diesel: true }
 };
+
+export type FuelChoice = 'gasoline' | 'gas91' | 'gas95' | 'gas98' | 'gas100' | 'race110' | 'diesel' | 'lpg' | 'cng' | 'e85' | 'methanol';
+
+/** Convert an existing engine to a practical baseline tune for another fuel. Geometry is deliberately preserved. */
+export function convertFuel(values: Record<string, ParamValue>, fuel: FuelChoice): Record<string, ParamValue> {
+  const id = fuel === 'gasoline' ? 'gas95' : fuel;
+  const out: Record<string, ParamValue> = { ...values, 'fuel.type': id };
+  if (id === 'diesel') {
+    out['bottom.compression'] = 16.5;
+    out['fuel.system'] = 'direct';
+    out['top.cam'] = 'economy';
+    out['fuel.timing'] = 0.1;
+    out['misc.redline'] = 4800;
+    if (out['ind.aspiration'] === undefined || out['ind.aspiration'] === 'na') out['ind.aspiration'] = 'turbo';
+    if (out['ind.boost'] === undefined || Number(out['ind.boost']) < 1.2) out['ind.boost'] = 1.5;
+  } else {
+    const cr = id === 'cng' ? 12.5 : id === 'methanol' ? 12 : id === 'e85' ? 11.5 : id === 'lpg' ? 11 : id === 'gas91' ? 9.5 : id === 'gas98' || id === 'gas100' || id === 'race110' ? 11 : 10.5;
+    out['bottom.compression'] = cr;
+    out['fuel.system'] = id === 'cng' || id === 'lpg' ? 'port' : 'direct';
+    out['fuel.timing'] = 0.25;
+    out['misc.redline'] = 6800;
+    out['top.cam'] = 'road';
+    if (values['fuel.type'] === 'diesel') {
+      out['ind.aspiration'] = 'na';
+      out['ind.boost'] = 1;
+    }
+  }
+  return out;
+}
 
 /** One bank (row) of cylinders. phi is the tilt from vertical toward +x in radians. */
 export interface Row {
@@ -55,6 +86,10 @@ export interface EngineCfg {
   manifold: string; exhD: number; cats: number; muffler: string;
   lube: string; cooling: number; redline: number; flywheel: number; tune: number;
   fire: 'even' | 'odd'; crossplane: boolean; bankAngle: number;
+  hybrid: 'none' | 'mild' | 'full' | 'plugin'; hybridPlacement: 'crank' | 'front_axle' | 'rear_axle';
+  motorKw: number; motorNm: number; motorMaxRpm: number; batteryKWh: number; batteryVoltage: number;
+  batteryChemistry: string; regen: number; hybridStrategy: string;
+  reference?: { label: string; kw: number; nm: number };
   notes: string[];
 }
 
@@ -74,8 +109,30 @@ export function snapCylinders(layout: LayoutType, n: number): number {
   }
 }
 
-export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
+/** Keep the direct displacement controls and advanced bore/stroke controls mathematically consistent. */
+export function syncBoreStroke(values: Record<string, ParamValue>, sizing?: 'displacement' | 'boreStroke'): Record<string, ParamValue> {
   const v = resolveParams(engineParamDefs, values);
+  const layout = v['layout.type'] as LayoutType;
+  if (layout === 'rotary') return { ...values };
+  const cylinders = snapCylinders(layout, v['layout.cylinders'] as number);
+  const mode = sizing ?? v['bottom.sizing'] as 'displacement' | 'boreStroke';
+  if (mode === 'displacement') {
+    const litres = v['bottom.displacement'] as number;
+    const ratio = v['bottom.ratio'] as number;
+    const stroke = Math.cbrt((litres / 1000 * 4) / (Math.PI * cylinders * ratio * ratio));
+    return { ...values, 'bottom.sizing': mode, 'bottom.bore': stroke * ratio, 'bottom.stroke': stroke };
+  }
+  const bore = v['bottom.bore'] as number;
+  const stroke = v['bottom.stroke'] as number;
+  return {
+    ...values, 'bottom.sizing': mode,
+    'bottom.displacement': Math.PI / 4 * bore * bore * stroke * cylinders * 1000,
+    'bottom.ratio': bore / stroke
+  };
+}
+
+export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
+  let v = resolveParams(engineParamDefs, values);
   const notes: string[] = [];
   const layout = v['layout.type'] as LayoutType;
   const rotors = Math.round(v['layout.type'] === 'rotary' ? (v['rotary.rotors'] as number) : 0);
@@ -83,10 +140,11 @@ export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
   const cyl = layout === 'rotary' ? rotors : snapCylinders(layout, cylReq);
   if (layout !== 'rotary' && layout !== 'single' && Math.round(cylReq) !== cyl) notes.push(`${layout.toUpperCase()} layout uses ${cyl} cylinders (snapped from ${Math.round(cylReq)}).`);
   const rotary = layout === 'rotary';
+  if (!rotary) v = resolveParams(engineParamDefs, syncBoreStroke(v));
   const bore = rotary ? 0.0 : (v['bottom.bore'] as number);
   const stroke = rotary ? 0.0 : (v['bottom.stroke'] as number);
   const chamberL = v['rotary.size'] as number;
-  const fuel = FUELS[v['fuel.type'] as string];
+  const fuel = FUELS[v['fuel.type'] as string] ?? FUELS.gas95;
   const wall = layout === 'rotary' ? 0 : fuel.diesel ? 0.013 : v['bottom.block'] === 'iron' ? 0.008 : 0.0095;
   const spacing = bore + wall;
   const deck = v['bottom.deck'] as number;
@@ -124,6 +182,10 @@ export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
   if (layout !== 'v' || ![6, 10].includes(cyl)) fire = 'even';
   if (layout === 'v' && cyl === 6 && bankAngle <= 65 && fire === 'even') fire = 'even';
 
+  const hybrid = v['hybrid.kind'] as EngineCfg['hybrid'];
+  const reference = v['reference.enabled'] === true
+    ? { label: v['reference.label'] as string, kw: v['reference.kw'] as number, nm: v['reference.nm'] as number } : undefined;
+
   return {
     v, layout, cyl, rows, rotors, bore, stroke, deck, spacing, rodLength, rodRatio: stroke > 0 ? rodLength / stroke : 0, chamberL, dispL,
     dispLNominal: rotary ? chamberL * rotors : dispL, cr: v['bottom.compression'] as number,
@@ -136,7 +198,12 @@ export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
     fuelSys: v['fuel.system'] as string, fuel, mixture: v['fuel.mixture'] as number, timing: v['fuel.timing'] as number,
     manifold: v['exh.manifold'] as string, exhD: v['exh.diameter'] as number, cats: Math.round(v['exh.cats'] as number), muffler: v['exh.muffler'] as string,
     lube: v['misc.lube'] as string, cooling: v['misc.cooling'] as number, redline: v['misc.redline'] as number, flywheel: v['misc.flywheel'] as number, tune: v['misc.tune'] as number,
-    fire: fire as 'even' | 'odd', crossplane: v['layout.crank'] === 'crossplane', bankAngle, notes
+    fire: fire as 'even' | 'odd', crossplane: v['layout.crank'] === 'crossplane', bankAngle,
+    hybrid, hybridPlacement: hybrid === 'mild' ? 'crank' : v['hybrid.placement'] as EngineCfg['hybridPlacement'],
+    motorKw: v['hybrid.power'] as number, motorNm: v['hybrid.torque'] as number, motorMaxRpm: v['hybrid.maxRpm'] as number,
+    batteryKWh: v['hybrid.battery'] as number, batteryVoltage: v['hybrid.voltage'] as number,
+    batteryChemistry: v['hybrid.chemistry'] as string, regen: v['hybrid.regen'] as number, hybridStrategy: v['hybrid.strategy'] as string,
+    reference, notes
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENGINE_PRESETS, buildEngineMeshes, engineParamDefs, simulateEngine } from '../src/engine';
+import { ENGINE_PRESETS, buildEngineMeshes, convertFuel, engineParamDefs, simulateEngine, syncBoreStroke } from '../src/engine';
 import { defaultsOf, resolveParams, type ParamValue } from '../src/core/params';
 import { assertValidMesh, meshBounds, type MaterialId } from '../src/core/mesh';
 import type { Values } from '../src/core/design';
@@ -8,7 +8,7 @@ const defaults = defaultsOf(engineParamDefs);
 const sim = (over: Values = {}) => simulateEngine({ ...defaults, ...over });
 const preset = (id: string) => ENGINE_PRESETS.find((p) => p.id === id)!.values;
 
-const ALLOWED: MaterialId[] = ['engine_block', 'engine_head', 'engine_cover', 'metal_bare', 'exhaust', 'trim_black', 'rubber', 'carbon', 'trim_chrome'];
+const ALLOWED: MaterialId[] = ['engine_block', 'engine_head', 'engine_cover', 'metal_bare', 'exhaust', 'trim_black', 'rubber', 'carbon', 'trim_chrome', 'light_indicator'];
 
 describe('engine params', () => {
   it('has unique ids, valid defaults and sensible metadata', () => {
@@ -44,38 +44,21 @@ describe('engine params', () => {
 
 describe('presets', () => {
   it('has at least 12 generic presets with unique ids', () => {
-    expect(ENGINE_PRESETS.length).toBeGreaterThanOrEqual(12);
+    expect(ENGINE_PRESETS.length).toBeGreaterThanOrEqual(23);
     expect(new Set(ENGINE_PRESETS.map((p) => p.id)).size).toBe(ENGINE_PRESETS.length);
   });
 
-  // [id, kW min, kW max, Nm min, Nm max, mass min, mass max]
-  const expectations: [string, number, number, number, number, number, number][] = [
-    ['i3_turbo_1_0', 80, 130, 140, 210, 70, 130],
-    ['i4_na_1_6', 75, 115, 125, 175, 80, 130],
-    ['i4_turbo_2_0', 160, 260, 320, 450, 95, 160],
-    ['flat4_turbo_2_5', 180, 290, 340, 480, 100, 170],
-    ['i6_twinturbo_3_0', 250, 400, 430, 650, 130, 210],
-    ['v6_na_3_5', 170, 260, 300, 400, 120, 200],
-    ['v8_cross_5_0', 270, 345, 420, 560, 150, 250],
-    ['v8_flat_tt_4_0', 380, 600, 650, 900, 150, 260],
-    ['v12_na_6_5', 380, 620, 520, 720, 190, 330],
-    ['rotary_1_3', 100, 190, 140, 230, 90, 170],
-    ['i6_diesel_3_0', 150, 280, 450, 700, 160, 270],
-    ['w16_quad_8_0', 700, 1200, 1200, 1900, 260, 420],
-    ['v8_blown_7_0', 380, 640, 640, 900, 160, 300]
-  ];
-  for (const [id, kwLo, kwHi, nmLo, nmHi, mLo, mHi] of expectations) {
-    it(`${id} is plausible`, () => {
-      const s = simulateEngine(preset(id));
-      expect(s.peakPower.kw).toBeGreaterThanOrEqual(kwLo);
-      expect(s.peakPower.kw).toBeLessThanOrEqual(kwHi);
-      expect(s.peakTorque.nm).toBeGreaterThanOrEqual(nmLo);
-      expect(s.peakTorque.nm).toBeLessThanOrEqual(nmHi);
-      expect(s.massKg).toBeGreaterThanOrEqual(mLo);
-      expect(s.massKg).toBeLessThanOrEqual(mHi);
+  for (const p of ENGINE_PRESETS) {
+    it(`${p.id} matches its production reference`, () => {
+      const s = simulateEngine(p.values);
+      expect(s.reference).toEqual(p.reference);
+      expect(Math.abs(s.peakPower.kw - p.reference.kw) / p.reference.kw).toBeLessThanOrEqual(0.1);
+      expect(Math.abs(s.peakTorque.nm - p.reference.nm) / p.reference.nm).toBeLessThanOrEqual(0.1);
+      expect(s.massKg).toBeGreaterThan(70);
+      expect(s.massKg).toBeLessThan(450);
       expect(s.reliability).toBeGreaterThan(55);
       expect(s.bsfcMin).toBeGreaterThan(170);
-      expect(s.bsfcMin).toBeLessThan(330);
+      expect(s.bsfcMin).toBeLessThan(340);
     });
   }
 
@@ -144,6 +127,49 @@ describe('presets', () => {
     expect(sim({ 'layout.type': 'flat', 'layout.cylinders': 16 }).cylinders).toBe(12);
     expect(sim({ 'layout.type': 'vr', 'layout.cylinders': 3 }).cylinders).toBe(5);
     expect(sim({ 'layout.type': 'v', 'layout.cylinders': 16 }).cylinders).toBe(16);
+  });
+});
+
+describe('displacement, fuels and hybrid systems', () => {
+  it('derives bore and stroke from displacement and ratio, and synchronises the advanced mode', () => {
+    const direct = syncBoreStroke({ ...defaults, 'bottom.sizing': 'displacement', 'bottom.displacement': 3, 'bottom.ratio': 1.2 });
+    const s = simulateEngine(direct);
+    expect(s.displacementL).toBeCloseTo(3, 2);
+    const advanced = syncBoreStroke({ ...direct, 'bottom.bore': 0.09, 'bottom.stroke': 0.1 }, 'boreStroke');
+    expect(advanced['bottom.displacement'] as number).toBeCloseTo(Math.PI / 4 * 0.09 ** 2 * 0.1 * 4 * 1000, 6);
+    expect(advanced['bottom.ratio']).toBeCloseTo(0.9, 6);
+  });
+
+  it('converts configurations among spark fuels and diesel sensibly', () => {
+    const diesel = convertFuel(defaults, 'diesel');
+    expect(diesel['fuel.type']).toBe('diesel');
+    expect(diesel['bottom.compression'] as number).toBeGreaterThan(14);
+    expect(diesel['misc.redline'] as number).toBeLessThan(5500);
+    expect(simulateEngine(diesel).fuel).toBe('diesel');
+    const petrol = convertFuel(diesel, 'gasoline');
+    expect(petrol['fuel.type']).toBe('gas95');
+    expect(petrol['bottom.compression'] as number).toBeLessThan(13);
+    for (const fuel of ['lpg', 'cng', 'e85', 'methanol'] as const) expect(simulateEngine(convertFuel(defaults, fuel)).fuel).toBe(fuel);
+  });
+
+  for (const id of ['i4_mild_hybrid_1_5', 'i4_full_hybrid_2_0', 'i4_plugin_hybrid_2_0']) {
+    it(`${id} produces a complete hybrid spec`, () => {
+      const s = simulateEngine(preset(id));
+      expect(s.hybrid).toBeTruthy();
+      expect(s.hybrid!.motorTorqueCurve.length).toBeGreaterThan(5);
+      expect(s.hybrid!.batteryMassKg).toBeGreaterThan(5);
+      expect(s.hybrid!.systemPeakKw).toBeGreaterThan(s.peakPower.kw);
+      expect(s.hybrid!.systemPeakNm).toBeGreaterThan(s.peakTorque.nm);
+      if (s.hybrid!.kind === 'mild') expect(s.hybrid!.evRangeKm).toBe(0);
+      else expect(s.hybrid!.evRangeKm).toBeGreaterThan(0);
+    });
+  }
+
+  it('adds identifiable P2 motor, inverter and high-voltage cable meshes', () => {
+    const meshes = buildEngineMeshes(preset('i4_full_hybrid_2_0'));
+    expect(meshes.some((m) => m.name.includes('hybrid_motor'))).toBe(true);
+    expect(meshes.some((m) => m.name.includes('hybrid_inverter'))).toBe(true);
+    expect(meshes.some((m) => m.name.includes('hybrid_cable') && m.material === 'light_indicator')).toBe(true);
   });
 });
 

@@ -316,7 +316,21 @@ export function buildGeometry(c: EngineCfg): Geometry {
 
   // ============================================================== REAR: flywheel housing, starter
   {
-    const y0 = yMaxAll, y1 = yMaxAll + 0.1;
+    let y0 = yMaxAll;
+    if (c.hybrid !== 'none' && c.hybridPlacement === 'crank') {
+      const motorW = Math.min(0.11, 0.055 + 0.00012 * c.motorKw);
+      const motorR = Math.min(flyR * 1.08, 0.115 + 0.00012 * c.motorNm);
+      k.cyl('hybrid_motor', 'engine_cover', [0, y0, zc], [0, y0 + motorW, zc], motorR, motorR, 28);
+      k.cyl('hybrid_motor', 'metal_bare', [0, y0 + 0.006, zc], [0, y0 + motorW - 0.006, zc], motorR * 0.45, motorR * 0.45, 20);
+      y0 += motorW;
+      const invW = 0.16, invL = 0.13, invH = 0.065;
+      const invX = -(caseHW + invW / 2 + 0.025), invY = yMaxAll - invL * 0.1, invZ = zc + 0.08;
+      k.box('hybrid_inverter', 'engine_cover', [invX - invW / 2, invY - invL / 2, invZ], [invX + invW / 2, invY + invL / 2, invZ + invH]);
+      for (let i = 0; i < 6; i++) k.box('hybrid_inverter', 'metal_bare', [invX - invW / 2 + 0.01 + i * 0.025, invY - invL / 2 - 0.002, invZ + invH], [invX - invW / 2 + 0.018 + i * 0.025, invY + invL / 2 + 0.002, invZ + invH + 0.012]);
+      const cable = smoothPath([[invX + invW / 2, invY, invZ + 0.025], [invX + invW / 2 + 0.04, invY + 0.03, invZ + 0.04], [-motorR * 0.75, yMaxAll + motorW * 0.45, zc + motorR * 0.45]], 5);
+      k.tube('hybrid_cable', 'light_indicator', cable, 0.009, 8, true, true);
+    }
+    const y1 = y0 + 0.1;
     k.cyl('bell', 'engine_block', [0, y0, zc], [0, y0 + 0.035, zc], flyR * 0.86, flyR, 28);
     k.cyl('bell', 'engine_block', [0, y0 + 0.035, zc], [0, y1, zc], flyR, flyR * 1.05, 28);
     k.cyl('bell', 'metal_bare', [0, y1, zc], [0, y1 + 0.006, zc], flyR * 1.05, flyR * 1.05, 28);
