@@ -9,6 +9,7 @@ import { meshBounds } from '../core/mesh';
 import type { MaterialId } from '../core/mesh';
 import { resolveCfg, type EngineCfg, type Row } from './config';
 import { Kit, add, bezier, cross, lerp, mul, norm, smoothPath, sub, type V3 } from './geo';
+import { layoutDynamics } from './model/layout';
 import { electricMotorMeshes } from './electric-geometry';
 import { electricSpec } from './electric';
 import { resolveParams } from '../core/params';
@@ -295,6 +296,14 @@ export function buildGeometry(c: EngineCfg): Geometry {
     if (c.scType === 'centrifugal') {
       sideBlowerPulley = { x: -0.22, z: zc + 0.04, r: 0.0612 / c.blowerRatio };
       pul.push(sideBlowerPulley);
+    }
+    // The long-crank package includes an additional tuned inertia/damper disk.
+    const damperMass = layoutDynamics(c).damperMassKg;
+    if (damperMass > 0) {
+      const radius = .7 * c.bore;
+      const thickness = damperMass / (7800 * Math.PI * radius * radius);
+      k.cylC('torsional_damper', 'metal_bare', [0, yPlane - .05 - thickness / 2, zc], EY, radius, thickness, 20);
+      k.cylC('torsional_damper', 'rubber', [0, yPlane - .05 - thickness / 2, zc], EY, radius * 1.01, thickness * .25, 20);
     }
     // pulleys
     pul.forEach((p, i) => {

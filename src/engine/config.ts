@@ -52,7 +52,7 @@ export function convertFuel(values: Record<string, ParamValue>, fuel: FuelChoice
 /** One bank (row) of cylinders. phi is the tilt from vertical toward +x in radians. */
 export interface Row {
   phi: number;
-  /** y offset of the row's centre (rod offset between banks) */
+  /** Journal rod offset between banks (a shorter bank need not be centred on it). */
   yOff: number;
   /** Cylinder y positions (engine-centred, before the final bounding-box centring) and indices (1-based). */
   cyls: { y: number; n: number; lat: number }[];
@@ -96,18 +96,21 @@ export interface EngineCfg {
 }
 
 const CAM = ['economy', 'road', 'sport', 'race', 'extreme'];
-const nearest = (n: number, list: number[]): number => list.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a));
-
+/** Only topologically degenerate multi-bank layouts need a minimum; never round to an even count. */
 export function snapCylinders(layout: LayoutType, n: number): number {
-  n = Math.round(n);
-  switch (layout) {
-    case 'single': return 1;
-    case 'rotary': return n;
-    case 'inline': return Math.min(8, Math.max(2, n));
-    case 'v': return Math.min(16, Math.max(2, n + (n % 2)));
-    case 'flat': return Math.min(12, Math.max(2, n + (n % 2)));
-    case 'w': return nearest(n, [8, 12, 16, 18]);
-    case 'vr': return Math.min(8, Math.max(5, n));
+  if (layout === 'single') return 1;
+  return Math.min(24, Math.max(['v', 'flat', 'w'].includes(layout) ? 2 : 1, Math.round(n)));
+}
+
+/** Previously calibrated hardware envelopes. New losses are incremental outside these envelopes. */
+export function unusualLayout(c: EngineCfg): boolean {
+  switch (c.layout) {
+    case 'inline': return c.cyl < 2 || c.cyl > 8;
+    case 'v': return c.cyl % 2 !== 0 || c.cyl > 16 || (c.cyl === 8 && c.bankAngle !== 90);
+    case 'flat': return c.cyl % 2 !== 0 || c.cyl > 12;
+    case 'w': return ![8, 12, 16, 18].includes(c.cyl);
+    case 'vr': return c.cyl < 5 || c.cyl > 8;
+    default: return false;
   }
 }
 
@@ -140,7 +143,8 @@ export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
   const rotors = Math.round(v['layout.type'] === 'rotary' ? (v['rotary.rotors'] as number) : 0);
   const cylReq = v['layout.cylinders'] as number;
   const cyl = layout === 'rotary' ? rotors : snapCylinders(layout, cylReq);
-  if (layout !== 'rotary' && layout !== 'single' && Math.round(cylReq) !== cyl) notes.push(`${layout.toUpperCase()} layout uses ${cyl} cylinders (snapped from ${Math.round(cylReq)}).`);
+  if (!['rotary', 'single'].includes(layout) && cylReq !== cyl) notes.push(`${layout.toUpperCase()}: built ${cyl} cylinders, requested ${cylReq}; ${cylReq < 2 && ['v', 'flat', 'w'].includes(layout) ? 'at least two cylinders are needed to form two banks' : 'cylinder counts must be whole numbers'}.`);
+  if (layout !== 'rotary') v = { ...v, 'layout.cylinders': cyl };
   const rotary = layout === 'rotary';
   if (!rotary) v = resolveParams(engineParamDefs, syncBoreStroke(v));
   const bore = rotary ? 0.0 : (v['bottom.bore'] as number);
@@ -167,16 +171,23 @@ export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
   if (layout === 'inline' || layout === 'single' || layout === 'rotary') rows.push({ phi: 0, yOff: 0, cyls: mk(cyl, 1, spacing, false), staggered: false });
   else if (layout === 'vr') rows.push({ phi: 0, yOff: 0, cyls: mk(cyl, 1, spacing * 0.6, true), staggered: true });
   else if (layout === 'v' || layout === 'flat') {
-    const half = cyl / 2;
+    const half = Math.ceil(cyl / 2);
     const off = layout === 'flat' ? 0.026 : 0.017;
     const phi = (bankAngle / 2) * (Math.PI / 180);
     rows.push({ phi: -phi, yOff: -off, cyls: mk(half, 1, spacing, false).map((c) => ({ ...c, y: c.y - off })), staggered: false });
-    rows.push({ phi: phi, yOff: off, cyls: mk(half, half + 1, spacing, false).map((c) => ({ ...c, y: c.y + off })), staggered: false });
+    rows.push({ phi: phi, yOff: off, cyls: mk(half, half + 1, spacing, false).slice(0, cyl - half).map((c) => ({ ...c, y: c.y + off })), staggered: false });
   } else {
-    const half = cyl / 2;
+    const half = Math.ceil(cyl / 2);
     const phi = (bankAngle / 2) * (Math.PI / 180);
     rows.push({ phi: -phi, yOff: 0, cyls: mk(half, 1, spacing * 0.6, true), staggered: true });
-    rows.push({ phi: phi, yOff: 0, cyls: mk(half, half + 1, spacing * 0.6, true), staggered: true });
+    rows.push({ phi: phi, yOff: 0, cyls: mk(half, half + 1, spacing * 0.6, true).slice(0, cyl - half), staggered: true });
+  }
+
+  // The legacy boxer-four order uses odd/even bank numbering, unlike the bank-sequential flat-six.
+  // Preserve its order and mesh geometry while assigning TDC events to the actual opposing bores.
+  if (layout === 'flat' && cyl === 4) {
+    rows[0].cyls.forEach((q, i) => { q.n = 1 + 2 * i; });
+    rows[1].cyls.forEach((q, i) => { q.n = 2 + 2 * i; });
   }
 
   const asp = v['ind.aspiration'] as Aspiration;
@@ -229,9 +240,58 @@ const interleave = (a: number[], b: number[]): number[] => {
 const range = (from: number, n: number): number[] => Array.from({ length: n }, (_, i) => from + i);
 const even = (n: number): number[] => Array(n).fill(720 / n);
 
+const INLINE_ORDERS: Record<number, number[]> = { 2: [1, 2], 3: [1, 2, 3], 4: [1, 3, 4, 2], 5: [1, 2, 4, 5, 3], 6: [1, 5, 3, 6, 2, 4], 7: [1, 2, 4, 6, 7, 5, 3], 8: [1, 6, 2, 5, 8, 3, 7, 4] };
+
+const inlineOrder = (n: number): number[] => INLINE_ORDERS[n]
+  ?? (n > 8 && n % 2 === 0 ? [...range(1, n / 2), ...range(n / 2 + 1, n / 2).reverse()] : range(1, n));
+
+function eventPattern(events: { n: number; angle: number }[]): { order: number[]; intervals: number[] } {
+  events.sort((a, b) => a.angle - b.angle || a.n - b.n);
+  return {
+    order: events.map(e => e.n),
+    // Zero intervals are simultaneous firings, not an invented even beat.
+    intervals: events.map((e, i) => i + 1 < events.length ? events[i + 1].angle - e.angle : 720 + events[0].angle - e.angle)
+  };
+}
+
+/** Explicit TDC events: shared V pins, opposed boxer throws, and split-pin staggered W/VR rows.
+ * A missing cylinder removes its event, not a fraction of every remaining interval.
+ */
+function constructedPattern(c: EngineCfg): { order: number[]; intervals: number[] } {
+  const m = Math.ceil(c.cyl / 2);
+  const sequence = inlineOrder(m);
+  const phase = new Map(sequence.map((n, i) => [n, i * 720 / m]));
+  const events: { n: number; angle: number }[] = [];
+  if (c.layout === 'vr') {
+    // Split pins retain even firing at the fixed narrow bank angle.
+    return { order: inlineOrder(c.cyl), intervals: even(c.cyl) };
+  }
+  for (let k = 0; k < m; k++) {
+    const a = phase.get(k + 1)!;
+    events.push({ n: k + 1, angle: a });
+    if (k < c.cyl - m) {
+      // Boxer pairs reach TDC together and fire on opposite revolutions.
+      // V/W: partner on the same journal reaches TDC after 360 - bank angle.
+      const offset = c.layout === 'flat' ? 360 : 360 - c.bankAngle;
+      events.push({ n: m + k + 1, angle: (a + offset) % 720 });
+    }
+  }
+  return eventPattern(events);
+}
+
 /** Firing order (1-based cylinders) and crank angles between consecutive firings (sums to 720; rotary: 2 firings per rotor). */
 export function firingPattern(c: EngineCfg): { order: number[]; intervals: number[] } {
   const n = c.cyl;
+  if (c.layout === 'v' && n === 8 && c.bankAngle !== 90) {
+    const base = firingPattern({ ...c, bankAngle: 90 });
+    let angle = 0;
+    return eventPattern(base.order.map((n, i) => {
+      const event = { n, angle: (angle + (n > 4 ? 90 - c.bankAngle : 0) + 720) % 720 };
+      angle += base.intervals[i];
+      return event;
+    }));
+  }
+  if (unusualLayout(c) && ['v', 'flat', 'w', 'vr'].includes(c.layout)) return constructedPattern(c);
   switch (c.layout) {
     case 'rotary': {
       const order: number[] = [];
@@ -241,8 +301,7 @@ export function firingPattern(c: EngineCfg): { order: number[]; intervals: numbe
     case 'single': return { order: [1], intervals: [720] };
     case 'inline':
     case 'vr': {
-      const table: Record<number, number[]> = { 2: [1, 2], 3: [1, 2, 3], 4: [1, 3, 4, 2], 5: [1, 2, 4, 5, 3], 6: [1, 5, 3, 6, 2, 4], 7: [1, 2, 4, 6, 7, 5, 3], 8: [1, 6, 2, 5, 8, 3, 7, 4] };
-      const order = table[n] ?? range(1, n);
+      const order = inlineOrder(n);
       if (n === 2) return { order, intervals: [360, 360] };
       return { order, intervals: even(n) };
     }
@@ -261,12 +320,12 @@ export function firingPattern(c: EngineCfg): { order: number[]; intervals: numbe
       if (n === 4) return { order: [1, 3, 4, 2], intervals: even(4) };
       if (n === 6) {
         const order = [1, 4, 2, 5, 3, 6];
-        return c.fire === 'odd' ? { order, intervals: [150, 90, 150, 90, 150, 90] } : { order, intervals: even(6) };
+        return c.fire === 'odd' ? { order, intervals: Array.from({ length: 6 }, (_, i) => i % 2 ? a : 240 - a) } : { order, intervals: even(6) };
       }
       if (n === 8) return c.crossplane ? { order: [1, 5, 4, 2, 6, 3, 7, 8], intervals: even(8) } : { order: [1, 5, 3, 7, 4, 8, 2, 6], intervals: even(8) };
       if (n === 10) {
         const order = [1, 6, 5, 10, 2, 7, 3, 8, 4, 9];
-        return c.fire === 'odd' ? { order, intervals: [90, 54, 90, 54, 90, 54, 90, 54, 90, 54] } : { order, intervals: even(10) };
+        return c.fire === 'odd' ? eventPattern(order.map((n, i) => ({ n, angle: (Math.floor(i / 2) * 144 + (i % 2 ? a : 0)) % 720 }))) : { order, intervals: even(10) };
       }
       if (n === 12) return { order: [1, 7, 5, 11, 3, 9, 6, 12, 2, 8, 4, 10], intervals: even(12) };
       return { order: interleave(range(1, n / 2), range(n / 2 + 1, n / 2)), intervals: even(n) };

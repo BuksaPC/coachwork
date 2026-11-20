@@ -1,3 +1,4 @@
+import { layoutDynamics, type LayoutDynamics } from './layout';
 import { numOrAuto } from '../../core/params';
 import type { EngineCfg } from '../config';
 import { clamp, smooth, interp, pick } from './math';
@@ -7,6 +8,7 @@ const CAM_CD = [0.5, 0.55, 0.62, 0.68, 0.74];
 
 export interface Statics {
   c: EngineCfg;
+  dynamics: LayoutDynamics;
   rotary: boolean;
   diesel: boolean;
   vdM3: number;
@@ -44,6 +46,7 @@ export const wheelResponse = (c: EngineCfg): number => Math.pow(turbineRatio(c),
 export const placementLag = (c: EngineCfg): number => c.x.placement === 'remote' ? 1.38 : c.x.placement === 'close' ? 0.9 : 1;
 
 export function statics(c: EngineCfg): Statics {
+  const dynamics = layoutDynamics(c);
   const rotary = c.layout === 'rotary';
   const diesel = c.fuel.diesel;
   const strokeEq = rotary ? 0.09 : c.stroke;
@@ -72,7 +75,8 @@ export function statics(c: EngineCfg): Statics {
   const pistSp = pick({ cast: 20.5, hypereutectic: 24, forged: 26 }, c.pistons, 20.5)
     * (c.rods === 'titanium' && c.pistons !== 'cast' ? 1.14 : 1);
   const spLimit = Math.min(crankSp, rodSp, pistSp) * clamp(1 + 0.09 * (c.rodRatio - 1.74), 0.82, 1.08) * (0.92 + 0.08 * c.tune) * (diesel ? 0.9 : 1);
-  const mechLimit = rotary ? 8800 + 1500 * c.tune : Math.min(floatLimit, (spLimit * 30) / c.stroke);
+  let mechLimit = rotary ? 8800 + 1500 * c.tune : Math.min(floatLimit, (spLimit * 30) / c.stroke);
+  if (dynamics.incremental && dynamics.crankStations > 6) mechLimit = Math.min(mechLimit, .85 * dynamics.nvh.torsionalCriticalRPM);
   const turboCapEach = 0.26 * Math.pow(c.turboD / 0.05, 2.1) * Math.sqrt(c.x.trim / 55) * (c.extWG ? 1.04 : 1);
   const turboCapTot =
     turboCapEach * (c.asp === 'sequential' ? 1.9 : c.asp === 'compound' ? 1.5 : c.asp === 'quad_turbo' ? 4 : c.asp === 'twin_turbo' ? 2 : c.turbos > 0 ? 1 : 0);
@@ -81,7 +85,7 @@ export function statics(c: EngineCfg): Statics {
   const compressorCap = measuredFlow === undefined ? turboCapTot * (0.36 / 0.26) * (c.x.billet ? 1.04 : 1)
     : measuredFlow * (c.asp === 'compound' ? 1.5 : c.asp === 'sequential' ? 1.9 : Math.max(1, c.turbos));
   return {
-    c, rotary, diesel, vdM3, vCylL: c.dispL / Math.max(1, c.cyl) / (rotary ? 2 : 1), strokeEq, idle, floatLimit, spLimit, mechLimit, areaRatio, cd, camIndex, vvlArea, diScavenging, turboCapEach, turboCapTot, compressorCap, rpmRes,
+    c, dynamics, rotary, diesel, vdM3, vCylL: c.dispL / Math.max(1, c.cyl) / (rotary ? 2 : 1), strokeEq, idle, floatLimit, spLimit, mechLimit, areaRatio, cd, camIndex, vvlArea, diScavenging, turboCapEach, turboCapTot, compressorCap, rpmRes,
     exhPipes: c.rows.length > 1 ? 2 : 1
   };
 }

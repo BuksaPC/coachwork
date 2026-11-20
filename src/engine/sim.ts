@@ -9,6 +9,7 @@ import { resolveParams, numOrAuto } from '../core/params';
 import { engineParamDefs } from './params';
 import { electricSpec } from './electric';
 
+import { layoutDynamics } from './model/layout';
 import { P0, RGAS, clamp, smooth, pick } from './model/math';
 import { statics, turbineRatio, bearingDrag, wheelResponse, placementLag } from './model/state';
 import { boostAt } from './model/induction';
@@ -103,6 +104,8 @@ export function engineMass(c: EngineCfg): MassBreakdown {
   if (!rotary) parts.pistons *= pick({ full_skirt: 1, slipper: 0.9, racing: 0.83 }, c.x.pistonType, 1);
   if (diesel && c.x.dpf) parts.dpf = 4.5;
   if (diesel && c.x.egr > 0) parts.egr = 2.5;
+  const dynamics = layoutDynamics(c);
+  if (dynamics.damperMassKg) parts.torsionalDamper = dynamics.damperMassKg;
   let total = 0;
   for (const k of Object.keys(parts)) total += parts[k];
   if (rotary) total += 14 + 0.3 * n + parts.exhaust * 0; // ancillaries counted above
@@ -126,7 +129,8 @@ export function simulateEngine(values: Values): EngineSpec {
   }
   const c = resolveCfg(values);
   const s = statics(c);
-  const warnings: string[] = [...c.notes];
+  // Existing calibrated layouts retain their old top-level results/warnings; diagnostics are additive.
+  const warnings: string[] = [...c.notes, ...(s.dynamics.incremental ? s.dynamics.warnings : [])];
   const redline = c.redline;
   const maxRPM = limiterRpm(c);
   const tableTop = Math.ceil((maxRPM + 250) / 250) * 250;
@@ -167,7 +171,7 @@ export function simulateEngine(values: Values): EngineSpec {
   // inertia
   const rFly = 0.145;
   const crankMass = mass.parts.crank ?? 8 + 3 * c.rotors;
-  const inertia = 0.5 * c.flywheel * rFly * rFly + 0.5 * crankMass * 0.05 * 0.05 + 0.006 * c.cyl + (c.x.lightPulley ? -0.002 : 0) + 0.004 * (c.scType && c.scType !== 'centrifugal' ? 1 : 0);
+  const inertia = 0.5 * c.flywheel * rFly * rFly + 0.5 * crankMass * 0.05 * 0.05 + 0.006 * c.cyl + (c.x.lightPulley ? -0.002 : 0) + 0.004 * (c.scType && c.scType !== 'centrifugal' ? 1 : 0) + s.dynamics.damperInertia;
 
   // friction params
   const vdM3 = s.vdM3;
@@ -268,7 +272,7 @@ export function simulateEngine(values: Values): EngineSpec {
   // thermal
   const dispL = c.dispL;
   const cap = c.cooling * c.x.radiator * (100 + 74 * dispL) * (c.x.oilCooler ? 1.08 : 1);
-  const heatLoad = peakP.kw * (s.diesel ? 0.9 : 1.0);
+  const heatLoad = peakP.kw * (s.diesel ? 0.9 : 1.0) * (1 + s.dynamics.coolingBurden);
   const thermalRatio = heatLoad / cap;
   const coolantLitres = Math.round((1.8 + 1.5 * dispL) * Math.sqrt(c.cooling * c.x.radiator) * 10) / 10;
   const oilLitres = Math.round((3.5 + 0.8 * dispL + (c.lube === 'dry' ? 3 : 0) + (c.x.oilCooler ? 0.4 : 0)) * 10) / 10;
@@ -300,6 +304,7 @@ export function simulateEngine(values: Values): EngineSpec {
   if (!c.x.fan) rel -= 4;
   if (c.x.nitrous !== 'none') rel -= c.x.shotKw / Math.max(30, peakP.kw) * 25 * (c.x.nitrous === 'direct_port' ? 0.8 : 1.1) + Math.max(0, c.timing) * 8;
   if (c.turbos > 0 && c.x.placement === 'close') rel -= 1; // radiant hot-side exposure
+  rel -= s.dynamics.reliabilityPenalty;
   const reliability = Math.round(clamp(rel, 0, 100));
 
   // warnings
@@ -373,7 +378,7 @@ export function simulateEngine(values: Values): EngineSpec {
       afr:p.afr, sparkRetardDeg:p.knockRetard, fmepBar:p.fmepBar, machIndex:p.machIndex,
       intakeClosingDeg:p.intakeClosingDeg, pcpBar:p.pcpBar, airKgS:p.mdotAir,
       backPressureBar:p.backPressureBar, compressorPowerW:p.boost.compressorW, turbinePowerW:p.boost.turbineW })),
-    derived: derivedInputs(s),
+    derived: derivedInputs(s), nvh: s.dynamics.nvh,
     torqueCurve, powerCurve, peakTorque: peakT, peakPower: peakP,
     displacementL: Math.round(c.dispLNominal * 1000) / 1000,
     cylinders: c.cyl, idleRPM: Math.round(s.idle / 10) * 10, maxRPM, redlineRPM: Math.round(redline),

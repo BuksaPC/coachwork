@@ -1,6 +1,7 @@
 /** Portions derived from engine-sim by AngeTheGreat (Ange Yaghi), MIT. See THIRD_PARTY_NOTICES.md. */
 import type { Values } from '../../core/design';
 import { resolveParams } from '../../core/params';
+import { resolveCfg, unusualLayout } from '../config';
 import { engineParamDefs } from '../params';
 import { engineDetails, simulateEngine } from '../sim';
 import { solvePoint } from './solver';
@@ -10,7 +11,7 @@ export { cylinderVolume, camAt, valveLift } from './valvetrain';
 /** Canonical resolved inputs: stale saved sweeps are never used after hardware edits. */
 export function cycleInputKey(values: Values): string {
   const v = resolveParams(engineParamDefs, values);
-  return JSON.stringify(['physical-model-2', Object.keys(v).sort().map(k => [k, v[k]])]);
+  return JSON.stringify([unusualLayout(resolveCfg(values)) ? 'physical-model-3-layout' : 'physical-model-2', Object.keys(v).sort().map(k => [k, v[k]])]);
 }
 export function simulateCycle(values: Values): DetailedDyno {
   const fast = simulateEngine(values), details = engineDetails(values), c = details.cfg;

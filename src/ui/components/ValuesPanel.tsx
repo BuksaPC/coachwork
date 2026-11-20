@@ -1,3 +1,4 @@
+import { resolveCfg } from '../../engine/config';
 import type { GroupPreset, ParamDef } from '../../core/params';
 import { designStore, ui } from '../state/app';
 import { valuesOf, withValue, type ValuesTarget } from '../state/design-ops';
@@ -11,7 +12,8 @@ export function ValuesPanel({ defs, target, empty, id, filter, openFirst, derive
   const engine = design.engines.find(e => e.id === design.activeEngine) ?? design.engines[0];
   const electric = engine?.values.type === 'electric';
   const drive = !electric ? design.drivetrain.drive : engine.values['electric.motorCount'] === '2' ? 'AWD' : engine.values['electric.placement'] === 'front' ? 'FWD' : 'RWD';
-  const values = target.kind === 'drivetrain' || target.kind === 'chassis' ? { ...stored, 'engine.type': electric ? 'electric' : 'combustion', drive } : stored;
+  const display = target.kind === 'engine' && stored.type !== 'electric' ? { ...stored, 'layout.cylinders': resolveCfg(stored).cyl } : stored;
+  const values = target.kind === 'drivetrain' || target.kind === 'chassis' ? { ...stored, 'engine.type': electric ? 'electric' : 'combustion', drive } : display;
   const tkey = target.kind === 'engine' || target.kind === 'fixture' ? `${target.kind}:${target.id}` : target.kind;
   return (
     <ParamPanelLazy

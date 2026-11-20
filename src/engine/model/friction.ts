@@ -9,6 +9,7 @@ export function fmepBar(s: Statics, rpm: number, pmaxBar: number): number {
   const vt = pick({ ohv: -0.02, sohc: 0, dohc: 0.05, desmo: 0.03, pneumatic: -0.08, none: 0 }, c.valvetrain, 0);
   f0 += .10 + vt + 0.025 * (c.valves - 2) + (c.vvt !== 'none' ? 0.02 : 0) + (c.vvl ? 0.02 : 0) + (c.balance ? 0.04 : 0) + (c.lube === 'dry' ? 0.03 : 0);
   if (c.rodRatio > 0 && c.rodRatio < 1.5) f0 += 0.1 * (1.5 - c.rodRatio);
+  f0 += s.dynamics.frictionBar * (0.5 + 0.5 * rpm / 6000);
   const k = 1 + (0.85 - c.tune) * 0.6;
   const dieselK = s.diesel ? 1.15 : 1;
   const kp = c.pistons === 'forged' ? 1.015 : 1;
