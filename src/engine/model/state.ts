@@ -1,3 +1,4 @@
+import { numOrAuto } from '../../core/params';
 import type { EngineCfg } from '../config';
 import { clamp, smooth, interp, pick } from './math';
 /** Low-speed pressurised intake trapping envelope; no spool or peak-rpm constants. */
@@ -76,8 +77,11 @@ export function statics(c: EngineCfg): Statics {
   const turboCapTot =
     turboCapEach * (c.asp === 'sequential' ? 1.9 : c.asp === 'compound' ? 1.5 : c.asp === 'quad_turbo' ? 4 : c.asp === 'twin_turbo' ? 2 : c.turbos > 0 ? 1 : 0);
   const rpmRes = 2040 / (c.runner + 0.04);
+  const measuredFlow = numOrAuto(c.v, 'ind.compressorFlow');
+  const compressorCap = measuredFlow === undefined ? turboCapTot * (0.36 / 0.26) * (c.x.billet ? 1.04 : 1)
+    : measuredFlow * (c.asp === 'compound' ? 1.5 : c.asp === 'sequential' ? 1.9 : Math.max(1, c.turbos));
   return {
-    c, rotary, diesel, vdM3, vCylL: c.dispL / Math.max(1, c.cyl) / (rotary ? 2 : 1), strokeEq, idle, floatLimit, spLimit, mechLimit, areaRatio, cd, camIndex, vvlArea, diScavenging, turboCapEach, turboCapTot, compressorCap: turboCapTot * (0.36 / 0.26) * (c.x.billet ? 1.04 : 1), rpmRes,
+    c, rotary, diesel, vdM3, vCylL: c.dispL / Math.max(1, c.cyl) / (rotary ? 2 : 1), strokeEq, idle, floatLimit, spLimit, mechLimit, areaRatio, cd, camIndex, vvlArea, diScavenging, turboCapEach, turboCapTot, compressorCap, rpmRes,
     exhPipes: c.rows.length > 1 ? 2 : 1
   };
 }

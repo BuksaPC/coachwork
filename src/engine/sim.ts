@@ -5,7 +5,7 @@ import type { EngineSpec } from '../core/contracts';
 import type { Values } from '../core/design';
 import { resolveCfg, firingPattern, type EngineCfg } from './config';
 import { getGeometry } from './build';
-import { resolveParams } from '../core/params';
+import { resolveParams, numOrAuto } from '../core/params';
 import { engineParamDefs } from './params';
 import { electricSpec } from './electric';
 
@@ -13,6 +13,7 @@ import { P0, RGAS, clamp, smooth, pick } from './model/math';
 import { statics, turbineRatio, bearingDrag, wheelResponse, placementLag } from './model/state';
 import { boostAt } from './model/induction';
 import { fmepBar } from './model/friction';
+import { derivedInputs } from './model/derived';
 import { evaluate, fuelDensity, type PointResult } from './model/point';
 export { K } from './model/state';
 export { boostAt, type BoostPoint } from './model/induction';
@@ -118,7 +119,11 @@ export function turboSizes(c: EngineCfg): number[] {
 const limiterRpm = (c: EngineCfg): number => Math.round((c.redline + Math.max(150, c.redline * 0.03)) / 50) * 50;
 
 export function simulateEngine(values: Values): EngineSpec {
-  if (values.type === 'electric') return electricSpec(resolveParams(engineParamDefs, values));
+  if (values.type === 'electric') {
+    const resolved = resolveParams(engineParamDefs, values);
+    return { ...electricSpec(resolved), derived: Object.fromEntries(engineParamDefs
+      .filter(d => d.kind === 'number' && d.auto && resolved[d.id] === 'auto').map(d => [d.id, d.default as number])) };
+  }
   const c = resolveCfg(values);
   const s = statics(c);
   const warnings: string[] = [...c.notes];
@@ -332,6 +337,10 @@ export function simulateEngine(values: Values): EngineSpec {
   if (mass.total > 0 && peakP.kw / mass.total > 3.2) warnings.push('Power-to-weight above 3.2 kW/kg is unrealistic for a road engine.');
   if (reliability < 40) warnings.push(`Reliability is low (${reliability}/100).`);
 
+  const requestedPressure = numOrAuto(c.v, 'fuel.peakPressureLimit') ?? 0;
+  if (requestedPressure > 0 && pts.some(p => p.rpm <= redline && p.pcpBar > requestedPressure + 1e-8))
+    warnings.push('Requested cylinder-pressure limit is below motoring compression; reduce boost or compression ratio.');
+
   const activeMapScale = c.x.map === 'eco' ? 0.85 : c.x.map === 'sport' ? 1.03 : 1;
   const ecu: EngineSpec['ecu'] = {
     revLimiter: c.x.limiter, launchControlRpm: Math.min(c.x.launchRpm, redline), antiLag: c.antiLag,
@@ -364,6 +373,7 @@ export function simulateEngine(values: Values): EngineSpec {
       afr:p.afr, sparkRetardDeg:p.knockRetard, fmepBar:p.fmepBar, machIndex:p.machIndex,
       intakeClosingDeg:p.intakeClosingDeg, pcpBar:p.pcpBar, airKgS:p.mdotAir,
       backPressureBar:p.backPressureBar, compressorPowerW:p.boost.compressorW, turbinePowerW:p.boost.turbineW })),
+    derived: derivedInputs(s),
     torqueCurve, powerCurve, peakTorque: peakT, peakPower: peakP,
     displacementL: Math.round(c.dispLNominal * 1000) / 1000,
     cylinders: c.cyl, idleRPM: Math.round(s.idle / 10) * 10, maxRPM, redlineRPM: Math.round(redline),

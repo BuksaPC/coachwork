@@ -706,3 +706,139 @@ Limitations: inferred named lobes/port dimensions and wall/combustion coefficien
 not measured engine maps. The cycle solver does not model individual bank firing-order interactions, detailed turbine
 transients, flame-front geometry or a separate nitrous combustion chemistry. Hybrid assist remains separate from ICE
 cycle torque. Reliability/thermal/BSFC/debug metadata remains the fast model's estimate even when detailed export is selected.
+
+## Optional measured inputs, Auto and beginner reference points
+
+The fast WOT model accepts partial specifications: leave unknown fields on **Auto**. Every added numeric field
+has 2–4 labelled slider marks, realistic soft ranges, and plain-language help; these are reference points, not
+restrictions on an expert build. All measured controls are advanced. `engineGroupPresets` is exported from
+`src/engine/index.ts`: Cams Economy/Road/Sport/Race, Induction Quick-spool/Balanced/Big top-end, Exhaust
+Stock/Sport/Race, ECU Factory/Tuned, and starting points for every other measured-input group. Group presets
+merge onto current values, reset the group's measured fields to Auto, and preserve unrelated groups. They are
+hardware starting points, not engine-specific power targets. The existing coarse choices remain the easy path.
+
+Missing optional keys and the literal `'auto'` are equivalent. Existing numeric hardware keys retain their old
+meaning and fallbacks; saved non-custom-cam seeds still do not activate a custom cam. Independent measured inlet
+lift and LSA use **new** keys so old saved designs remain bit-for-bit compatible. Explicit new 1 mm durations take
+precedence over legacy `.050 inch` custom durations; independent measured geometry takes precedence over named
+cam packages. Do not confuse advertised/seat duration with duration measured at 1 mm.
+
+`EngineSpec.derived` reports every optional field still on Auto, in **stored units**. For speed-dependent inputs
+it reports redline geometry/demand; VVL low/high inputs report the respective fully engaged lobes. Inapplicable
+(hidden) fields, including ICE controls on EVs, report neutral slider seeds and have no effect. Explicit fields are
+absent from `derived`. Active derived values are not clamped to the slider to conceal a model mismatch. These are
+engineering estimates rather than claims about a manufacturer's measured hardware.
+
+### Inputs table
+
+Dimensions below are shown in mm for readability; stored lengths are **metres**. Percentages below are stored as
+percentage points (80 = 80%), not fractions. Existing plenum, runner length, turbine A/R, wastegate spring/control,
+blower displacement/pulley, fuel pressure/pump and ECU rev limiter remain available alongside these fields.
+
+| id | Meaning | Auto derivation / legacy fallback | Typical values (display units) |
+|---|---|---|---|
+| `top.intakeValveDiameter` | Each inlet valve head | Bore × .52/.37/.31 for 1/2/3 inlet valves | 28–38 mm multi-valve; 50–56 mm pushrod |
+| `top.exhaustValveDiameter` | Each exhaust valve head | Bore × .44 (2-valve), .31 (3-valve), .32 otherwise; neutral exhaust-area reference | 24–34 mm multi-valve; 39–42 mm pushrod |
+| `top.intakeDuration1mm` | Inlet duration above 1 mm | Named/spring-supported or legacy custom duration + 6°; low lobe with VVL | Economy 194°, Road 216°, Sport 240°, Race 290° |
+| `top.exhaustDuration1mm` | Exhaust duration above 1 mm | Named or legacy exhaust duration + 6° at redline | 194–290° |
+| `top.maxIntakeLift` | Independent maximum inlet lift | Named bore-scaled lift / legacy custom lift; low lobe with VVL | 7 / 10 / 14 mm |
+| `top.exhaustLift` | Maximum exhaust lift | Bore × .11, or legacy custom lift; neutral exhaust-area reference | 7 / 10 / 14 mm |
+| `top.intakeCentreline` | Installed inlet centre, ° ATDC | Effective LSA, before VVT movement | Advanced 100°, Road 110°, retarded 120° |
+| `top.lobeSeparation` | Independent measured LSA | 114 − 2 × effective cam index, or legacy custom LSA | Race 104°, Sport 110°, Road 114° |
+| `top.highCamDuration` | VVL high inlet duration above 1 mm | Fully engaged named/legacy high lobe + 6° | 230 / 270 / 300° |
+| `top.highCamLift` | VVL high inlet lift | Fully engaged named/legacy high lobe | 10 / 12 / 16 mm |
+| `top.lift` | Legacy custom-cam inlet lift | 10 mm; only used with `top.customCam` | 7 / 10 / 14 mm |
+| `top.lsa` | Legacy custom-cam LSA | 112°; only used with `top.customCam` | 104–114° |
+| `top.vvtRange` | Phaser travel in crank degrees | Existing 40° authority; ignored with fixed cams/OHV | 0 / 40 / 60° |
+| `top.vvlRpm` | Switched-lobe transition speed | Existing 5000 rpm; ignored without VVL | 3500 / 5000 / 6500 rpm |
+| `intake.runnerDiameter` | Internal diameter per runner | Existing 40 mm | 30 / 40 / 50 mm |
+| `intake.throttleDiameter` | Single throttle diameter, or each ITB | Existing 72 mm; carburettors use barrel flow instead | 50 / 72 / 90 mm |
+| `intake.filterLoss` | Filter/airbox full-load pressure loss | Paper 1.5%, foam .8%, cone .4%, none 0%; replaces filter-choice loss | 0–1.5%; 8% restrictive |
+| `exh.primaryLength` | Primary tube length | Existing 550 mm; cast manifolds ignore it | 300 / 550 / 900 mm |
+| `exh.primaryDiameter` | Primary tube internal diameter | Existing 40 mm; cast manifolds ignore it | 32 / 40 / 50 mm |
+| `exh.backPressure` | Downstream pressure at nominal redline flow | Pipe velocity² × catalyst/DPF/muffler loss coefficient; excludes turbine | .03 / .1 / .3 bar; 1 bar restrictive |
+| `ind.boost2000` | ECU gauge boost target at 2000 rpm | Existing max-boost × low/high-rpm multiplier schedule, with spring floor | .3 / .8 / 1.5 bar |
+| `ind.boost4000` | ECU gauge boost target at 4000 rpm | Same schedule at 4000 rpm | .5 / 1 / 1.5 / 2.5 bar |
+| `ind.boostRedline` | ECU gauge boost target at redline | Same schedule at redline | .5 / 1 / 1.5 / 2.5 bar |
+| `ind.compressorFlow` | Per-compressor maximum corrected mass flow | Existing inducer-area power law, trim, billet and wastegate flow corrections | .15 / .36 / .7 / 1.2 kg/s (lb/min × .00756) |
+| `ind.compressorEfficiency` | Compressor map peak air efficiency | Existing 76% map peak, with flow/surge penalties | 60 / 72 / 78% |
+| `ind.exducerDiameter` | Compressor wheel large diameter | Inducer / √(trim/100); explicit exducer replaces inferred trim | 50 / 70 / 100 mm |
+| `ind.intercoolerEffectiveness` | Compressor temperature rise removed | Existing air/air or water/air size law × efficiency multiplier (0 without cooler) | 60 / 80 / 90% |
+| `ind.intercoolerDrop` | Fraction of gauge boost lost | Existing 4% air/air, 2.5% water/air, 1% other, divided by max(.5,size)^.6 | 1 / 4 / 10% of boost |
+| `ind.driveEfficiency` | Blower belt/gear mechanical efficiency | 100%, matching the old parasitic-work calculation | 85 / 95 / 100% |
+| `fuel.injectorSize` | Per-injector flow at reference pressure | Existing 700 cc/min, 85% maximum duty and fuel density | 250 / 700 / 1500 cc/min |
+| `fuel.injectorCount` | Total injector count | One/cylinder, two/rotor; explicit legacy 0 also infers count | 4 / 8 / 12 |
+| `fuel.lambda` | WOT lambda multiplier | Existing 1; actual SI lambda = this / mixture setting | .8 rich / .9 boosted / 1 stoichiometric |
+| `diesel.railPressure` | Injection rail pressure | Existing 1800 bar; delivery, smoke and mixing laws retained | 1000 / 1800 / 2500 bar |
+| `diesel.maxFuelling` | Fuel per cylinder firing cycle (not per revolution) | 0 = no additional cap beyond existing injector/pump/smoke/220 bar diesel policy | 50 car / 100 tuned / 250 truck mg/stroke |
+| `ignition.octaneRequirement` | Knock octane demand before DI cooling credit | Existing CR/boost/temperature/bore/rpm/mixture/timing demand, shown at redline | 91 / 95 / 98 / 110 RON |
+| `fuel.peakPressureLimit` | Additional firing-pressure fuel policy | 0 = no additional cap; retain original pressure model | 120 petrol / 180 performance / 220 diesel bar |
+| `ecu.torqueLimit` | Net ICE crank torque cap | 0 = no additional flat cap | 250 / 500 / 1000 Nm |
+| `ecu.powerLimit` | Net ICE crank power cap | 0 = no additional cap | 100 / 250 / 500 kW |
+| `misc.frictionMultiplier` | Complete Chen–Flynn friction multiplier | 1 = unchanged; independent of oil viscosity | .8 / 1 / 1.3 |
+| `misc.oilViscosity` | Hot SAE oil grade | Existing SAE 30 and viscosity loss law | 20 / 30 / 50 |
+| `misc.accessoryLoad` | Extra constant crank power demand | 0 kW **additional** to legacy friction/accessories | 1 light / 3 A/C / 8 heavy kW |
+
+### Physical interpretation and precedence
+
+- Inlet diameter/lift change curtain/throat area and Mach choking. Duration, centreline and LSA change closing,
+  overlap, reversion and ram filling, so bigger cams are not automatically stronger everywhere. The 1 mm ↔ .050-inch
+  conversion is a stated **6° approximation**, not measured ramp geometry. Independent exhaust diameter/lift/duration
+  apply a velocity-squared restriction normalized to the legacy exhaust reference. They do not silently upgrade inlet cams.
+- Low/high VVL overrides operate on their own lobes; specifying one leaves the other auto-derived. VVT uses the existing
+  rpm-dependent advance schedule and authority. Legacy custom-cam controls continue to require their switch.
+- Runner and throttle pressure losses vary with velocity squared; primaries move the reflected-wave resonance. Explicit
+  downstream back-pressure replaces the pumping-loss coefficient at reference mass flow
+  `1.165 × displacement_m3 × redline / 120 × .95 kg/s`, scaling with actual air flow squared. It does not remove acoustic,
+  muffler/filter filling factors or turbine drive pressure, which remain separate effects.
+- Any explicit boost point activates linear interpolation through the three rpm knots (sorted for low-redline diesels).
+  Unspecified knots use the old target schedule. All-auto retains the original smooth schedule **exactly**. Mechanical
+  spring pressure, controller enable, spool/shaft work, compressor choke, load governor and boost cut still apply; entering
+  a target cannot force an oversized turbo to spool. The hardware-envelope/export query retains physical flow limits.
+- Explicit compressor flow replaces geometric maximum-flow inference; exducer still affects trim/nozzle matching, but
+  does not multiply a measured flow ceiling a second time. Off-design efficiency and road speed-line reserves remain.
+  Intercooler effectiveness acts on heat, pressure drop on boost, and blower drive efficiency on parasitic crank work.
+- Injector size/count/pressure/pump define an energy-delivery ceiling. Diesel mg/stroke converts to kg/s using cylinders
+  × rpm / 120, then competes with the existing caps. Extra PCP protection reduces firing-pressure rise and fuel energy;
+  motoring compression is an irreducible floor, so a limit below it cannot be achieved by fuel reduction. Nitrous uses a
+  second added-heat pressure check. This is a steady-state pressure proxy, not a closed-loop combustion trace controller.
+- ECU torque and power caps act on net **ICE** torque after fuel delivery, blower/accessory losses and the active map;
+  the lower of both caps wins. Hybrid motor assistance remains separate and may raise combined system output above an
+  ICE cap. Friction and accessory controls reduce brake work, never multiply indicated combustion output.
+
+### Regression and partial-spec accuracy evidence
+
+`tests/engine-auto-baseline.json` contains SHA-256 captures of the **entire pre-change EngineSpec**, excluding the newly
+added `derived` field, for all 28 presets (including EVs) and all 43 additional real engines. New tests compare those
+captures against both missing/Auto fields and old saved numeric hardware defaults. No prior engine inputs or tolerances
+were edited. Additional tests cover every optional input's direction or cam/header band shift, marks, group preset ids,
+auto reset, unit caps, fuel/pressure limits, and finite in-range derived values.
+
+Six examples from `tests/engine-real-more.ts` enter **only** known inlet valve head diameters, leaving every other new
+input on Auto. This deliberately isolates partial-data use, not a fully specified digital twin. Peak accuracy metric:
+`100 × max(abs(predicted_kW/rated_kW − 1), abs(predicted_Nm/rated_Nm − 1))`, matching the worst-peak nature of the existing
+±10% envelope. No per-engine correction factors or output targets enter the model.
+
+| Engine | Inlet mm | Rated kW / Nm | Auto kW / Nm | Measured-input kW / Nm | Worst error Auto → measured |
+|---|---:|---:|---:|---:|---:|
+| GM LS7 | 56 | 376 / 637 | 356.1 / 611.0 | 361.4 / 612.1 | 5.293% → 3.909% |
+| Toyota 3S-GTE ST205 | 33.5 | 183 / 304 | 172.9 / 280.6 | 173.1 / 280.6 | 7.697% → 7.697% |
+| Nissan SR20DET S15 | 34.15 | 184 / 275 | 168.5 / 274.6 | 168.8 / 274.6 | 8.424% → 8.261% |
+| Nissan RB26DETT | 34.65 | 206 / 363 | 218.0 / 333.2 | 218.2 / 333.2 | 8.209% → 8.209% |
+| Nissan VQ35DE | 37.15 | 214 / 371 | 216.6 / 339.4 | 217.7 / 339.4 | 8.518% → 8.518% |
+| Ducati 1098 | 42 | 119 / 122 | 109.9 / 112.2 | 113.0 / 112.8 | 8.033% → 7.541% |
+
+Mean worst-peak error: **7.696% → 7.356%**. Each curve changes and each worst-peak error is no worse; this is not a
+claim that every individual kW error improves (RB26/VQ35 power error grows while torque remains the worst error), or that
+entering all published geometry must overcome the model's other approximations.
+
+Sources: LS7 56 mm from [GM Powertrain's Dale A. Gerard, January 2008, p. 33](https://www.pff.de/wcf/file-download/709393/).
+Toyota standard 33.5 mm is **inferred** from the 34 mm (+.5) 3SGTE valve in the
+[Supertech manufacturer catalog](https://www.supertechperformance.com/dl-400298/2026-Catalog_WEB-sprd.pdf).
+SR20/RB26 standard 34.15/34.65 mm are from the [Supertech 2023 catalog, NIVN-1005/NIVN-1030](https://www.epartrade.com/uploads/contents/7e0a71a6-6415-11e8-be4b-560001755c9c/2022/11/6362e546ecdfd_supertech23.pdf).
+VQ35 standard 37.15 mm is **inferred** from 38.15 (+1.0) in the [RSE manufacturer catalog](https://rs-e.co.jp/catalogue/20170310_RSE_cata_ss.pdf).
+Ducati 42 mm is from the [Ducati MY2007 workshop manual, C1.1](https://eucurtomoto.com.br/download_arquivos/Downloads/Ducati/1098/Manual%20de%20Servico%201098%202007.pdf).
+
+Scope: these overrides feed the normal fast WOT curve and its exported torque/boost data. The opt-in cycle dyno and
+sound preview retain their own inferred cam/port geometry for the new independent valve keys; existing shared hardware
+keys (runner, header, fuel supply, etc.) still feed those paths. Re-run any saved detailed dyno after changing inputs.

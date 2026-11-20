@@ -1,3 +1,4 @@
+import { numOrAuto } from '../../core/params';
 import type { EngineCfg } from '../config';
 import type { Statics } from './state';
 import type { BoostPoint } from './induction';
@@ -39,6 +40,8 @@ export function combustionAt(s: Statics, rpm: number, boost: BoostPoint, dens: n
   const extraFuel = nitrousDemandKw * 1000 / (0.30 * c.fuel.lhv * 1e6);
   const fuelDemand = boost.fuelCut ? 0 : mdotAir * targetPhi / fuel.afr;
   const capacity = fuelCapacity(c);
+  const maxMg = numOrAuto(c.v, 'diesel.maxFuelling') ?? 0;
+  if (s.diesel && maxMg > 0) capacity.injector = Math.min(capacity.injector, maxMg * 1e-6 * c.cyl * rpm / 120);
   const mapScale = c.x.map === 'eco' ? 0.85 : c.x.map === 'sport' ? 1.03 : 1;
   const injectorDemand = (fuelDemand + (c.x.nitrous === 'dry' ? extraFuel : 0)) * mapScale;
   const fuelDelivery = clamp(Math.min(capacity.injector / Math.max(1e-9, injectorDemand), capacity.pump / Math.max(1e-9, (fuelDemand + extraFuel) * mapScale)), 0, 1);
@@ -53,7 +56,8 @@ export function combustionAt(s: Statics, rpm: number, boost: BoostPoint, dens: n
   // knock
   let retard = 0;
   let deficit = 0;
-  if (!s.diesel && !boost.fuelCut) {
+  let octaneRequirement = 0;
+  if (!s.diesel) {
     // Phased DI can purge hot residuals during overlap without carrying fuel
     // into the exhaust. Under boost this removes the low-speed residual-gas
     // knock penalty, not the compression/boost octane demand itself. No travel,
@@ -66,10 +70,14 @@ export function combustionAt(s: Statics, rpm: number, boost: BoostPoint, dens: n
     let ronReq = 90 + 5.05 * (c.cr - 10) + 17 * Math.log(boost.pr) + 0.12 * (t3 - 318) + 120 * (c.bore - 0.085) + lowRpm - 30 * (phi - 1) + 9 * (c.timing - 0.25);
     if (s.rotary) ronReq -= 8;
     if (c.valvetrain === 'ohv') ronReq += 1.5; // hot exhaust valve in a slower-burning head
-    const cool = c.fuelSys === 'direct' ? 3 : c.fuelSys === 'port_direct' ? 3 : 0;
-    deficit = ronReq - (fuel.ron + cool + (c.x.waterMeth ? 6 * smooth((boost.pr - 1) / 0.7) : 0)) + 10 * (0.9 - c.tune);
-    deficit += nitrousDemandKw / Math.max(30, c.dispL * 100) * (8 + 8 * Math.max(0, c.timing)) * (c.x.nitrous === 'direct_port' ? 0.7 : 1);
-    retard = c.x.knockSensor ? clamp(deficit * 0.9, 0, 18) : 0;
+    ronReq = numOrAuto(c.v, 'ignition.octaneRequirement') ?? ronReq;
+    octaneRequirement = ronReq;
+    if (!boost.fuelCut) {
+      const cool = c.fuelSys === 'direct' ? 3 : c.fuelSys === 'port_direct' ? 3 : 0;
+      deficit = ronReq - (fuel.ron + cool + (c.x.waterMeth ? 6 * smooth((boost.pr - 1) / 0.7) : 0)) + 10 * (0.9 - c.tune);
+      deficit += nitrousDemandKw / Math.max(30, c.dispL * 100) * (8 + 8 * Math.max(0, c.timing)) * (c.x.nitrous === 'direct_port' ? 0.7 : 1);
+      retard = c.x.knockSensor ? clamp(deficit * 0.9, 0, 18) : 0;
+    }
   }
   const theta = (c.timing - 0.25) * 6 - retard;
   let ft = theta >= 0 ? 1 - 0.004 * theta * theta : 1 - 0.0018 * theta * theta;
@@ -99,7 +107,7 @@ export function combustionAt(s: Statics, rpm: number, boost: BoostPoint, dens: n
   const imepBar = imepPa / 1e5;
 
   return {
-    imepPa, imepBar, retard, deficit, theta, fuelDelivery, nitrousDemandKw,
+    imepPa, imepBar, retard, deficit, theta, octaneRequirement, fuelDelivery, nitrousDemandKw,
     extraFuel, fuelDemand, mapScale, phi
   };
 }

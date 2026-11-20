@@ -1,3 +1,4 @@
+import { numOrAuto } from '../../core/params';
 import type { Statics } from './state';
 import { clamp, smooth, interp, pick } from './math';
 
@@ -12,7 +13,7 @@ export interface ValveProfile {
 
 /** Named lobes are geometry packages; explicit dimensions always win. Areas in m²,
  * duration at .050 inch, closing/overlap at the seat. No redline in this calculation. */
-export function valveProfile(s: Statics, rpm: number): ValveProfile {
+export function nominalValveGeometry(s: Statics, rpm: number) {
   const c = s.c;
   const high = c.vvl ? smooth((rpm - c.x.vvlRpm + 250) / 500) : 0;
   const idx = c.x.customCam ? c.cam : c.vvl
@@ -20,20 +21,44 @@ export function valveProfile(s: Statics, rpm: number): ValveProfile {
     : s.camIndex;
   const count = Math.ceil(c.valves / 2);
   const diameter = c.bore * [0, .52, .37, .31][count];
-  // Spring-supported named sport packages include a longer flank/closing event;
-  // a race high lobe is already a race profile, not another +.7 family jump.
   const duration = c.x.customCam ? c.x.intakeDuration - (c.vvl ? 36 * (1 - high) : 0) : interp([188, 210, 222, 260, 284], idx) + (c.springs === 'stiff' || c.springs === 'race' ? 12 * Math.max(0, 1 - Math.abs(idx - 2)) : 0);
   const lift = c.x.customCam ? c.x.lift * (c.vvl ? .82 + .18 * high : 1) : c.bore * interp([.09, .11, count === 1 ? .125 : .117, .16, .18], idx) * (count === 1 ? 1.25 : 1);
   const lsa = c.x.customCam ? c.x.lsa : 114 - 2 * idx;
+  const exhaustDuration = c.x.customCam ? c.x.exhaustDuration - (c.vvl ? 36 * (1 - high) : 0) : duration;
+  return { high, diameter, duration, exhaustDuration, lift, lsa };
+}
+
+export function valveProfile(s: Statics, rpm: number): ValveProfile {
+  const c = s.c;
+  const nominal = nominalValveGeometry(s, rpm);
+  const { high } = nominal;
+  const count = Math.ceil(c.valves / 2);
+  const diameter = numOrAuto(c.v, 'top.intakeValveDiameter') ?? nominal.diameter;
+  const measuredDuration = numOrAuto(c.v, 'top.intakeDuration1mm');
+  const measuredLift = numOrAuto(c.v, 'top.maxIntakeLift');
+  const highDuration = numOrAuto(c.v, 'top.highCamDuration');
+  const highLift = numOrAuto(c.v, 'top.highCamLift');
+  // A measured low lobe must not silently overwrite an auto high lobe, or vice versa.
+  const lowNominal = c.vvl ? nominalValveGeometry(s, c.x.vvlRpm - 500) : nominal;
+  const highNominal = c.vvl ? nominalValveGeometry(s, c.x.vvlRpm + 500) : nominal;
+  const duration = nominal.duration
+    + (measuredDuration === undefined ? 0 : measuredDuration - 6 - lowNominal.duration) * (1 - high)
+    + (highDuration === undefined || !c.vvl ? 0 : highDuration - 6 - highNominal.duration) * high;
+  const lift = nominal.lift
+    + (measuredLift === undefined ? 0 : measuredLift - lowNominal.lift) * (1 - high)
+    + (highLift === undefined || !c.vvl ? 0 : highLift - highNominal.lift) * high;
+  const lsa = numOrAuto(c.v, 'top.lobeSeparation') ?? nominal.lsa;
+  const centreline = numOrAuto(c.v, 'top.intakeCentreline') ?? lsa;
   const seatDuration = duration + 40;
-  const closing = seatDuration / 2 + lsa - 180;
+  const closing = seatDuration / 2 + centreline - 180;
   const speed = c.stroke * rpm / 30;
   const idealSpeed = .36 * (closing - 15);
   // Advance at low speed to avoid pushing charge back into the runner. Dual
   // phasing also removes overlap independently of the intake closing event.
   const advance = c.vvt === 'none' ? 0 : c.x.vvtRange * .65 * (1 - smooth((speed / idealSpeed - .4) / .7));
   const ivc = Math.max(12, closing - advance);
-  const exhaustSeatDuration = c.x.customCam ? c.x.exhaustDuration + 40 - (c.vvl ? 36 * (1 - high) : 0) : seatDuration;
+  const baseExhaustSeatDuration = c.x.customCam ? c.x.exhaustDuration + 40 - (c.vvl ? 36 * (1 - high) : 0) : nominal.duration + 40;
+  const exhaustSeatDuration = numOrAuto(c.v, 'top.exhaustDuration1mm') === undefined ? baseExhaustSeatDuration : numOrAuto(c.v, 'top.exhaustDuration1mm')! + 34;
   const overlap = Math.max(0, (seatDuration + exhaustSeatDuration) / 2 - 2 * lsa - advance * (c.vvt === 'both' ? 1.5 : .4));
   // A large single inlet needs some shrouding allowance, not the old 16.5%
   // curtain derate on top of its smaller valve diameter.
@@ -56,7 +81,7 @@ export function volumetricEfficiency(s: Statics, rpm: number): number {
   const c = s.c;
   const p = valveProfile(s, rpm);
   const speed = s.strokeEq * rpm / 30;
-  const idealSpeed = .36 * ((p.duration + 40) / 2 + (c.x.customCam ? c.x.lsa : 114 - 2 * s.camIndex) - 195);
+  const idealSpeed = .36 * ((p.duration + 40) / 2 + (numOrAuto(c.v, 'top.intakeCentreline') ?? numOrAuto(c.v, 'top.lobeSeparation') ?? (c.x.customCam ? c.x.lsa : 114 - 2 * s.camIndex)) - 195);
   const ratio = speed / Math.max(6, idealSpeed);
   const backflow = (1 - Math.cos(p.ivc * Math.PI / 180)) * .43 * (1 - smooth(ratio * 1.4));
   const earlyClose = 1 / (1 + (.30 + .35 * smooth(c.cam - 1)) * Math.max(0, ratio - 1) ** 2);
@@ -90,6 +115,17 @@ export function volumetricEfficiency(s: Statics, rpm: number): number {
     const exhaustMach = speed / (500 * .72 * .31 ** 2);
     filling /= 1 + 2 * Math.max(0, exhaustMach - .30) ** 2;
   }
+  const exhaustD = numOrAuto(c.v, 'top.exhaustValveDiameter');
+  const exhaustLift = numOrAuto(c.v, 'top.exhaustLift');
+  const exhaustDuration = numOrAuto(c.v, 'top.exhaustDuration1mm');
+  if (!s.rotary && (exhaustD !== undefined || exhaustLift !== undefined || exhaustDuration !== undefined)) {
+    const baseD = c.bore * (c.valves === 3 ? .31 : c.valves <= 2 ? .44 : .32);
+    const baseLift = c.x.customCam ? c.x.lift : c.bore * .11;
+    const baseDuration = c.x.customCam ? c.x.exhaustDuration : p.duration;
+    const areaRatio = ((exhaustD ?? baseD) / baseD) ** 2 * Math.sqrt((exhaustLift ?? baseLift) / baseLift) * ((exhaustDuration === undefined ? baseDuration : exhaustDuration - 6) / baseDuration) ** .3;
+    const loss = .08 * (rpm / 6000) ** 2;
+    filling *= (1 + loss) / (1 + loss / areaRatio ** 2);
+  }
   // intake tuning
   const g1 = c.intake === 'carbs' ? 0.07 : 0.09;
   const plQ = c.intake === 'itb' ? 1 : Math.max(0.55, 1 - 0.1 * Math.abs(Math.log(c.plenum)));
@@ -101,7 +137,7 @@ export function volumetricEfficiency(s: Statics, rpm: number): number {
   const itbWave = c.intake === 'itb' && !c.vvl
     ? .02 * smooth((p.duration - 220) / 40) * Math.exp(-.5 * (Math.log(Math.max(100, rpm) / (s.rpmRes * 1.35)) / .22) ** 2) : 0;
   const fres = 1 + shortWave + itbWave + g1 * plQ * (Math.exp(-0.5 * l1 * l1) + 0.45 * Math.exp(-0.5 * l2 * l2)) - 0.025;
-  const filt = pick({ paper: 0.985, foam: 0.992, cone: 0.996, none: 1 }, c.filter, 0.985) * (c.intake === 'single' ? 0.985 : 1);
+  const filt = (numOrAuto(c.v, 'intake.filterLoss') === undefined ? pick({ paper: 0.985, foam: 0.992, cone: 0.996, none: 1 }, c.filter, 0.985) : 1 - numOrAuto(c.v, 'intake.filterLoss')! / 100) * (c.intake === 'single' ? 0.985 : 1);
   let fintake = filt;
   // Dynamic pressure losses scale with velocity squared (diameter to the fourth).
   const runnerVelocity = s.vdM3 * rpm / 120 / Math.max(1, c.cyl) / (Math.PI * c.x.runnerD ** 2 / 4);

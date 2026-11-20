@@ -1,4 +1,4 @@
-export { engineParamDefs } from './params';
+export { engineParamDefs, engineGroupPresets } from './params';
 export { ENGINE_PRESETS } from './presets';
 export type { EnginePreset } from './presets';
 export { simulateEngine, engineDetails, engineMass } from './sim';

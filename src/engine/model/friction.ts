@@ -1,3 +1,4 @@
+import { numOrAuto } from '../../core/params';
 import type { Statics } from './state';
 import { clamp, smooth, pick } from './math';
 /** Chen–Flynn: bar = A + B*Pmax[bar] + C*Sp[m/s] + D*Sp². */
@@ -20,6 +21,6 @@ export function fmepBar(s: Statics, rpm: number, pmaxBar: number): number {
   // Bore-dependent entrainment is a smaller correction to the Sp² film term;
   // charging the full old large-bore penalty here counted it nearly twice.
   const windage = c.lube === 'dry' ? -sp * sp * (0.00018 + 0.0015 * smooth((sp - 18) / 8)) : (.0012 + .0006 * smooth((c.bore - .086) / .015)) * sp * sp * smooth((sp - 14) / 8) * clamp((c.stroke - .07) / .02, 0, 1);
-  return Math.max(0.05, (f0 + (0.035 * sp + 0.0013 * sp * sp) * dieselK + windage) * k * kp * pistonF * oilF * ringF * rodF + 0.0045 * pmaxBar);
+  return (numOrAuto(c.v, 'misc.frictionMultiplier') ?? 1) * Math.max(0.05, (f0 + (0.035 * sp + 0.0013 * sp * sp) * dieselK + windage) * k * kp * pistonF * oilF * ringF * rodF + 0.0045 * pmaxBar);
 }
 
