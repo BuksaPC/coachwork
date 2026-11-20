@@ -339,8 +339,8 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
     cuts.push({ id: `${d.id}L`, kind: 'door', side: 'L', loop: left, hinge: doorHinge, gap });
     cuts.push({ id: `${d.id}R`, kind: 'door', side: 'R', loop: mirrorLoop(left), hinge: doorHinge, gap });
   }
-  // front fenders
-  {
+  // Open-wheel tubs have no shell fender panels. Cycle fenders are separate meshes.
+  if (!info.openWheels) {
     const u6 = Um(ST.fArch0, 0.15);
     const u13 = Um(ST.fSupR, 0.2);
     const yDoor = side.spans.length ? side.spans[0].yFront : side.yDF;
@@ -509,7 +509,7 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
     [Um(ST.fSupF, 0.3), Um(ST.fSupR - 1, 0.7)],
     [Um(ST.rSupF, 0.3), Um(ST.rSupR - 1, 0.7)]
   ];
-  ops.push({
+  if (!info.openWheels) ops.push({
     type: 'material',
     region: {
       fn: (u, v) => {

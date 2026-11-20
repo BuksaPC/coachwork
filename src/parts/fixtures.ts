@@ -406,7 +406,12 @@ export function defaultFixtures(template: string, surface?: BodySurface): Fixtur
       prev = h.position[2];
     }
   }
-  const mh = side(yBase + 0.3, belt + 0.02);
+  let mh = side(yBase + 0.3, belt + 0.02);
+  // Low open tubs need their mirror stalk mounted on the cockpit side, below the conventional beltline.
+  for (const dz of [0.08, 0.16, 0.24, 0.32]) {
+    if (mh) break;
+    mh = side(yBase + 0.3, belt + 0.02 - dz);
+  }
   if (mh) list.push(inst('mirror', 'mirror', { u: mh.u, v: mh.v }, { mirror: true, values: { style: sporty ? 'aero' : 'classic' } }));
   const hy = (lay.seats[0]?.[1] ?? 0.2) + 0.3;
   const hh = side(hy, belt - 0.08);

@@ -40,6 +40,8 @@ The BeamNG generator maps each part to a node group / flexbody. Use these names:
 | `glass` | fixed glass: windscreen, rear and fixed side windows | body (breakGroup) |
 | `wheel_FL` … `wheel_RR` | tyre (`tire_XX` mesh), rim (`rim_XX`), brake disc — rotating | wheel nodes |
 | `hub_FL` … `hub_RR` | caliper, upright — non-rotating, follows suspension | hub/knuckle nodes |
+| `suspension_F_<a>_<b>` / `suspension_R_<a>_<b>` | exposed links, pushrods, dampers and halfshafts | endpoint hardpoints and local orientation nodes |
+| `cycle_fender_FL` … `cycle_fender_RR` | separate cycle fenders and stays | own breakable cages; front on steering knuckles, rear on body |
 | `engine` | combustion assembly or axle electric motor/reducer/inverter units | engine/subframe nodes |
 | `interior` | seats, dash, floor, cage | body |
 | `steer` | steering wheel (rotates with steering input) | body |

@@ -1,6 +1,8 @@
 /**
  * buildVehicle: orchestrates the generators and writes every BeamNG file for vehicles/<vehicleId>/.
  */
+import { buildCycleFenderParts, suspensionFlex } from './open-wheel';
+import { openWheels } from '../body/open-wheel';
 import type { BeamNGVehicle, EngineSpec } from '../core/contracts';
 import type { MeshData, Vec3 } from '../core/mesh';
 import { materialLook } from '../parts';
@@ -51,7 +53,10 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
 
   const bodyS = buildBodyStructure(ctx, body.surface, structureKg);
   ctx.parts.push(bodyS.part);
-  const panels = buildPanels(ctx, body.surface, body.panels.filter((p) => !removedPanels.has(p.id)), meshes);
+  // Animated needles are body-anchored props, not physical panels. Avoid an unused gauge cage in low tubs;
+  // preserve the historical enclosed export byte-for-byte.
+  const panelMeshes = openWheels(design.body.values) ? meshes.filter(m => !m.prop) : meshes;
+  const panels = buildPanels(ctx, body.surface, body.panels.filter((p) => !removedPanels.has(p.id)), panelMeshes);
   ctx.parts.push(...panels.map((p) => p.part));
   const fixtureParts = buildFixtures(ctx, meshes);
   ctx.parts.push(...fixtureParts.map((f) => f.part));
@@ -64,6 +69,8 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
     R: buildAxle(ctx, 'R', drives.some(d => d !== 'FWD'))
   };
   ctx.parts.push(axles.F.part, axles.R.part);
+  const cycleParts = buildCycleFenderParts(ctx, axles, meshes);
+  ctx.parts.push(...cycleParts.map(p => p.part));
 
   // engines: every variant is its own part in the engine slot. Variants share node ids (only one is ever loaded),
   // so non-active variants are built against a registry snapshot and removed again.
@@ -100,6 +107,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   slots.push([`${vid}_body`, bodyS.part.name, 'Body', { coreSlot: true }]);
   for (const p of panels) slots.push([p.slot, p.part.name, p.partName.replace(/_/g, ' ')]);
   for (const f of fixtureParts) slots.push([f.slot, f.part.name, `${f.category.replace(/_/g, ' ')} (fixture)`]);
+  for (const p of cycleParts) slots.push([p.slot, p.part.name, p.part.name]);
   slots.push([`${vid}_engine`, activeEngine.part.name, 'Engine']);
   slots.push([`${vid}_suspension_F`, axles.F.part.name, 'Front Suspension']);
   slots.push([`${vid}_suspension_R`, axles.R.part.name, 'Rear Suspension']);
@@ -171,6 +179,10 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
       addFlex(fx.part, mesh, [groupOfFixtureMesh(fx, mesh.name) ?? bodyS.group]);
       continue;
     }
+    const cycle = cycleParts.find(p => p.mesh === mesh.name);
+    if (cycle) { addFlex(cycle.part, mesh, [cycle.group]); continue; }
+    const suspension = suspensionFlex(ctx, axles, mesh);
+    if (suspension) { addFlex(suspension.part, mesh, [suspension.group]); continue; }
     const wm = /^(wheel|hub)_(.+)$/.exec(mesh.part);
     if (wm) {
       const corner = wm[2];
@@ -291,6 +303,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   if (fixtureParts.length) files[`${vid}_fixtures.jbeam`] = writeJbeam(fixtureParts.map((f) => f.part));
   files[`${vid}_licenseplates.jbeam`] = writeJbeam(plates);
   files[`${vid}_suspension.jbeam`] = writeJbeam([axles.F.part, axles.R.part]);
+  if (cycleParts.length) files[`${vid}_cycle_fenders.jbeam`] = writeJbeam(cycleParts.map(p => p.part));
   files[`${vid}_engine.jbeam`] = writeJbeam(engineBuilds.map((e) => e.part));
   files[`${vid}_drivetrain.jbeam`] = writeJbeam([...accessories.parts, ...(n2o?.parts.map((p) => p.part) ?? [])]);
 

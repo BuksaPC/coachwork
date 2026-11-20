@@ -1,6 +1,7 @@
 /**
  * Shape pipeline: sliders -> cage -> Catmull-Clark -> sculpt offsets -> wheel clearance -> final grid.
  */
+import { constrainTub, tubHalfWidth } from './open-wheel';
 import type { CarDesign, SculptLayer } from '../core/design';
 import { buildCage, KH, NS, RING, type Cage } from './cage';
 import { bodyPreset } from './params';
@@ -154,6 +155,7 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
       }
     }
   }
+  if (cage.info.openWheels) constrainTub(pos, tubHalfWidth(cage.info.values, design.wheels));
   const pushed = pushClear(pos, cage.info.arches);
   const nrm = sculptApplied || pushed ? gridNormals(pos, U, V) : baseN;
   const { us, vs } = lineParams(level);

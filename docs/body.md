@@ -18,7 +18,7 @@ values ──► cage.ts (42 x 26 control cage + crease sharpness)
 
 | Export | Notes |
 |---|---|
-| `BODY_TYPES` | coupe (default, first), hatchback, sedan, wagon, convertible, pickup, van, suv, supercar, prototype, kei |
+| `BODY_TYPES` | coupe (default, first), hatchback, sedan, wagon, convertible, pickup, van, suv, supercar, prototype, kei, formula, buggy, hotrod, roadster_cycle |
 | `bodyParamDefs` | ParamDefs in Layout, Size, Nose, Cabin, Pillars, Engine bay, Rear, Sides, Arches, Underbody, Details and Panels |
 | `bodyPreset(type)` | full value set for a type (defaults + the type's deltas) |
 | `buildBody(design, opts?)` | `opts.quality: 'preview' \| 'export'` (export = one more subdivision level, ~4x triangles) |
@@ -75,6 +75,29 @@ Because `u`/`v` are attached to the cage, a fixture anchored at (u, v) or a cut 
   lip lift smoothly over the arch; everything outboard of the liner stays above the well ceiling (fender humps on
   low hoods). Arch flares can auto-grow to cover wide tyres.
 
+### Open-wheel bodies
+
+`layout.wheels` selects `enclosed` (the default, including older saved designs), `open`, or `cycle_fenders`.
+All three use the same `cw-body-1:42x26:L2` sculpt topology. Open modes disable the arch/well row overrides,
+arch creases, auto-cover flares, well-liner materials and shell fender panels. The rows instead describe a
+continuous narrow tub. A conservative half-width limit uses the narrower of the rear tyre inner face and the
+front tyre's ±24° swept envelope, with a clearance margin; it runs on the cage, sculpted grid and final panel
+meshes. Sculpt can still reshape the tub but cannot push it into the wheels. Enclosed generation is unchanged.
+
+Cycle fenders are generated separately from the shell in `src/beamng/open-wheel.ts`, using the actual wheel
+centres, radii and widths. **Cycle fenders** sliders control coverage (degrees), extra width, tyre gap and
+round/flat crown style. Each wheel gets a closed sheet mesh and stays. Rear coverage is 90% of the front
+coverage. The gap is static; allow for rear suspension bump when reducing it because rear fenders are
+body-mounted. Their BeamNG cages, steering attachments and break groups are described in [beamng.md](beamng.md).
+
+New-car defaults in `src/core/open-wheel-presets.ts` select a pushrod tub and slick tyres for formula,
+long-travel wishbones and off-road tyres for buggy, wishbone/solid-axle whitewalls for hot rod, and compact
+wishbones for roadster. These defaults apply only on creation, not to loaded designs. Formula has a central
+driver, single seat, mid engine, tapered nose and inboard sidepod/side-intake surfacing. Hot rod starts with its
+hood removed: engine protrusion through the open skin is advisory, while wheel, end and firewall clearance
+remain enforced. Formula front wing and endplate rear wing are installable catalogue fixtures, not mandatory
+equipment on a new car.
+
 ### Subdivision (subdiv.ts)
 
 On a regular grid Catmull-Clark is exactly the tensor product of the 1D cubic B-spline rules, so refinement is
@@ -98,7 +121,7 @@ Units are SI (metres, degrees); small lengths display in mm (`displayScale`). Ve
 from the floor, so ride height lifts the whole body (wheels and arches stay with the hubs). Hard limits are wide;
 `softMin/softMax` mark the realistic range.
 
-- **Layout** (8): `enginePlacement`, `driverSide`, `doors` (2/4/none), `doorStyle` (conventional/gullwing/scissor),
+- **Layout**: `wheels` (enclosed/open/cycle_fenders), `enginePlacement`, `driverSide` (lhd/rhd/centre), `doors` (2/4/none), `doorStyle` (conventional/gullwing/scissor),
   `seatRows`, `roof` (hardtop/open), `lowerTrim` (black sills and lower bumpers), `twoToneRoof` (paint2)
 - **Size** (10): `length`, `width`, `height` (floor to roof), `wheelbase`, `frontOverhang` (rear overhang is the
   rest), `trackFront`, `trackRear`, `rideHeight`, `rake`, `rearWidth`
@@ -197,7 +220,8 @@ Normals are smooth with splits where adjacent faces meet at more than 32° (cris
 * `CarLayout`: measured length/width/height; axles, tracks and tyre sizes from `tireDims`; hub heights = tyre
   radius; floorZ = ride height; engine bay ahead of the firewall (front), behind the seats (mid) or behind the rear
   axle (rear); trunk accordingly (frunk for mid/rear); cabin box and seats sized to the greenhouse at shoulder and
-  head height (driver on +x for LHD); driver eye under the roof; steering wheel ahead of the driver.
+  head height (driver on +x for LHD, −x for RHD, x=0 for centre); driver eye under the roof, or above the tub
+  for an open cockpit; steering wheel ahead of the driver.
   `firewallY` is the bay-facing firewall coordinate for every placement. Bay width is bounded by both wheel wells,
   while height is sampled from the actual hood, rear deck or engine-cover skin. Transverse and longitudinal
   engines use the same real package volume; the pipeline applies their orientation when placing the engine.
@@ -222,8 +246,8 @@ default it adds the parts module's wheels, default fixtures and interior.
 
 ## Known limitations
 
-* The topology is fixed: no extra rows for very complex surfacing (e.g. separate headlight pods, multiple
-  character lines, open-wheel bodies). Sculpt and the cage tool cover local changes.
+* The topology is fixed: no extra rows for very complex surfacing (e.g. separate headlight pods or multiple
+  character lines). Open-wheel mode reuses it with arch roles disabled; sculpt and the cage tool cover local changes.
 * Cut lines follow the grid smoothly but sharp loop corners are slightly chamfered at the cell scale (~2–4 cm).
 * Panel gaps use the local surface metric without shear, so gap widths vary a little on strongly sheared areas
   (where the lower and upper station plans diverge, e.g. cab-forward vans).
@@ -232,4 +256,4 @@ default it adds the parts module's wheels, default fixtures and interior.
 * Default fixture anchors in src/parts were tuned on the mock surface; with this body a few of them (e.g. the
   plates at u = 0/1, v = 0 on the lower lip) sit at odd spots. Placing fixtures with `surface.project`/`raycast`
   from layout points would fix that on the parts side.
-* Wheel size comes from the design's wheel values; the body presets do not change wheel sizes.
+* Wheel size comes from the design's wheel values; open-wheel new-car starters also initialise those values.

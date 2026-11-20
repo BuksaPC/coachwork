@@ -11,6 +11,7 @@
  * Each cage vertex also carries crease sharpness for the subdivision: sharpV creases the row through the vertex
  * (a line running along the car), sharpU creases the station ring through it (a line running around the car).
  */
+import { openWheels, tubHalfWidth } from './open-wheel';
 import type { Values } from '../core/design';
 import { num, resolveParams, str, bool } from '../core/params';
 import { tireDims } from '../core/wheels';
@@ -94,6 +95,7 @@ export interface CageInfo {
   values: Values;
   tail: TailType;
   open: boolean;
+  openWheels: boolean;
   yF: number;
   yR: number;
   wheels: WheelInfo[];
@@ -176,6 +178,8 @@ export function buildCage(values: Values, wheels: Values): Cage {
 
   const tail = str(P, 'rear.tailType') as TailType;
   const open = str(P, 'layout.roof') === 'open' && tail !== 'bed' ? true : str(P, 'layout.roof') === 'open';
+  const exposed = openWheels(P);
+  const tubHalf = exposed ? tubHalfWidth(P, wheels) : Infinity;
   const isBed = tail === 'bed';
   const cx = n('details.creaseSharpness');
 
@@ -223,7 +227,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     const trp = clamp((y - (yR - tl)) / tl, 0, 1);
     w *= 1 - taperR * trp * trp;
     w -= waist * Math.exp(-Math.pow((y - (yAR - 0.75)) / 0.55, 2));
-    return Math.max(0.15, w);
+    return Math.min(tubHalf, Math.max(0.15, w));
   };
 
   const doorCurv = n('sides.doorCurvature');
@@ -242,7 +246,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     const xc = track / 2;
     let flare = n(axle === 'front' ? 'arches.flareFront' : 'arches.flareRear');
     const side = sideAt(ya) + flare;
-    if (bool(P, 'arches.autoCover')) flare += Math.max(0, xc + t.width / 2 + 0.012 - side);
+    if (!exposed && bool(P, 'arches.autoCover')) flare += Math.max(0, xc + t.width / 2 + 0.012 - side);
     const steer = axle === 'front' ? n('arches.steerClearance') : 0;
     let xIn = xc - t.width / 2 - 0.035 - steer;
     if (xIn < 0.12) {
@@ -263,13 +267,14 @@ export function buildCage(values: Values, wheels: Values): Cage {
       width: t.width,
       env: { steer: axle === 'front' ? 24 : 0, bump: Math.min(0.03, gap * 0.8 + n('arches.wellDepth') * 0.3) }
     });
-    flareAmt.push(flare);
+    flareAmt.push(exposed ? 0 : flare);
   };
   archRows('front');
   archRows('rear');
   const [aF, aR] = archList;
   const flareAt = (y: number) => flareAmt[0] * flareTaper(y, aF.y, aF.ra) + flareAmt[1] * flareTaper(y, aR.y, aR.ra);
   const wellTop = (y: number, x: number) => {
+    if (exposed) return -Infinity;
     let best = -Infinity;
     const wd = n('arches.wellDepth');
     for (const a of archList) {
@@ -281,6 +286,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     return best;
   };
   const archZ = (y: number) => {
+    if (exposed) return -Infinity;
     let best = -Infinity;
     for (const a of archList) {
       const dy = Math.abs(y - a.y) / a.ra;
@@ -637,7 +643,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     { a: archList[0], lip: lips[0], s0: ST.fArch0 },
     { a: archList[1], lip: lips[1], s0: ST.rArch0 }
   ];
-  for (const { a, lip, s0 } of archSt) {
+  for (const { a, lip, s0 } of exposed ? [] : archSt) {
     const wd = n('arches.wellDepth');
     for (let i = 0; i <= 6; i++) {
       const s = s0 + i;
@@ -753,7 +759,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
       for (const side of k === 0 || k === KH - 1 ? [1] : [1, -1]) {
         const m = ringIndex(k, side);
         const o = (s * RING + m) * 3;
-        pos[o] = k === 0 || k === KH - 1 ? 0 : p.x * side;
+        pos[o] = k === 0 || k === KH - 1 ? 0 : Math.min(tubHalf, p.x) * side;
         pos[o + 1] = p.y;
         pos[o + 2] = p.z;
       }
@@ -776,7 +782,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
   const hr = n('cabin.headerRadius');
   for (let s = 1; s < NS - 1; s++) {
     const capFade = s <= 2 || s >= 39 ? 0.4 : 1;
-    if (isArch(s)) {
+    if (!exposed && isArch(s)) {
       setV(s, 2, 4);
       setV(s, 3, 4);
       setV(s, 4, lipS);
@@ -803,7 +809,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     }
   }
   // arch ends: crisp front/rear walls of the wheel wells
-  for (const s of [ST.fSupF, ST.fArch0, ST.fArch1, ST.fSupR, ST.rSupF, ST.rArch0, ST.rArch1, ST.rSupR]) for (let k = 1; k <= 4; k++) setU(s, k, 3);
+  for (const s of exposed ? [] : [ST.fSupF, ST.fArch0, ST.fArch1, ST.fSupR, ST.rSupF, ST.rArch0, ST.rArch1, ST.rSupR]) for (let k = 1; k <= 4; k++) setU(s, k, 3);
   // cabin stations
   const crossTop = (s: number, v: number, from = 11) => {
     for (let k = from; k < KH; k++) setU(s, k, v);
@@ -826,6 +832,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     values: P,
     tail,
     open,
+    openWheels: exposed,
     yF,
     yR,
     wheels: [

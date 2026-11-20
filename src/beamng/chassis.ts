@@ -16,6 +16,7 @@
  * rates from the sliders are converted to beam rates. Static preload comes from precompressionRange = F/k so the
  * car sits at the design ride height whatever the spring rate (as vanilla coilovers do).
  */
+import { openWheels } from '../body/open-wheel';
 import type { TireSpec } from '../core/contracts';
 import type { Vec3 } from '../core/mesh';
 import { addNode, anchors, sfx, sideSign, v3, type BuildCtx, type NodeInfo } from './ctx';
@@ -92,6 +93,10 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
   const beam = (a: string, b: string, props: Props) => part.beam(a, b, props);
   /** Body-side mount: a node anchored to the body with four beams. */
   const mount = (id: string, pos: Vec3, mass = 3): string => {
+    if (openWheels(ctx.design.body.values)) {
+      const half = Math.max(0.12, layout.width / 2 - 0.07);
+      pos = [Math.max(-half, Math.min(half, pos[0])), pos[1], pos[2]];
+    }
     node(id, pos, mass);
     const anc = anchors(ctx.bodyNodes, pos, 4);
     for (const n of anc) beam(id, n.id, { ...MOUNT, breakGroup: `${vid}_subframe_${A}` });

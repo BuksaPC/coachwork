@@ -2,7 +2,9 @@
 
 Design a car in 3D, its body, engine, chassis and drivetrain, then export it as a drivable BeamNG.drive mod.
 
-- **Body:** 11 body types (hatchback, sedan, wagon, coupe, convertible, pickup, van, SUV, supercar, prototype, kei).
+- **Body:** 15 body types (hatchback, sedan, wagon, coupe, convertible, pickup, van, SUV, supercar, prototype, kei,
+  formula, dune buggy, hot rod and cycle-fender roadster). Open-wheel bodies have narrow tubs and visible
+  suspension; cycle fenders steer with the front uprights and export as removable, breakable parts.
   112 sliders change the proportions, nose, cabin, rear, sides, arches and underbody. You can also sculpt the body
   directly in the 3D view (grab, smooth, inflate, flatten, crease, pinch, with left/right symmetry) or drag its
   control cage. Limits are wide on purpose: unrealistic shapes are allowed, and only warned about.

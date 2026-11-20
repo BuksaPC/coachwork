@@ -17,7 +17,11 @@ export const BODY_TYPES: { id: string; label: string }[] = [
   { id: 'suv', label: 'SUV' },
   { id: 'supercar', label: 'Supercar' },
   { id: 'prototype', label: 'Prototype (endurance racer)' },
-  { id: 'kei', label: 'Kei car' }
+  { id: 'kei', label: 'Kei car' },
+  { id: 'formula', label: 'Formula (open wheel)' },
+  { id: 'buggy', label: 'Dune buggy' },
+  { id: 'hotrod', label: 'Hot rod' },
+  { id: 'roadster_cycle', label: 'Cycle-fender roadster' }
 ];
 
 type N = { id: string; label: string; min: number; max: number; step: number; default: number; unit?: string; displayScale?: number; softMin?: number; softMax?: number; help?: string; advanced?: boolean; visible?: (v: Values) => boolean };
@@ -61,14 +65,21 @@ export const bodyParamDefs: ParamDef[] = [
     pct('size.rearWidth', 'Rear width', 0.75, 1.2, 1.0, [0.92, 1.08], 'Body width at the rear axle relative to the front')
   ]),
   ...group('Layout', [
+    choice('layout.wheels', 'Wheel body layout', [['enclosed', 'Enclosed'], ['open', 'Open wheels'], ['cycle_fenders', 'Cycle fenders']], 'enclosed'),
     choice('layout.enginePlacement', 'Engine placement', [['front', 'Front'], ['mid', 'Mid'], ['rear', 'Rear']], 'front'),
-    choice('layout.driverSide', 'Driver side', [['lhd', 'Left-hand drive'], ['rhd', 'Right-hand drive']], 'lhd'),
+    choice('layout.driverSide', 'Driver side', [['lhd', 'Left-hand drive'], ['rhd', 'Right-hand drive'], ['centre', 'Centre (single seat)']], 'lhd'),
     choice('layout.doors', 'Doors', [['2', '2 doors'], ['4', '4 doors'], ['none', 'No doors']], '2'),
     choice('layout.doorStyle', 'Door opening', [['conventional', 'Conventional'], ['gullwing', 'Gullwing'], ['scissor', 'Scissor']], 'conventional'),
     { id: 'layout.seatRows', label: 'Seat rows', min: 1, max: 3, step: 1, default: 2, softMax: 3 },
     choice('layout.roof', 'Roof', [['hardtop', 'Fixed roof'], ['open', 'Open (no roof)']], 'hardtop'),
     flag('layout.lowerTrim', 'Black lower trim', false, 'Sills and lower bumpers in black plastic'),
     flag('layout.twoToneRoof', 'Two-tone roof', false, 'Roof in the secondary paint colour')
+  ]),
+  ...group('Cycle fenders', [
+    { ...deg('cycle.coverage', 'Coverage angle', 60, 190, 115), visible: v => v['layout.wheels'] === 'cycle_fenders' },
+    { ...mm('cycle.width', 'Extra width over tyre', 0.01, 0.18, 0.04), visible: v => v['layout.wheels'] === 'cycle_fenders' },
+    { ...mm('cycle.gap', 'Tyre gap', 0.025, 0.25, 0.10), visible: v => v['layout.wheels'] === 'cycle_fenders' },
+    { ...choice('cycle.style', 'Style', [['round', 'Round'], ['flat', 'Flat crown']], 'round'), visible: v => v['layout.wheels'] === 'cycle_fenders' }
   ]),
   ...group('Nose', [
     m('nose.height', 'Nose tip height', 0.05, 1.4, 0.33, [0.15, 0.8], 'Height of the forward-most point of the nose above the floor'),
@@ -82,7 +93,7 @@ export const bodyParamDefs: ParamDef[] = [
     pct('nose.grilleHeight', 'Grille position', 0, 1, 0.5),
     pct('nose.intakeSize', 'Lower intake', 0, 1, 0.45),
     mm('nose.splitter', 'Splitter lip', 0, 0.2, 0.0, [0, 0.1]),
-    pct('nose.planTaper', 'Plan-view taper', 0, 0.5, 0.14, [0, 0.3]),
+    pct('nose.planTaper', 'Plan-view taper', 0, 0.9, 0.14, [0, 0.3]),
     deg('nose.faceLean', 'Upper face lean', -20, 70, 32),
     deg('nose.chin', 'Chin undercut', -10, 70, 30)
   ]),
@@ -330,6 +341,45 @@ const PRESETS: Record<string, Values> = {
     'arches.flareFront': 0.02, 'arches.flareRear': 0.03, 'arches.wheelGap': 0.02, 'arches.band': 0.09,
     'under.diffuserAngle': 12, 'under.diffuserLength': 1.0, 'under.frontLip': 0.03, 'under.rearLip': 0.2,
     'details.cornerFront': 0.75, 'details.cornerRear': 0.1, 'details.edgeTop': 0.12, 'details.edgeTopRear': 0.03
+  },
+  formula: {
+    'layout.wheels': 'open', 'layout.roof': 'open', 'layout.driverSide': 'centre', 'layout.doors': 'none',
+    'layout.seatRows': 1, 'layout.enginePlacement': 'mid',
+    'size.length': 4.5, 'size.width': 1.2, 'size.height': 0.78, 'size.wheelbase': 2.9,
+    'size.frontOverhang': 0.85, 'size.trackFront': 1.75, 'size.trackRear': 1.7, 'size.rideHeight': 0.09,
+    'nose.planTaper': 0.8, 'nose.length': 1.65, 'nose.height': 0.18, 'nose.hoodSlope': 9,
+    'nose.fenderPeak': 0, 'nose.hoodBulge': 0, 'nose.grilleSize': 0, 'nose.intakeSize': 0,
+    'cabin.aPillar': 0.65, 'cabin.windscreenAngle': 65, 'cabin.roofLength': 0.8,
+    'sides.beltline': 0.5, 'sides.charHeight': 0.24, 'sides.sillHeight': 0.12, 'sides.sideIntake': 0.05,
+    'rear.deckHeight': 0.92, 'rear.tailType': 'notchback', 'rear.haunch': 0,
+    'under.diffuserAngle': 4, 'under.frontLip': 0.03
+  },
+  buggy: {
+    'layout.wheels': 'open', 'layout.roof': 'open', 'layout.doors': 'none', 'layout.seatRows': 1, 'layout.enginePlacement': 'rear',
+    'size.length': 3.65, 'size.width': 1.3, 'size.height': 1.05, 'size.wheelbase': 2.25,
+    'size.frontOverhang': 0.6, 'size.trackFront': 1.85, 'size.trackRear': 1.85, 'size.rideHeight': 0.3,
+    'cabin.aPillar': 0.4, 'cabin.roofLength': 1.05, 'cabin.windscreenAngle': 65,
+    'nose.hoodSlope': 14, 'nose.height': 0.3, 'nose.fenderPeak': 0,
+    'sides.beltline': 0.55, 'sides.charHeight': 0.3, 'rear.deckHeight': 0.7, 'rear.tailType': 'notchback',
+    'under.diffuserAngle': 0, 'under.frontLip': 0.08
+  },
+  hotrod: {
+    'layout.wheels': 'cycle_fenders', 'layout.seatRows': 1, 'layout.enginePlacement': 'front',
+    'size.length': 4.4, 'size.width': 1.25, 'size.height': 1.08, 'size.wheelbase': 2.85,
+    'size.frontOverhang': 0.65, 'size.trackFront': 1.8, 'size.trackRear': 1.8, 'size.rideHeight': 0.16,
+    'cabin.aPillar': 1.15, 'cabin.windscreenAngle': 75, 'cabin.roofLength': 0.8,
+    'nose.planTaper': 0.34, 'nose.hoodSlope': 2, 'nose.height': 0.5, 'nose.faceLean': 5,
+    'sides.beltline': 0.65, 'sides.charHeight': 0.35, 'rear.deckHeight': 0.6, 'rear.tailType': 'notchback'
+  },
+  roadster_cycle: {
+    'layout.wheels': 'cycle_fenders', 'layout.roof': 'open', 'layout.doors': 'none', 'layout.seatRows': 1,
+    'size.length': 3.65, 'size.width': 1.2, 'size.height': 0.98, 'size.wheelbase': 2.4,
+    'size.frontOverhang': 0.65, 'size.trackFront': 1.7, 'size.trackRear': 1.7, 'size.rideHeight': 0.13,
+    'cabin.aPillar': 0.85, 'cabin.roofLength': 0.85, 'cabin.windscreenAngle': 72,
+    'nose.planTaper': 0.36, 'nose.hoodSlope': 3, 'nose.height': 0.38, 'nose.faceLean': 5,
+    'engineBay.hoodHeightFront': 0.3, 'engineBay.hoodHeightCowl': 0.3,
+    'sides.beltline': 0.57, 'sides.charHeight': 0.3, 'sides.sillHeight': 0.15,
+    'rear.deckHeight': 0.55, 'rear.tailType': 'notchback', 'under.diffuserAngle': 0
   },
   kei: {
     'layout.seatRows': 1,

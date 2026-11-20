@@ -8,6 +8,7 @@
 import type { BodyResult, CarLayout, PanelInfo } from '../core/contracts';
 import type { BodyHole, CarDesign, PanelCut, SculptLayer } from '../core/design';
 import type { MeshData, Vec3 } from '../core/mesh';
+import { constrainTub, tubHalfWidth } from './open-wheel';
 import { NS, RING } from './cage';
 import { buildShape, SCULPT_LEVEL, TOPOLOGY, type ShapeBuild } from './build';
 import { computeLayout } from './layout';
@@ -75,9 +76,13 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
   else ops.splice(firstPanel, 0, ...customOps);
   const { meshes } = buildMeshes(sb.grid, ops, panes);
   // cut points interpolate along cell edges and can dip a few mm into a tyre near the arch: clear them too
-  for (const m of meshes) pushClear(m.positions, sb.cage.info.arches);
+  for (const m of meshes) {
+    if (sb.cage.info.openWheels) constrainTub(m.positions, tubHalfWidth(sb.cage.info.values, design.wheels));
+    pushClear(m.positions, sb.cage.info.arches);
+  }
   const surface = makeSurface(sb.grid, null as unknown as CarLayout);
   surface.layout = computeLayout(sb.cage.info, sb.grid, surface);
+  if (sb.cage.info.openWheels && removed.has(surface.layout.enginePlacement === 'front' ? 'hood' : 'trunk')) surface.layout.exposedEngine = true;
   const panels = panelInfos(cuts, meshes, surface.pointAt);
   if (sb.pushed > 0 && sb.sculptApplied) warnings.push(`Sculpt pushed ${sb.pushed} points out of the wheel clearance`);
   const result: BodyResult = { meshes, surface, panels, cage: cageOut(sb), warnings };

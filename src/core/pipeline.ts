@@ -2,6 +2,8 @@
  * Builds everything from a CarDesign: body, engines, wheels, fixtures, interior, BeamNG structure.
  * Pure and synchronous so it can run in a Web Worker or a Node test.
  */
+import { openWheelStarter } from './open-wheel-presets';
+import { buildOpenWheelMeshes } from '../beamng/open-wheel';
 import { currentDyno, detailedExportSpec } from '../engine/cycle/stored';
 import { BODY_TYPES, bodyParamDefs, bodyPreset, buildBody } from '../body';
 import { chassisParamDefs, drivetrainParamDefs, buildVehicle } from '../beamng';
@@ -28,6 +30,10 @@ const STARTERS: Record<string, { engines: string[]; orientation: 'longitudinal' 
   suv: { engines: ['i6_twinturbo_3_0', 'i6_diesel_3_0', 'v6_na_3_5'], orientation: 'longitudinal', drive: 'AWD' },
   supercar: { engines: ['v8_flat_tt_4_0', 'v8_flat_na_4_5', 'v6_twinturbo_3_0'], orientation: 'longitudinal', drive: 'RWD' },
   prototype: { engines: ['v8_flat_tt_4_0', 'v6_twinturbo_3_0', 'flat4_turbo_2_5'], orientation: 'longitudinal', drive: 'RWD' },
+  formula: { engines: ['i4_na_highrev_2_0', 'i4_na_1_6'], orientation: 'longitudinal', drive: 'RWD' },
+  buggy: { engines: ['flat4_turbo_2_5', 'i4_na_1_6'], orientation: 'longitudinal', drive: 'RWD' },
+  hotrod: { engines: ['v8_pushrod_6_2', 'v8_cross_5_0'], orientation: 'longitudinal', drive: 'RWD' },
+  roadster_cycle: { engines: ['i4_na_highrev_2_0', 'i4_na_1_6'], orientation: 'longitudinal', drive: 'RWD' },
   kei: { engines: ['i3_turbo_1_0'], orientation: 'transverse', drive: 'FWD' }
 };
 
@@ -52,6 +58,7 @@ export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): Ca
     interior: defaultsOf(interiorParamDefs),
     paint: defaultsOf(paintParamDefs)
   };
+  openWheelStarter(design);
   // Start with the first preferred engine that actually fits this body (checked against the real surface).
   const candidates = [
     ...(starter?.engines ?? []).map((id) => ENGINE_PRESETS.find((p) => p.id === id)).filter((p): p is (typeof ENGINE_PRESETS)[number] => !!p),
@@ -124,6 +131,7 @@ export type EngineFit = {
   /** How far the engine still sticks out, metres: [sides (wider than the body), length (nose/tail or firewall), top (hood)]. */
   over: [number, number, number];
   fits: boolean;
+  exposed?: boolean;
   /** Where the length problem is, when there is one. */
   lengthAt: 'nose' | 'tail' | 'firewall' | null;
   shiftY: number;
@@ -238,7 +246,9 @@ export function placeEngine(
         mirrorSide(ray, sidePts, cx, yy, zz),
         wheelClash(layout, all, cx, yy, zz)
       );
-      const cost = Math.max(0, top + HOOD_GAP) + end + side + Math.max(0, wall) * 2;
+      const cost = layout.exposedEngine
+        ? wheelClash(layout, all, cx, yy, zz) + end + Math.max(0, wall) * 2
+        : Math.max(0, top + HOOD_GAP) + end + side + Math.max(0, wall) * 2;
       if (!best || cost < best.cost - 0.002) best = { y: yy, z: zz, top, end, side, wall, cost };
       if (cost < 0.002) break;
     }
@@ -246,14 +256,14 @@ export function placeEngine(
       y = best.y;
       z = best.z;
       const lengthOver = Math.max(best.end, Math.max(0, best.wall));
-      over = [best.side, lengthOver, Math.max(0, best.top + HOOD_GAP)];
+      over = [layout.exposedEngine ? wheelClash(layout, all, cx, y, z) : best.side, lengthOver, layout.exposedEngine ? 0 : Math.max(0, best.top + HOOD_GAP)];
       lengthAt = lengthOver < 0.01 ? null : best.wall >= best.end ? 'firewall' : toCabin > 0 ? 'nose' : 'tail';
     }
   }
   const m = at(cx, y, z);
   return {
     meshes: meshes.map((mesh) => ({ ...transformMesh(mesh, m, `${prefix}${mesh.name}`), part: 'engine' })),
-    fit: { over, fits: over.every((v) => v < 0.01), lengthAt, shiftY: y - cy }
+    fit: { over, fits: over.every((v) => v < 0.01), lengthAt, shiftY: y - cy, ...(layout.exposedEngine ? { exposed: true } : {}) }
   };
 }
 
@@ -317,6 +327,7 @@ export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
   const active = engineVariants.find((e) => e.id === design.activeEngine) ?? engineVariants[0];
   warnings.push(...active.spec.warnings);
   for (const e of engineVariants) {
+    if (e.fit.exposed) warnings.push(`Engine "${e.name}" is exposed: its cover is removed; protrusion beyond the open body is allowed. Wheel and firewall clearance still apply.`);
     if (e.fit.fits) continue;
     const cm = (v: number) => Math.round(v * 100);
     const parts = [
@@ -332,7 +343,7 @@ export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
   const wheels = buildWheels(design, layout);
   const fixtures = buildFixtures(design, body.surface, body.panels);
   const interior = buildInterior(design, layout);
-  const meshes = uniqueNames([...body.meshes, ...fixtures, ...wheels.meshes, ...active.meshes, ...interior]);
+  const meshes = uniqueNames([...body.meshes, ...fixtures, ...wheels.meshes, ...buildOpenWheelMeshes(design, layout, wheels, engineVariants.map(e => e.spec)), ...active.meshes, ...interior]);
   const vehicle = buildVehicle({
     design,
     body,

@@ -47,6 +47,7 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid, surface: Pick<Body
   const [fl, , rl] = info.wheels;
   const [aF, aR] = info.arches;
   const placement = str(P, 'layout.enginePlacement') as 'front' | 'mid' | 'rear';
+  const central = str(P, 'layout.driverSide') === 'centre';
   const rhd = str(P, 'layout.driverSide') === 'rhd';
   const rows = Math.round(n('layout.seatRows'));
   const pins = info.pins;
@@ -97,7 +98,7 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid, surface: Pick<Body
     }
     return true;
   };
-  const dx = rhd ? -seatX : seatX;
+  const dx = central ? 0 : rhd ? -seatX : seatX;
   // driver row: under a low roof slide back toward the roof's high point, then lower the hip
   if (roofed) {
     const roomAt = (y: number) => Math.min(up(dx, y - 0.05, minHip), up(dx, y + 0.12, minHip));
@@ -121,7 +122,7 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid, surface: Pick<Body
   }
   const seats: Vec3[] = [
     [dx, driverY, hip0],
-    [-dx, driverY, hip0]
+    ...(!central ? [[-dx, driverY, hip0] as Vec3] : [])
   ];
   let prevY = driverY;
   for (let r = 1; r < rows; r++) {
@@ -133,7 +134,8 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid, surface: Pick<Body
       if (placed) break;
     }
     if (!placed) break;
-    seats.push(placed, [-placed[0], placed[1], placed[2]]);
+    seats.push(placed);
+    if (!central) seats.push([-placed[0], placed[1], placed[2]]);
     prevY = placed[1];
   }
   const lastSeatY = prevY;
@@ -148,7 +150,7 @@ export function computeLayout(info: CageInfo, g: SurfaceGrid, surface: Pick<Body
   const steeringWheel: Vec3 = [seats[0][0], driverY - 0.48, seats[0][2] + 0.38];
 
   // engine bay and trunk
-  const bayHalf = Math.max(0.25, Math.min(aF.xIn, aR.xIn) - 0.02);
+  const bayHalf = Math.max(0.25, Math.min(aF.xIn, aR.xIn, ...(info.openWheels ? [mid.half - 0.025] : [])) - 0.02);
   const hoodAt = (y: number) => topAt(g, 0, y, 0.15) - 0.04;
   let engineBay: Box3;
   let trunk: Box3;
