@@ -7,7 +7,6 @@ import { resolveCfg, firingPattern, type EngineCfg } from './config';
 import { getGeometry } from './build';
 
 const P0 = 101325;
-const T0 = 303; // ambient 30 C
 const RGAS = 287;
 const CP = 1005;
 
@@ -63,18 +62,19 @@ function statics(c: EngineCfg): Statics {
   const vdM3 = c.dispL / 1000;
   const iv = clamp(Math.ceil(c.valves / 2), 1, 3);
   const areaRatio = rotary ? 0.34 : iv * Math.pow([0.5, 0.37, 0.31][iv - 1], 2);
-  const cd = interp(CAM_CD, c.cam) * (c.valvetrain === 'ohv' ? 0.95 : 1) + (c.vvl ? 0.04 : 0);
-  const idle = Math.max(600, diesel ? 760 + 40 * c.cam : 690 + 150 * c.cam + (c.intake === 'itb' ? 150 : 0) + (c.cyl <= 2 && !rotary ? 150 : 0) + (rotary ? 150 : 0));
+  const liftFactor = !rotary && c.x.customCam ? Math.sqrt(c.x.lift / 0.01) : 1;
+  const cd = interp(CAM_CD, c.cam) * liftFactor * (c.valvetrain === 'ohv' ? 0.95 : 1) + (c.vvl ? 0.04 : 0);
+  const idle = Math.max(600, diesel ? 760 + 40 * c.cam : 690 + 150 * c.cam + (c.intake === 'itb' ? 150 : 0) + (c.cyl <= 2 && !rotary ? 150 : 0) + (rotary ? 150 : 0)) + (!rotary && c.x.customCam ? Math.max(0, (c.x.intakeDuration + c.x.exhaustDuration) / 2 - 2 * c.x.lsa) * 3 : 0);
   // mechanical limits
   const base = pick({ ohv: 6600, sohc: 7600, dohc: 9000, desmo: 11500, pneumatic: 17500, none: 12000 }, c.valvetrain, 8000);
   const spring = pick({ soft: 0.86, stock: 1, stiff: 1.12, race: 1.26 }, c.springs, 1);
-  const floatLimit = base * spring * (1 + 0.035 * (c.valves - 2)) * (1.03 - 0.025 * c.cam);
+  const floatLimit = base * spring / Math.sqrt(!rotary && c.x.customCam ? c.x.lift / 0.01 : 1) * (1 + 0.035 * (c.valves - 2)) * (1.03 - 0.025 * c.cam);
   const crankSp = pick({ cast: 20, forged: 24.5, billet: 28 }, c.crank, 20);
   const rodSp = pick({ cast: 20, forged: 24.5, titanium: 28 }, c.rods, 20);
   const pistSp = pick({ cast: 20, hypereutectic: 22.5, forged: 27 }, c.pistons, 20);
-  const spLimit = Math.min(crankSp, rodSp, pistSp) * (0.92 + 0.08 * c.tune) * (diesel ? 0.9 : 1);
+  const spLimit = Math.min(crankSp, rodSp, pistSp) * clamp(1 + 0.09 * (c.rodRatio - 1.74), 0.82, 1.08) * (0.92 + 0.08 * c.tune) * (diesel ? 0.9 : 1);
   const mechLimit = rotary ? 8800 + 1500 * c.tune : Math.min(floatLimit, (spLimit * 30) / c.stroke);
-  const turboCapEach = 0.26 * Math.pow(c.turboD / 0.05, 2.1) * (c.extWG ? 1.04 : 1);
+  const turboCapEach = 0.26 * Math.pow(c.turboD / 0.05, 2.1) * Math.sqrt(c.x.trim / 55) * (c.extWG ? 1.04 : 1);
   const turboCapTot =
     turboCapEach * (c.asp === 'sequential' ? 1.9 : c.asp === 'compound' ? 1.5 : c.asp === 'quad_turbo' ? 4 : c.asp === 'twin_turbo' ? 2 : c.turbos > 0 ? 1 : 0);
   const rpmRes = 2040 / (c.runner + 0.04);
@@ -88,8 +88,9 @@ const camShape = (s: Statics, rpm: number, idx: number): number => {
   const c = s.c;
   const rpmCam = interp(CAM_RPM, idx) * Math.pow(0.086 / s.strokeEq, 0.6) * (s.diesel ? 0.7 : 1);
   const lvl = c.vvt === 'both' ? 2 : c.vvt === 'intake' ? 1 : 0;
-  const sigma = interp(CAM_SIGMA, idx) * (1 + 0.15 * lvl);
-  const floor = Math.min(0.95, interp(CAM_FLOOR, idx) + 0.04 * lvl);
+  const phase = c.x.vvtRange / 40;
+  const sigma = interp(CAM_SIGMA, idx) * (1 + 0.15 * lvl * phase);
+  const floor = Math.min(0.95, interp(CAM_FLOOR, idx) + 0.04 * lvl * phase);
   const l = Math.log(Math.max(100, rpm) / rpmCam) / sigma;
   return floor + (1 - floor) * Math.exp(-0.5 * l * l);
 };
@@ -99,8 +100,17 @@ export function volumetricEfficiency(s: Statics, rpm: number): number {
   const c = s.c;
   let fcam: number;
   if (s.rotary) fcam = camShape(s, rpm, 2.7);
-  else if (c.vvl) fcam = Math.max(camShape(s, rpm, Math.max(0, c.cam - 1.2)), camShape(s, rpm, Math.min(4.5, c.cam + 0.7)));
+  else if (c.vvl) {
+    const low = camShape(s, rpm, Math.max(0, c.cam - 1.2));
+    const high = camShape(s, rpm, Math.min(4.5, c.cam + 0.7));
+    fcam = rpm < c.x.vvlRpm - 250 ? low : rpm > c.x.vvlRpm + 250 ? high : low + (high - low) * smooth((rpm - c.x.vvlRpm + 250) / 500);
+  }
   else fcam = camShape(s, rpm, c.cam);
+  if (!s.rotary && c.x.customCam) {
+    const overlap = (c.x.intakeDuration + c.x.exhaustDuration) / 2 - 2 * c.x.lsa;
+    fcam *= 1 - clamp(overlap, -15, 80) * 0.0025 * (1 - smooth(rpm / 5000));
+  }
+  if (!s.rotary) fcam *= 1 + 0.012 * clamp(c.rodRatio - 1.74, -0.6, 0.6) * smooth(rpm / 5000);
   const sp = (2 * s.strokeEq * rpm) / 60;
   const Z = sp / 340 / (s.areaRatio * s.cd);
   const fflow = 1 / (1 + Math.pow(Z / 0.7, 6));
@@ -113,6 +123,17 @@ export function volumetricEfficiency(s: Statics, rpm: number): number {
   const fhi = 1 - 0.25 * smooth((rpm - 1.3 * s.rpmRes) / (1.1 * s.rpmRes));
   const filt = pick({ paper: 0.985, foam: 0.992, cone: 0.996, none: 1 }, c.filter, 0.985) * (c.intake === 'single' ? 0.985 : 1);
   let fintake = filt;
+  // Dynamic pressure losses scale with velocity squared (diameter to the fourth).
+  const runnerVelocity = s.vdM3 * rpm / 120 / Math.max(1, c.cyl) / (Math.PI * c.x.runnerD ** 2 / 4);
+  fintake *= (1 + (runnerVelocity / 65 * (c.x.runnerD / 0.04) ** 2) ** 2 * 0.12) / (1 + (runnerVelocity / 65) ** 2 * 0.12);
+  fintake *= 1 - Math.max(0, c.x.runnerD / 0.04 - 1) * 0.025 * (1 - smooth(rpm / 5000));
+  if (c.intake !== 'carbs') {
+    const throttleArea = Math.PI * c.x.throttleD ** 2 / 4 * (c.intake === 'itb' ? c.cyl : 1);
+    const velocity = s.vdM3 * rpm / 120 / throttleArea;
+    fintake *= (1 + (velocity / 90 * (c.x.throttleD / 0.072) ** 2) ** 2 * 0.1) / (1 + (velocity / 90) ** 2 * 0.1);
+  }
+  if (c.x.stacks) fintake *= 1.018;
+  if (c.x.dualPlane) fintake *= 1.04 - 0.1 * smooth((rpm - 3500) / 3500);
   const vdot0 = (s.vdM3 * rpm) / 120 * 0.95;
   if (c.intake === 'carbs') {
     const cap = c.carbCount * c.barrels * 0.07;
@@ -120,7 +141,7 @@ export function volumetricEfficiency(s: Statics, rpm: number): number {
     fintake *= 1 / (1 + Math.pow(r / 1.25, 4)) * (1 - 0.03 * (1 - smooth(rpm / 3000)));
   }
   const manifold = pick({ cast: 0.975, short: 1.0, long: 1.018, equal: 1.03 }, c.manifold, 1);
-  const muff = pick({ stock: 0.975, sport: 0.99, straight: 1, none: 1.005 }, c.muffler, 1) * (1 - 0.012 * c.cats);
+  const muff = pick({ stock: 0.975, sport: 0.99, straight: 1, none: 1.005 }, c.muffler, 1) * (1 - 0.012 * c.cats * (c.x.catType === 'none' ? 0 : c.x.catType === 'high_flow' ? 0.35 : 1));
   // exhaust velocity penalty
   const mdot = 1.165 * vdot0;
   const vexh = (mdot * 1.07) / 0.42 / (s.exhPipes * Math.PI * Math.pow(c.exhD / 2, 2));
@@ -128,18 +149,31 @@ export function volumetricEfficiency(s: Statics, rpm: number): number {
   const lowv = 1 - 0.04 * Math.max(0, 1 - vexh / 55);
   // Well-developed variable-lift/individual-runner heads regularly exceed 100% VE around their tuned peak.
   const veMax = s.diesel ? 0.93 : s.rotary ? 1.0 : 0.97 + (c.intake === 'itb' ? 0.05 : 0) + (c.vvl ? 0.03 : 0);
-  return veMax * fcam * fflow * fres * fhi * fintake * manifold * muff * bp * lowv;
+  // Primaries tune a reflected rarefaction; larger diameter and shorter length move it up the rpm band.
+  let headerTune = 1;
+  if (c.manifold !== 'cast') {
+    const headerRpm = 5000 * (0.55 / c.x.primaryL) ** 0.65 * (c.x.primaryD / 0.04) ** 1.3;
+    const width = c.x.collector === '4_1' ? 0.45 : 0.65;
+    const centre = headerRpm * (c.x.collector === '4_1' ? 1 : c.x.collector === 'tri_y' ? 0.8 : 0.85);
+    const pulse = (r: number) => Math.exp(-0.5 * (Math.log(Math.max(100, rpm) / r) / width) ** 2);
+    headerTune = (1 + 0.14 * pulse(centre)) / (1 + 0.14 * pulse(5000));
+    headerTune *= 1 - 0.1 * smooth((rpm - headerRpm * 1.3) / headerRpm);
+  }
+  if (c.rows.length > 1 && c.x.crossover !== 'none') headerTune *= 1 + (c.x.crossover === 'x_pipe' ? 0.025 * smooth(rpm / 5000) : 0.018 * (1 - smooth((rpm - 3000) / 4000)));
+  if (s.diesel) headerTune *= (1 - 0.018 * Number(c.x.dpf)) * (0.95 + 0.05 * Math.sqrt(c.x.rail / 1800));
+  return veMax * headerTune * fcam * fflow * fres * fhi * fintake * manifold * muff * bp * lowv;
 }
 
 /** Charge density ratio, pressure ratio and parasitic power from the forced induction system. */
 export function boostAt(s: Statics, rpm: number, mdot0: number): BoostPoint {
   const c = s.c;
-  const prMax = (P0 / 1000 + c.boost * 100) / (P0 / 1000);
+  const targetBoost = c.turbos > 0 ? c.x.controller ? Math.max(c.x.spring, c.boost * (c.x.lowBoost + (c.x.highBoost - c.x.lowBoost) * smooth((rpm - 2000) / 4500))) : Math.min(c.boost, c.x.spring) : c.boost;
+  const prMax = 1 + targetBoost * 1e5 / P0;
+  const ambient = 273 + c.x.temperature - (c.x.coldAir ? 8 : 0);
   let turboPR = 1;
   let scPR = 1;
   let spool = 1;
   let parasiticW = 0;
-  let t2 = T0;
   let etaC = 0.7;
   const filtDrop = 0;
   if (c.turbos > 0) {
@@ -151,6 +185,8 @@ export function boostAt(s: Statics, rpm: number, mdot0: number): BoostPoint {
     if (c.asp === 'twincharge') fOn *= 1.0;
     if (c.extWG) fOn *= 0.95;
     if (c.antiLag) fOn *= 0.78;
+    if (c.x.vgt && s.diesel) fOn *= 0.7;
+    fOn *= Math.sqrt(c.x.trim / 55);
     const arFlow = 0.9 + 0.2 * Math.min(1.6, c.turboAR / 0.7);
     spool = smooth((f - fOn) / 0.18);
     const prFlow = Math.max(1, (1.15 * s.turboCapTot * arFlow) / (mdot0 + 0.15 * s.turboCapTot * arFlow));
@@ -186,16 +222,17 @@ export function boostAt(s: Statics, rpm: number, mdot0: number): BoostPoint {
   else pr = c.scType ? scPR : 1;
   if (pr < 1) pr = 1;
   // compressor heating
-  t2 = T0 * (1 + (Math.pow(pr, 0.286) - 1) / etaC);
-  const icE = c.ic === 'air_air' ? Math.min(0.85, 0.5 + 0.22 * Math.pow(Math.min(c.icSize, 1.8), 0.7)) : c.ic === 'water_air' ? Math.min(0.88, 0.55 + 0.2 * Math.pow(Math.min(c.icSize, 1.8), 0.7)) : 0;
-  let t3 = t2 - icE * (t2 - T0);
+  const t2 = ambient * (1 + (Math.pow(pr, 0.286) - 1) / etaC);
+  const icEBase = c.ic === 'air_air' ? Math.min(0.85, 0.5 + 0.22 * Math.pow(Math.min(c.icSize, 1.8), 0.7)) : c.ic === 'water_air' ? Math.min(0.88, 0.55 + 0.2 * Math.pow(Math.min(c.icSize, 1.8), 0.7)) : 0;
+  const icE = clamp(icEBase * c.x.icEfficiency, 0, 0.95);
+  let t3 = t2 - icE * (t2 - ambient);
   if (c.ic === 'none') t3 += pr > 1 ? 8 : 0;
   const dp = c.ic === 'air_air' ? 0.04 : c.ic === 'water_air' ? 0.025 : 0.01;
   const prCyl = 1 + (pr - 1) * (1 - dp / Math.pow(Math.max(0.5, c.icSize), 0.6)) - filtDrop;
   if (c.scType) {
-    const mdotAir = mdot0 * prCyl * (T0 / t3);
+    const mdotAir = mdot0 * prCyl * (ambient / t3);
     const prSc = c.asp === 'twincharge' ? scPR : pr;
-    parasiticW = (mdotAir * CP * T0 * (Math.pow(Math.max(1, prSc), 0.286) - 1)) / etaC;
+    parasiticW = (mdotAir * CP * ambient * (Math.pow(Math.max(1, prSc), 0.286) - 1)) / etaC;
     if (c.scType === 'centrifugal') parasiticW *= 1.0;
   }
   return { pr: Math.max(1, prCyl), t3, parasiticW, turboPR, scPR, spool };
@@ -215,6 +252,10 @@ export interface PointResult {
   boost: BoostPoint;
   pcpBar: number;
   phi: number;
+  fuelFlowKgS: number;
+  fuelDelivery: number;
+  nitrousKw: number;
+  backPressureBar: number;
 }
 
 function fmepBar(s: Statics, rpm: number, imepBar: number): number {
@@ -227,32 +268,54 @@ function fmepBar(s: Statics, rpm: number, imepBar: number): number {
   const k = 1 + (0.85 - c.tune) * 0.6;
   const dieselK = s.diesel ? 1.15 : 1;
   const kp = c.pistons === 'forged' ? 1.015 : 1;
-  return (f0 + (0.035 * sp + 0.0013 * sp * sp) * dieselK) * k * kp + 0.03 * imepBar;
+  const pistonF = s.rotary ? 1 : pick({ full_skirt: 1, slipper: 0.96, racing: 0.93 }, c.x.pistonType, 1);
+  const oilF = 1 + 0.0018 * (c.x.viscosity - 30);
+  const ringF = s.rotary ? 1 : 1 + 0.14 * (c.x.ringTension - 1);
+  const rodF = s.rotary ? 1 : clamp(1 + 0.018 * (1.74 - c.rodRatio), 0.95, 1.08);
+  const windage = c.lube === 'dry' ? -0.00018 * sp * sp : 0;
+  return Math.max(0.05, (f0 + (0.035 * sp + 0.0013 * sp * sp) * dieselK + windage) * k * kp * pistonF * oilF * ringF * rodF + 0.03 * imepBar);
+}
+
+/** Liquid-equivalent metering densities, kg/L; gaseous fuels are stored/exported by mass. */
+function fuelDensity(c: EngineCfg): number {
+  return pick({ diesel: 0.835, e85: 0.785, methanol: 0.792, lpg: 0.54, cng: 0.72 }, c.fuel.id, 0.745);
+}
+function fuelCapacity(c: EngineCfg): { injector: number; pump: number } {
+  const count = c.x.injectorCount > 0 ? Math.round(c.x.injectorCount) : c.cyl * (c.layout === 'rotary' ? 2 : 1);
+  const pressure = c.fuel.diesel ? Math.sqrt(c.x.rail / 1800) : Math.sqrt(c.x.pressure / 3);
+  const injector = c.fuelSys === 'carb' ? Infinity : c.x.injectorSize * count * pressure * 0.85 / 60000 * fuelDensity(c);
+  return { injector, pump: c.x.pump / 3600 * fuelDensity(c) };
 }
 
 function evaluate(s: Statics, rpm: number, nominalOnly = false): PointResult {
   const c = s.c;
   const ve = volumetricEfficiency(s, rpm);
   const vdot = (s.vdM3 * rpm) / 120;
-  const mdot0 = P0 / (RGAS * T0) * vdot * ve;
+  const mdot0 = P0 / (RGAS * (273 + c.x.temperature - (c.x.coldAir ? 8 : 0))) * vdot * ve;
   const boost = boostAt(s, rpm, mdot0);
-  let t3 = boost.t3;
+  const t3 = boost.t3;
   const fuel = c.fuel;
   // charge cooling by fuel evaporation
   const coolBase = c.fuelSys === 'direct' ? 1 : c.fuelSys === 'port_direct' ? 0.85 : c.fuelSys === 'carb' ? 0.45 : 0.6;
   const dens = P0 * boost.pr / (RGAS * (t3 - fuel.coolK * coolBase * 0.5 - (c.fuelSys === 'direct' ? 8 : c.fuelSys === 'port_direct' ? 5 : 0)));
-  const hot = c.ic === 'none' && c.asp === 'na' ? 0 : 0;
-  void hot;
   const mdotAir = dens * ve * vdot;
 
   // mixture
-  const phiRaw = s.diesel ? 0.78 * c.mixture : c.mixture;
-  const phi = s.diesel ? Math.min(1.0, phiRaw) : phiRaw;
+  const phiRaw = (s.diesel ? 0.78 : 1) * c.mixture / c.x.lambda;
+  const targetPhi = s.diesel ? Math.min(1.0, phiRaw) : phiRaw;
+  const nitrousDemandKw = c.x.nitrous !== 'none' && rpm >= c.x.nitrousRpm && rpm <= c.redline ? c.x.shotKw : 0;
+  const extraFuel = nitrousDemandKw * 1000 / (0.30 * c.fuel.lhv * 1e6);
+  const fuelDemand = mdotAir * targetPhi / fuel.afr;
+  const capacity = fuelCapacity(c);
+  const mapScale = c.x.map === 'eco' ? 0.85 : c.x.map === 'sport' ? 1.03 : 1;
+  const injectorDemand = (fuelDemand + (c.x.nitrous === 'dry' ? extraFuel : 0)) * mapScale;
+  const fuelDelivery = clamp(Math.min(capacity.injector / Math.max(1e-9, injectorDemand), capacity.pump / Math.max(1e-9, (fuelDemand + extraFuel) * mapScale)), 0, 1);
+  const phi = targetPhi * fuelDelivery;
   let fT: number;
-  if (s.diesel) fT = phi / 0.78 * 0.78 + 0.0;
-  else if (phi <= 1) fT = phi;
-  else if (phi <= 1.15) fT = 1 + 0.35 * (phi - 1);
-  else fT = 1.0525 - 0.6 * (phi - 1.15);
+  if (s.diesel) fT = targetPhi;
+  else if (targetPhi <= 1) fT = targetPhi;
+  else if (targetPhi <= 1.15) fT = 1 + 0.35 * (targetPhi - 1);
+  else fT = 1.0525 - 0.6 * (targetPhi - 1.15);
   fT = Math.max(0.05, fT);
 
   // knock
@@ -265,11 +328,12 @@ function evaluate(s: Statics, rpm: number, nominalOnly = false): PointResult {
     if (c.valvetrain === 'ohv') ronReq += 1.5; // hot exhaust valve in a slower-burning head
     const cool = c.fuelSys === 'direct' ? 3 : c.fuelSys === 'port_direct' ? 2 : 0;
     deficit = ronReq - (fuel.ron + cool) + 10 * (0.9 - c.tune);
-    retard = clamp(deficit * 0.9, 0, 18);
+    deficit += nitrousDemandKw / Math.max(30, c.dispL * 100) * (8 + 8 * Math.max(0, c.timing)) * (c.x.nitrous === 'direct_port' ? 0.7 : 1);
+    retard = c.x.knockSensor ? clamp(deficit * 0.9, 0, 18) : 0;
   }
   const theta = (c.timing - 0.25) * 6 - retard;
   let ft = theta >= 0 ? 1 - 0.004 * theta * theta : 1 - 0.0018 * theta * theta;
-  if (s.diesel) ft = 1 - 0.0025 * theta * theta;
+  if (s.diesel) ft = (1 - 0.0025 * theta * theta) * (1 - 0.0018 * (c.x.dieselTiming - 2) ** 2 + 0.0072);
   ft = clamp(ft, 0.35, 1);
   if (deficit > 20) ft *= Math.max(0.5, 1 - 0.03 * (deficit - 20));
 
@@ -280,10 +344,9 @@ function evaluate(s: Statics, rpm: number, nominalOnly = false): PointResult {
   eRel += c.fuelSys === 'direct' ? 0.015 : c.fuelSys === 'port_direct' ? 0.01 : c.fuelSys === 'carb' ? -0.02 : c.fuelSys === 'tbi' ? -0.01 : 0;
   const rpmComb = s.rotary ? 11500 : (1050 / c.bore) * fuel.flame * (1 + 0.04 * (c.valves - 2));
   const fc = 1 / (1 + Math.pow(rpm / (1.25 * rpmComb), 6));
-  const tuneF = 0.93 + 0.07 * c.tune;
+  const sparkF = s.diesel ? 1 : 1 - pick({ distributor: 0.09, coil_on_plug: 0, wasted_spark: 0.035 }, c.x.coil, 0) * smooth((rpm - 3500) / 5000) * Math.min(2, boost.pr);
+  const tuneF = (0.93 + 0.07 * c.tune) * sparkF;
   const etaI = eOtto * eRel * ft * fc * tuneF;
-  const imep = etaI * mdotAir / vdot * fT * ((fuel.lhv * 1e6) / fuel.afr) / 2; // per-cycle: mdotAir/vdot is density*ve
-  void imep;
   const imepPa = etaI * (dens * ve) * fT * ((fuel.lhv * 1e6) / fuel.afr);
   const imepBar = imepPa / 1e5;
 
@@ -300,13 +363,24 @@ function evaluate(s: Statics, rpm: number, nominalOnly = false): PointResult {
   // valve float / mechanical overspeed
   const fl = s.floatLimit;
   if (rpm > fl) torque *= Math.max(0.15, 1 - 4 * (rpm / fl - 1));
+  // Injector/pump shortfall is a hard energy cap, never a free lean-power gain.
+  torque *= fuelDelivery;
+  const nitrousKw = nitrousDemandKw * fuelDelivery * (c.x.nitrous === 'dry' ? 0.98 : 1) * (1 - Math.min(0.25, retard * 0.004));
+  if (omega > 1) torque += nitrousKw * 1000 / omega;
+  torque *= mapScale;
+  if (c.x.limiter === 'soft') torque *= 1 - smooth((rpm - c.redline + 150) / Math.max(150, s.c.redline * 0.03 + 150));
+  else if (rpm >= limiterRpm(c)) torque *= c.x.limiter === 'time' ? 0.08 : 0;
   if (nominalOnly) torque = Math.max(torque, 0);
   const power = (torque * omega);
-  const fuelFlow = (mdotAir * phi) / fuel.afr / (s.diesel ? 1 : 1);
+  const fuelFlow = (fuelDemand + extraFuel) * fuelDelivery * mapScale;
   const etaB = power > 0 && fuelFlow > 0 ? power / (fuelFlow * fuel.lhv * 1e6) : 0;
   // peak cylinder pressure (bar)
-  const pcp = (boost.pr * P0 / 1e5) * Math.pow(c.cr, s.diesel ? 1.35 : 1.3) * (s.diesel ? 1.45 : 2.9) * (1 + 0.1 * Math.max(0, theta) / 4);
-  return { rpm, torque, ve, pr: boost.pr, knockRetard: retard, knockDeficit: deficit, etaBrake: etaB, mdotAir, imepBar, fmepBar: fm, boost, pcpBar: pcp, phi };
+  const nitrousPressure = 1 + nitrousDemandKw / Math.max(25, (power - nitrousKw * 1000) / 1000) * 0.45;
+  const pcp = nitrousPressure * (boost.pr * P0 / 1e5) * Math.pow(c.cr, s.diesel ? 1.35 : 1.3) * (s.diesel ? 1.45 : 2.9) * (1 + 0.1 * Math.max(0, theta) / 4);
+  const exhaustVelocity = mdotAir * 1.07 / 0.42 / (s.exhPipes * Math.PI * (c.exhD / 2) ** 2);
+  const substrateK = (c.x.catType === 'none' ? 0 : c.cats * (c.x.catType === 'high_flow' ? 0.8 : 2.5)) + (s.diesel && c.x.dpf ? 2 : 0);
+  const exhaustBackPressure = 0.5 * 0.42 * exhaustVelocity ** 2 / 1e5 * (substrateK + pick({ stock: 3, sport: 1.4, straight: 0.5, none: 0.2 }, c.muffler, 3));
+  return { rpm, torque, ve, pr: boost.pr, knockRetard: retard, knockDeficit: deficit, etaBrake: etaB, mdotAir, imepBar, fmepBar: fm, boost, pcpBar: pcp, phi, fuelFlowKgS: fuelFlow, fuelDelivery, nitrousKw, backPressureBar: pm + exhaustBackPressure };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -344,7 +418,7 @@ export function engineMass(c: EngineCfg): MassBreakdown {
     parts.crank = c.cyl * 2.9 * (c.spacing / 0.1) * (c.stroke / 0.09) * cm * (diesel ? 1.2 : 1);
     const bs = Math.pow(c.bore / 0.086, 3);
     parts.pistons = c.cyl * 0.43 * bs * pick({ cast: 1, hypereutectic: 0.97, forged: 0.88 }, c.pistons, 1) * (diesel ? 1.35 : 1);
-    parts.rods = c.cyl * 0.58 * Math.pow(c.bore / 0.086, 2.5) * pick({ cast: 1.05, forged: 1, titanium: 0.62 }, c.rods, 1) * (diesel ? 1.3 : 1);
+    parts.rods = c.cyl * 0.58 * (c.rodLength / 0.15) * Math.pow(c.bore / 0.086, 2.5) * pick({ cast: 1.05, forged: 1, titanium: 0.62 }, c.rods, 1) * (diesel ? 1.3 : 1);
     const headBase = pick({ ohv: 2.8, sohc: 3.6, dohc: 4.4, desmo: 4.9, pneumatic: 4.2 }, c.valvetrain, 4);
     const hm = pick({ iron: 2.0, aluminium: 1, magnesium: 0.72 }, c.head, 1);
     parts.heads = c.cyl * (headBase * (1 + 0.06 * (c.valves - 2)) + (c.vvt === 'both' ? 0.7 : c.vvt === 'intake' ? 0.35 : 0)) * Math.pow(c.bore / 0.086, 2) * hm * (diesel ? 1.15 : 1);
@@ -356,11 +430,14 @@ export function engineMass(c: EngineCfg): MassBreakdown {
   if (c.intake === 'carbs') intake = 1.6 + 1.8 * c.carbCount * Math.pow(c.barrels / 2, 0.7) + 0.2 * n;
   parts.intake = Math.max(1, intake) + pick({ paper: 1.2, foam: 0.6, cone: 0.4, none: 0.1 }, c.filter, 1);
   const em = pick({ cast: [3.0, 0.55], short: [0.9, 0.28], long: [1.2, 0.4], equal: [1.5, 0.5] }, c.manifold, [3, 0.5]);
+  parts.intake *= Math.sqrt(c.x.runnerD / 0.04);
   parts.exhaust = (em[0] + em[1] * n) * (0.8 + 0.2 * c.exhD / 0.055) * (c.rows.length > 1 ? 1.0 : 1);
+  if (c.cats > 0 && c.x.catType !== 'none') parts.catalysts = c.cats * (c.x.catType === 'high_flow' ? 1.6 : 2.3);
+  if (c.manifold !== 'cast') parts.exhaust *= c.x.primaryL / 0.55 * c.x.primaryD / 0.04;
   parts.accessories = 14 + 0.3 * n + (diesel ? 8 + 0.5 * n : 0.4 * n);
   parts.flywheel = c.flywheel + 3.5 + 0.1 * c.flywheel;
   const oilL = 3.5 + 0.8 * disp + (c.lube === 'dry' ? 3 : 0);
-  parts.fluids = oilL * 0.9 * (c.lube === 'dry' ? 0.65 : 1) + 0.35 * disp;
+  parts.fluids = (oilL + (c.x.oilCooler ? 0.4 : 0)) * 0.9 * (c.lube === 'dry' ? 0.65 : 1) + 0.35 * disp;
   parts.pan = c.lube === 'dry' ? 9.8 : 2.8 + 0.5 * disp;
   if (c.balance) parts.balance = Math.max(3, 1.2 * n);
   if (c.turbos > 0) {
@@ -370,13 +447,19 @@ export function engineMass(c: EngineCfg): MassBreakdown {
   if (c.scType === 'roots') parts.blower = 12 * Math.pow(c.blowerL / 1.7, 0.8) + 2.5;
   if (c.scType === 'twinscrew') parts.blower = 14 * Math.pow(c.blowerL / 1.7, 0.8) + 3;
   if (c.scType === 'centrifugal') parts.blower = 6.5 * Math.pow(c.turboD / 0.06, 2) + 2;
-  if (c.ic === 'air_air') parts.intercooler = 4.5 * c.icSize + 2.5;
-  if (c.ic === 'water_air') parts.intercooler = 3.8 * c.icSize + 4.5;
+  if (c.ic === 'air_air') parts.intercooler = 4.5 * c.icSize + 2.5 + 0.2 * (c.x.chargeVolume - 3);
+  if (c.ic === 'water_air') parts.intercooler = 3.8 * c.icSize + 4.5 + 0.2 * (c.x.chargeVolume - 3);
   if (c.hybrid !== 'none') {
     // Motor and inverter are engine-mounted for P2; e-axle hardware is accounted by the chassis module.
     parts.hybridElectronics = 4 + 0.035 * c.motorKw;
     if (c.hybridPlacement === 'crank') parts.hybridMotor = 5 + 0.105 * c.motorKw + 0.006 * c.motorNm;
   }
+  if (c.x.nitrous !== 'none') parts.nitrous = 3 + c.x.bottleKg * 1.65 + (c.x.nitrous === 'direct_port' ? 1.2 : 0.5);
+  if (c.x.oilCooler) parts.oilCooler = 2.2;
+  if (c.x.lightPulley) parts.accessories -= 0.8;
+  if (!rotary) parts.pistons *= pick({ full_skirt: 1, slipper: 0.9, racing: 0.83 }, c.x.pistonType, 1);
+  if (diesel && c.x.dpf) parts.dpf = 4.5;
+  if (diesel && c.x.egr > 0) parts.egr = 2.5;
   let total = 0;
   for (const k of Object.keys(parts)) total += parts[k];
   if (rotary) total += 14 + 0.3 * n + parts.exhaust * 0; // ancillaries counted above
@@ -390,15 +473,14 @@ export function turboSizes(c: EngineCfg): number[] {
   return Array(c.turbos).fill(d);
 }
 
-const FIRE_NOTE = '';
-void FIRE_NOTE;
+const limiterRpm = (c: EngineCfg): number => Math.round((c.redline + Math.max(150, c.redline * 0.03)) / 50) * 50;
 
 export function simulateEngine(values: Values): EngineSpec {
   const c = resolveCfg(values);
   const s = statics(c);
   const warnings: string[] = [...c.notes];
   const redline = c.redline;
-  const maxRPM = Math.round((redline + Math.max(150, redline * 0.03)) / 50) * 50;
+  const maxRPM = limiterRpm(c);
   const tableTop = Math.ceil((maxRPM + 250) / 250) * 250;
 
   const torqueCurve: [number, number][] = [];
@@ -409,7 +491,6 @@ export function simulateEngine(values: Values): EngineSpec {
   let worstDeficit = -99;
   let maxPcp = 0;
   let maxRetard = 0;
-  let maxPR = 1;
   const pts: PointResult[] = [];
   for (let rpm = 0; rpm <= tableTop; rpm += 250) {
     const p = rpm === 0 ? { ...evaluate(s, 100), torque: 0 } : evaluate(s, rpm);
@@ -422,11 +503,10 @@ export function simulateEngine(values: Values): EngineSpec {
       if (kw > peakP.kw) peakP = { rpm, kw: Math.round(kw * 10) / 10 };
       if (rpm > 1500) {
         bestEta = Math.max(bestEta, p.etaBrake);
-        worstDeficit = Math.max(worstDeficit, p.knockDeficit - 18 / 0.9 * 0);
+        worstDeficit = Math.max(worstDeficit, p.knockDeficit);
         maxRetard = Math.max(maxRetard, p.knockRetard);
       }
       maxPcp = Math.max(maxPcp, p.pcpBar);
-      maxPR = Math.max(maxPR, p.boost.pr);
     }
     pts.push(p);
   }
@@ -439,7 +519,7 @@ export function simulateEngine(values: Values): EngineSpec {
   // inertia
   const rFly = 0.145;
   const crankMass = mass.parts.crank ?? 8 + 3 * c.rotors;
-  const inertia = 0.5 * c.flywheel * rFly * rFly + 0.5 * crankMass * 0.05 * 0.05 + 0.006 * c.cyl + 0.004 * (c.scType && c.scType !== 'centrifugal' ? 1 : 0);
+  const inertia = 0.5 * c.flywheel * rFly * rFly + 0.5 * crankMass * 0.05 * 0.05 + 0.006 * c.cyl + (c.x.lightPulley ? -0.002 : 0) + 0.004 * (c.scType && c.scType !== 'centrifugal' ? 1 : 0);
 
   // friction params
   const vdM3 = s.vdM3;
@@ -467,12 +547,12 @@ export function simulateEngine(values: Values): EngineSpec {
   if (c.turbos > 0) {
     const curve = boostCurve((p) => prToBar(c.asp === 'twincharge' ? p.boost.turboPR : p.boost.pr));
     const d = c.turboD;
-    let spoolF = clamp(1.25 - 9 * (d - 0.03), 0.08, 0.98) + (c.asp === 'twin_scroll' ? 0.08 : 0) + (c.asp === 'sequential' ? 0.15 : 0) + (c.asp === 'compound' ? 0.1 : 0) + (c.antiLag ? 0.12 : 0) - 0.1 * (c.turboAR - 0.7);
+    let spoolF = clamp(1.25 - 9 * (d - 0.03), 0.08, 0.98) + (c.asp === 'twin_scroll' ? 0.08 : 0) + (c.asp === 'sequential' ? 0.15 : 0) + (c.asp === 'compound' ? 0.1 : 0) + (c.x.vgt && s.diesel ? 0.12 : 0) - 0.018 * (c.x.chargeVolume - 3) - 0.002 * (c.x.trim - 55) + (c.antiLag ? 0.12 : 0) - 0.1 * (c.turboAR - 0.7);
     if (c.asp === 'twin_turbo' || c.asp === 'quad_turbo') spoolF += 0.1;
     spoolF = clamp(spoolF, 0.05, 1);
     turbo = {
-      count: c.turbos + (c.asp === 'quad_turbo' ? 2 : 0), maxBoostBar: Math.max(...curve.map((q) => q[1])), boostCurve: curve, spoolFactor: Math.round(spoolF * 100) / 100,
-      wastegateBar: c.boost, bovEnabled: c.bov
+      count: c.turbos, maxBoostBar: Math.max(...curve.map((q) => q[1])), boostCurve: curve, spoolFactor: Math.round(spoolF * 100) / 100,
+      wastegateBar: Math.min(c.boost, c.x.spring), bovEnabled: c.bov
     };
   }
   if (c.scType) {
@@ -521,12 +601,12 @@ export function simulateEngine(values: Values): EngineSpec {
 
   // thermal
   const dispL = c.dispL;
-  const cap = c.cooling * (100 + 70 * dispL);
+  const cap = c.cooling * c.x.radiator * (100 + 70 * dispL) * (c.x.oilCooler ? 1.08 : 1);
   const heatLoad = peakP.kw * (s.diesel ? 0.9 : 1.0);
   const thermalRatio = heatLoad / cap;
-  const coolantLitres = Math.round((1.8 + 1.5 * dispL) * Math.sqrt(c.cooling) * 10) / 10;
-  const oilLitres = Math.round((3.5 + 0.8 * dispL + (c.lube === 'dry' ? 3 : 0)) * 10) / 10;
-  const thermal = { blockMassKg: Math.round(mass.block * 10) / 10, coolantLitres, oilLitres, radiatorArea: Math.round(c.cooling * (0.12 + 0.065 * dispL) * 1000) / 1000 };
+  const coolantLitres = Math.round((1.8 + 1.5 * dispL) * Math.sqrt(c.cooling * c.x.radiator) * 10) / 10;
+  const oilLitres = Math.round((3.5 + 0.8 * dispL + (c.lube === 'dry' ? 3 : 0) + (c.x.oilCooler ? 0.4 : 0)) * 10) / 10;
+  const thermal = { blockMassKg: Math.round(mass.block * 10) / 10, coolantLitres, oilLitres, radiatorArea: Math.round(c.cooling * c.x.radiator * (0.12 + 0.065 * dispL) * 1000) / 1000 };
 
   // reliability
   const redlineRatio = redline / s.mechLimit;
@@ -545,9 +625,21 @@ export function simulateEngine(values: Values): EngineSpec {
   rel -= 25 * (1 - c.tune);
   rel -= Math.max(0, c.timing - 0.6) * 12;
   rel -= (c.mixture > 1.25 ? 3 : 0);
+  const fuelStarved = pts.some(p => p.rpm > s.idle && p.rpm <= redline && p.fuelDelivery < 0.98);
+  if (fuelStarved) rel -= 25;
+  if (!s.diesel && !c.x.knockSensor) rel -= 3 * clamp(worstDeficit, 0, 20);
+  if (!s.rotary && c.x.viscosity < 25) rel -= (25 - c.x.viscosity) * (0.2 + 0.4 * thermalRatio);
+  if (!s.rotary && c.x.ringTension < 0.7) rel -= (0.7 - c.x.ringTension) * 15;
+  if (c.turbos && !c.bov) rel -= 3;
+  if (!c.x.fan) rel -= 4;
+  if (c.x.nitrous !== 'none') rel -= c.x.shotKw / Math.max(30, peakP.kw) * 25 * (c.x.nitrous === 'direct_port' ? 0.8 : 1.1) + Math.max(0, c.timing) * 8;
   const reliability = Math.round(clamp(rel, 0, 100));
 
   // warnings
+  if (fuelStarved) warnings.push('Fuel system undersized: injector or fuel pump capacity caps power; lean mixture / detonation risk.');
+  if (!s.diesel && !c.x.knockSensor && worstDeficit > 3) warnings.push('Knock sensor disabled: unprotected detonation risk.');
+  if (!c.x.fan) warnings.push('No electric fan: overheating risk at idle / in traffic despite road-speed radiator airflow.');
+  if (c.x.nitrous !== 'none' && (c.timing > 0.4 || c.x.lambda > 1.05 || fuelStarved)) warnings.push('Nitrous detonation risk: reduce timing and supply enough enrichment fuel.');
   if (redline > s.mechLimit * 1.02) warnings.push(`Redline ${Math.round(redline)} rpm exceeds the mechanical limit (~${Math.round(s.mechLimit / 50) * 50} rpm); expect valve float or rod/piston failure.`);
   if (redline > s.floatLimit * 1.02 && !s.rotary) warnings.push(`Valvetrain floats above ~${Math.round(s.floatLimit / 50) * 50} rpm; stiffer springs or a better valvetrain would help.`);
   if (!s.rotary && c.stroke * redline / 30 > s.spLimit * 1.02) warnings.push(`Mean piston speed at redline is ${(2 * c.stroke * redline / 60).toFixed(1)} m/s; the bottom end is only good for ~${s.spLimit.toFixed(0)} m/s.`);
@@ -569,12 +661,37 @@ export function simulateEngine(values: Values): EngineSpec {
   if (c.turbos > 0 && c.boost > 2.5 && c.ic === 'none') warnings.push('High boost with no intercooler: very hot charge.');
   if (c.antiLag) warnings.push('Anti-lag shortens turbo and exhaust life.');
   if (c.fuel.diesel && c.fuelSys === 'carb') warnings.push('A diesel needs injection; carburettor setting ignored in the model.');
-  if (c.layout === 'rotary') warnings.push('Rotary: expect poor fuel economy and apex seal wear.');
   if (c.fuelSys === 'carb' && c.asp !== 'na' && !s.diesel) warnings.push('Boosting a carburetted engine is crude.');
   if (c.asp === 'twincharge' && c.boost > 2.5) warnings.push('Twincharge at this boost is brutal on the bottom end.');
   if (mass.total > 0 && peakP.kw / mass.total > 3.2) warnings.push('Power-to-weight above 3.2 kW/kg is unrealistic for a road engine.');
   if (reliability < 40) warnings.push(`Reliability is low (${reliability}/100).`);
 
+  const activeMapScale = c.x.map === 'eco' ? 0.85 : c.x.map === 'sport' ? 1.03 : 1;
+  const ecu: EngineSpec['ecu'] = {
+    revLimiter: c.x.limiter, launchControlRpm: Math.min(c.x.launchRpm, redline), antiLag: c.antiLag,
+    maps: [{ name: 'eco', torqueScale: 0.85 / activeMapScale }, { name: 'normal', torqueScale: 1 / activeMapScale }, { name: 'sport', torqueScale: 1.03 / activeMapScale }]
+  };
+  const nitrous: EngineSpec['nitrous'] = c.x.nitrous === 'none' ? undefined : {
+    kind: c.x.nitrous as 'dry' | 'wet' | 'direct_port', shotKw: c.x.shotKw, bottleKg: c.x.bottleKg, minRpm: c.x.nitrousRpm
+  };
+  // 1400 kg reference car, CdA 0.65 m², Crr .011, 90% driveline efficiency; BSFC part-load penalty.
+  const cruiseKw = ((1400 * 9.81 * 0.011 + 0.5 * 1.2 * 0.65 * (100 / 3.6) ** 2) * (100 / 3.6) / 1000) / 0.9 + 1;
+  const overlap = !s.rotary && c.x.customCam ? Math.max(0, (c.x.intakeDuration + c.x.exhaustDuration) / 2 - 2 * c.x.lsa) : c.cam * 3;
+  let cycleBsfcMin = bsfcMin;
+  if (c.x.nitrous !== 'none') {
+    const off = statics({ ...c, x: { ...c.x, nitrous: 'none' } });
+    const etaOff = Math.max(0.01, ...pts.filter(p => p.rpm > 1500 && p.rpm <= redline).map(p => evaluate(off, p.rpm).etaBrake));
+    cycleBsfcMin = 3600 / (etaOff * c.fuel.lhv) * 0.98;
+  }
+  const cruiseBsfc = cycleBsfcMin * (1.15 + 0.06 * Math.log1p(c.dispL / 2) + overlap * 0.002);
+  const enrichment = Math.max(0, 1 / c.x.lambda * c.mixture - 1);
+  const cycleF = (1 + enrichment * 0.22) * (s.diesel ? 1 + 0.12 * c.x.egr + (c.x.dpf ? 0.018 : 0) : 1);
+  const density = c.fuel.id === 'cng' ? 1 : fuelDensity(c);
+  if (peakP.kw < cruiseKw) warnings.push('Insufficient engine power to sustain the 100 km/h reference road load; fuel-use figure is an extrapolation.');
+  const fuelUse = {
+    cruise100: Math.round(cruiseKw * cruiseBsfc / 1000 / density * cycleF * 100) / 100,
+    mixed: Math.round((18 * 1.55 * cruiseBsfc / 1000 + 0.25 * c.dispL) / density * cycleF * (c.x.map === 'eco' ? 0.95 : c.x.map === 'sport' ? 1.035 : 1) * 100) / 100
+  };
   const pattern = firingPattern(c);
   return {
     torqueCurve, powerCurve, peakTorque: peakT, peakPower: peakP,
@@ -583,15 +700,19 @@ export function simulateEngine(values: Values): EngineSpec {
     inertia: Math.round(inertia * 1e4) / 1e4,
     friction: Math.round(friction * 100) / 100, dynamicFriction: Math.round(dynamicFriction * 1e4) / 1e4, engineBrakeTorque: Math.round(engineBrakeTorque * 10) / 10,
     fuel: c.fuel.spec, bsfcMin: Math.round(bsfcMin), massKg: Math.round(mass.total * 10) / 10, size,
-    turbo, supercharger, hybrid, reference: c.reference, thermal, reliability, firingOrder: pattern.order, firingIntervalsDeg: pattern.intervals, warnings
+    turbo, supercharger, hybrid, ecu, nitrous, fuelUse, reference: c.reference, thermal, reliability, firingOrder: pattern.order, firingIntervalsDeg: pattern.intervals, warnings
   };
 }
 
 /** Internals exposed for tests and the UI (mechanical limit, per-rpm detail). */
-export function engineDetails(values: Values): { mechLimit: number; floatLimit: number; points: PointResult[]; cfg: EngineCfg } {
+export function engineDetails(values: Values): { mechLimit: number; floatLimit: number; points: PointResult[]; cfg: EngineCfg; idleVacuumKpa: number; overlapDeg: number; emissionsIndex: number; nitrousDurationSeconds: number; peakPistonSpeed: number } {
   const cfg = resolveCfg(values);
   const s = statics(cfg);
   const points: PointResult[] = [];
   for (let rpm = 250; rpm <= cfg.redline + 250; rpm += 250) points.push(evaluate(s, rpm));
-  return { mechLimit: s.mechLimit, floatLimit: s.floatLimit, points, cfg };
+  const overlapDeg = cfg.x.customCam && !s.rotary ? (cfg.x.intakeDuration + cfg.x.exhaustDuration) / 2 - 2 * cfg.x.lsa : cfg.cam * 3;
+  const idleVacuumKpa = s.diesel ? 0 : clamp(65 - Math.max(0, overlapDeg) * 0.65 - cfg.cam * 3, 10, 70);
+  const emissionsIndex = (1 + Math.max(0, overlapDeg) * 0.02) * (s.diesel ? (1 - 1.4 * cfg.x.egr) * (cfg.x.dpf ? 0.65 : 1) : 1 + Math.max(0, cfg.mixture / cfg.x.lambda - 1) * 2) * (cfg.cats && cfg.x.catType !== 'none' ? cfg.x.catType === 'oem' ? 0.15 : 0.35 : 1);
+  const nitrousDurationSeconds = cfg.x.nitrous === 'none' ? 0 : cfg.x.bottleKg / Math.max(1e-6, cfg.x.shotKw * 0.00065);
+  return { mechLimit: s.mechLimit, floatLimit: s.floatLimit, points, cfg, idleVacuumKpa, overlapDeg, emissionsIndex, nitrousDurationSeconds, peakPistonSpeed: s.rotary ? 0 : cfg.stroke * Math.PI * cfg.redline / 60 * Math.sqrt(1 + (1 / (2 * cfg.rodRatio)) ** 2) };
 }

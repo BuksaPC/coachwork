@@ -1,5 +1,6 @@
 /** Resolved, typed engine configuration shared by the simulator, mesh builder and sound. */
 import { resolveParams, type ParamValue } from '../core/params';
+import { customConfig, type CustomCfg } from './custom';
 import { engineParamDefs } from './params';
 
 export type LayoutType = 'inline' | 'v' | 'flat' | 'w' | 'vr' | 'rotary' | 'single';
@@ -60,6 +61,7 @@ export interface Row {
 
 export interface EngineCfg {
   v: Record<string, ParamValue>;
+  x: CustomCfg;
   layout: LayoutType;
   cyl: number; // reported cylinder count (rotors for rotary)
   rows: Row[];
@@ -142,13 +144,17 @@ export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
   const rotary = layout === 'rotary';
   if (!rotary) v = resolveParams(engineParamDefs, syncBoreStroke(v));
   const bore = rotary ? 0.0 : (v['bottom.bore'] as number);
-  const stroke = rotary ? 0.0 : (v['bottom.stroke'] as number);
+  const x = customConfig(v);
+  const stroke = rotary ? 0.0 : (v['bottom.stroke'] as number) * (x.crankPreset === 'stroker' ? 1.1 : x.crankPreset === 'destroked' ? 0.9 : 1);
   const chamberL = v['rotary.size'] as number;
   const fuel = FUELS[v['fuel.type'] as string] ?? FUELS.gas95;
   const wall = layout === 'rotary' ? 0 : fuel.diesel ? 0.013 : v['bottom.block'] === 'iron' ? 0.008 : 0.0095;
   const spacing = bore + wall;
-  const deck = v['bottom.deck'] as number;
-  const rodLength = Math.max(0.05, deck - stroke / 2 - 0.032 * (bore / 0.086));
+  const compressionHeight = 0.032 * (bore / 0.086);
+  const rodLength = x.customRod && !rotary ? x.rodLength : Math.max(0.05, Number(v['bottom.deck']) - stroke / 2 - compressionHeight);
+  const requiredDeck = rodLength + stroke / 2 + compressionHeight;
+  const deck = x.customRod && !rotary ? Math.max(Number(v['bottom.deck']), requiredDeck) : Number(v['bottom.deck']);
+  if (x.customRod && !rotary && requiredDeck < deck - 0.008) notes.push('Rod/piston stack is below the deck: a taller compression-height piston is required.');
   const dispL = rotary ? 2 * chamberL * rotors : (Math.PI / 4) * bore * bore * stroke * cyl * 1000;
   const bankAngle = layout === 'flat' ? 180 : layout === 'vr' ? 15 : layout === 'w' ? (v['layout.bankAngle'] as number) : layout === 'v' ? (v['layout.bankAngle'] as number) : 0;
 
@@ -177,7 +183,7 @@ export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
   let valvetrain = v['top.valvetrain'] as string;
   if (rotary) valvetrain = 'none';
   const intake = v['intake.type'] as string;
-  const cam = rotary ? 2.5 : CAM.indexOf(v['top.cam'] as string);
+  const cam = rotary ? 2.5 : x.customCam ? Math.max(0, Math.min(4.5, ((x.intakeDuration + x.exhaustDuration) / 2 - 192) / 30)) : CAM.indexOf(v['top.cam'] as string);
   let fire = (v['layout.fire'] as string) === 'odd' ? 'odd' : 'even';
   if (layout !== 'v' || ![6, 10].includes(cyl)) fire = 'even';
   if (layout === 'v' && cyl === 6 && bankAngle <= 65 && fire === 'even') fire = 'even';
@@ -187,7 +193,7 @@ export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
     ? { label: v['reference.label'] as string, kw: v['reference.kw'] as number, nm: v['reference.nm'] as number } : undefined;
 
   return {
-    v, layout, cyl, rows, rotors, bore, stroke, deck, spacing, rodLength, rodRatio: stroke > 0 ? rodLength / stroke : 0, chamberL, dispL,
+    v, x, layout, cyl, rows, rotors, bore, stroke, deck, spacing, rodLength, rodRatio: stroke > 0 ? rodLength / stroke : 0, chamberL, dispL,
     dispLNominal: rotary ? chamberL * rotors : dispL, cr: v['bottom.compression'] as number,
     block: v['bottom.block'] as string, crank: v['bottom.crank'] as string, rods: v['bottom.rods'] as string, pistons: v['bottom.pistons'] as string, balance: v['bottom.balance'] as boolean,
     head: v['top.head'] as string, valvetrain, valves: Math.round(v['top.valves'] as number), vvt: valvetrain === 'ohv' || rotary ? 'none' : (v['top.vvt'] as string), vvl: rotary ? false : (v['top.vvl'] as boolean), cam, springs: valvetrain === 'pneumatic' || valvetrain === 'desmo' ? 'race' : (v['top.springs'] as string),

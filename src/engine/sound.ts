@@ -35,8 +35,9 @@ export function firingPulses(spec: EngineSpec, values: Values): { deg: number; c
     const cyl = spec.firingOrder[i];
     const bank = multiBank && c.layout !== 'rotary' ? (cyl > half ? 1 : 0) : 0;
     // unequal-length headers: the pulse of one bank/side arrives late (the boxer / cross-bank rumble)
-    const delay = unequal ? (bank === 1 ? 0.0 : 0.22 * avg) : c.manifold === 'cast' && c.layout === 'flat' ? 0 : 0;
-    const amp = 1 + (multiBank ? (bank === 0 ? 0.06 : -0.06) : 0);
+    const crossBlend = c.x.crossover === 'x_pipe' ? 0.35 : c.x.crossover === 'h_pipe' ? 0.7 : 1;
+    const delay = unequal ? (bank === 1 ? 0.0 : 0.22 * avg * crossBlend * (c.manifold === 'cast' ? 1 : c.x.primaryL / 0.55)) : c.manifold === 'cast' && c.layout === 'flat' ? 0 : 0;
+    const amp = 1 + (multiBank ? (bank === 0 ? 0.06 : -0.06) * crossBlend : 0);
     out.push({ deg: (t + delay) % 720, cyl, amp });
     t += spec.firingIntervalsDeg[i];
   }
@@ -48,7 +49,8 @@ export function buildFiringWaveform(spec: EngineSpec, values: Values, kind: 'exh
   const c = resolveCfg(values);
   const N = 4096;
   const s = new Float32Array(N);
-  const tau = (kind === 'exhaust' ? (c.fuel.diesel ? 14 : c.layout === 'rotary' ? 18 : 22) : 60) * (kind === 'exhaust' ? 1 : 1);
+  const headerDecay = c.manifold === 'cast' ? 1 : (c.x.collector === 'tri_y' ? 1.15 : c.x.collector === '4_2_1' ? 1.08 : 1) * Math.sqrt(c.x.primaryD / 0.04) * Math.pow(c.x.primaryL / 0.55, 0.2);
+  const tau = kind === 'exhaust' ? (c.fuel.diesel ? 14 : c.layout === 'rotary' ? 18 : 22) * headerDecay : 60;
   const attack = kind === 'exhaust' ? 2.5 : 14;
   const degPer = 720 / N;
   for (const p of pulses) {
@@ -237,7 +239,7 @@ export function createEngineSound(ctx: AudioContext, spec: EngineSpec, values: V
   const lfo = track(ctx.createOscillator());
   lfo.frequency.value = 2.3;
   const lfoGain = track(ctx.createGain());
-  lfoGain.gain.value = 4 + (c.cam >= 3 ? 12 : c.cam * 2); // cents
+  lfoGain.gain.value = 4 + (c.cam >= 3 ? 12 : c.cam * 2) + (c.layout !== 'rotary' && c.x.customCam ? Math.max(0, (c.x.intakeDuration + c.x.exhaustDuration) / 2 - 2 * c.x.lsa) * 0.15 : 0); // cents
   lfo.connect(lfoGain);
   lfoGain.connect(exOsc.detune);
   lfoGain.connect(inOsc.detune);
@@ -291,7 +293,7 @@ export function createEngineSound(ctx: AudioContext, spec: EngineSpec, values: V
     combGain.gain.setTargetAtTime((c.fuel.diesel ? 0.18 : 0.07) * (0.4 + 0.6 * throttle) * (0.5 + rn) * (c.fuel.diesel ? 1.3 - rn : 1), now, tc);
     combBP.frequency.setTargetAtTime((c.fuel.diesel ? 1500 : 700) * (0.7 + rn), now, tc);
     hissGain.gain.setTargetAtTime((c.intake === 'itb' ? 0.1 : 0.035) * throttle * rn, now, tc);
-    lfoGain.gain.setTargetAtTime((4 + (c.cam >= 3 ? 12 : c.cam * 2)) * Math.max(0, 1 - rn * 1.6), now, 0.1);
+    lfoGain.gain.setTargetAtTime((4 + (c.cam >= 3 ? 12 : c.cam * 2) + (c.layout !== 'rotary' && c.x.customCam ? Math.max(0, (c.x.intakeDuration + c.x.exhaustDuration) / 2 - 2 * c.x.lsa) * 0.15 : 0)) * Math.max(0, 1 - rn * 1.6), now, 0.1);
 
     // forced induction
     if (hasTurbo && spec.turbo) {
@@ -340,9 +342,9 @@ export function createEngineSound(ctx: AudioContext, spec: EngineSpec, values: V
       lastLimiter = now;
       limiter.gain.cancelScheduledValues(now);
       limiter.gain.setValueAtTime(1, now);
-      limiter.gain.linearRampToValueAtTime(0.12, now + 0.01);
-      limiter.gain.setValueAtTime(0.12, now + 0.045);
-      limiter.gain.linearRampToValueAtTime(1, now + 0.06);
+      limiter.gain.linearRampToValueAtTime(spec.ecu?.revLimiter === 'soft' ? 0.5 : 0.12, now + 0.01);
+      limiter.gain.setValueAtTime(spec.ecu?.revLimiter === 'soft' ? 0.5 : 0.12, now + (spec.ecu?.revLimiter === 'time' ? 0.09 : 0.045));
+      limiter.gain.linearRampToValueAtTime(1, now + (spec.ecu?.revLimiter === 'time' ? 0.11 : 0.06));
     }
   };
 
