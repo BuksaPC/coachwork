@@ -134,7 +134,7 @@ describe('body: every body type builds a valid body', () => {
         expect(b.meshes.some((m) => m.part === p.id)).toBe(true);
         expect(cuts.some((c) => c.id === p.id)).toBe(true);
       }
-      for (const c of cuts) expect(b.panels.some((p) => p.id === c.id)).toBe(true);
+      for (const c of cuts) expect(b.panels.some((p) => p.id === c.id)).toBe(!design(t.id).body.removedPanels.includes(c.id));
       expect(b.cage.positions.length).toBeGreaterThan(0);
       for (const x of b.cage.positions) expect(Number.isFinite(x)).toBe(true);
       expect(Math.max(...b.cage.edges)).toBeLessThan(b.cage.positions.length / 3);
@@ -379,10 +379,12 @@ describe('body: surface queries and layout', () => {
       expect(L.frontAxleY).toBeLessThan(0);
       expect(L.rearAxleY).toBeGreaterThan(0);
       expect(L.floorZ).toBeGreaterThan(0);
-      expect(L.seats.length).toBeGreaterThanOrEqual(2);
-      expect(L.seats[0][0]).toBeGreaterThan(0); // LHD driver on +x
+      const central = design(t.id).body.values['layout.driverSide'] === 'centre';
+      expect(L.seats.length).toBeGreaterThanOrEqual(central ? 1 : 2);
+      if (central) expect(L.seats[0][0]).toBe(0);
+      else expect(L.seats[0][0]).toBeGreaterThan(0); // LHD driver on +x
       expect(L.driverEye[2]).toBeGreaterThan(L.seats[0][2]);
-      expect(L.driverEye[2]).toBeLessThan(L.height);
+      if (design(t.id).body.values['layout.roof'] !== 'open') expect(L.driverEye[2]).toBeLessThan(L.height);
       expect(L.steeringWheel[1]).toBeLessThan(L.seats[0][1]);
       for (const box of [L.engineBay, L.cabin, L.trunk]) for (let k = 0; k < 3; k++) expect(box.min[k]).toBeLessThan(box.max[k]);
     }
@@ -684,7 +686,7 @@ describe('body: seats fit the greenhouse', () => {
       const b = built(t.id);
       const L = b.surface.layout;
       const open = b.surface.layout && design(t.id).body.values['layout.roof'] === 'open';
-      expect(L.seats.length).toBeGreaterThanOrEqual(2);
+      expect(L.seats.length).toBeGreaterThanOrEqual(design(t.id).body.values['layout.driverSide'] === 'centre' ? 1 : 2);
       for (const [x, y, z] of L.seats) {
         for (const yy of [y - 0.05, y + 0.12]) {
           const upHit = b.surface.raycast([x, yy, z], [0, 0, 1]);
@@ -695,7 +697,9 @@ describe('body: seats fit the greenhouse', () => {
             expect(upHit.position[2] - z).toBeGreaterThan(0.3);
           }
           expect(b.surface.raycast([x, yy, z], [0, 0, -1]), 'floor below').not.toBeNull();
-          for (const h of open ? [0.45] : [0.45, 0.8, 0.9 - 0.02]) {
+          // Open-wheel cockpits can have low sides; the seat must still sit inside the tub at hip height.
+          const lowTub = open && design(t.id).body.values['layout.wheels'] !== 'enclosed';
+          for (const h of lowTub ? [0.1] : open ? [0.45] : [0.45, 0.8, 0.9 - 0.02]) {
             for (const sx of [1, -1]) expect(b.surface.raycast([x, yy, z + h], [sx, 0, 0]), `${t.id} side at +${h}`).not.toBeNull();
           }
         }

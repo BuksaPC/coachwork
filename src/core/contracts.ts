@@ -61,6 +61,8 @@ export interface CarLayout {
   trunk: Box3;
   /** Longitudinal face of the cabin firewall toward the engine. */
   firewallY?: number;
+  /** Open-wheel body with its engine cover removed: skin overhang is advisory, wheel/firewall clashes still count. */
+  exposedEngine?: boolean;
   /** Hip point of each seat, driver first (driver on the left, +x, unless the body says RHD). */
   seats: Vec3[];
   /** Eye point for the driver camera. */

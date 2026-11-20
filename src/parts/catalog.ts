@@ -131,6 +131,8 @@ add('front_lips', 'lip_rally', 'Rally lip', 'Short upturned black lip for rough 
 
 // Spoilers and wings
 const SW = 'deck';
+add('front_lips', 'formula_front_wing', 'Formula front wing', 'Full-track two-element wing mounted on the narrow nose.', 'spoiler', { style: 'biplane', span: 1.7, chord: 0.24, height: 0.04, thickness: 0.025, pylons: 1, endplates: true, endplateHeight: 0.16, material: 'carbon' }, 'formula_wing');
+add('spoilers', 'endplate_rear_wing', 'Endplate rear wing', 'Wide rear wing with tall endplates and narrow-tub pylons.', 'spoiler', { style: 'pedestal', span: 1.45, chord: 0.3, height: 0.24, thickness: 0.035, pylons: 1, endplates: true, endplateHeight: 0.22, material: 'carbon' }, 'deck');
 add('spoilers', 'sp_lip', 'Lip spoiler', 'A small neat lip on the trailing edge.', 'spoiler', { style: 'lip', chord: 0.08, thickness: 0.035, material: 'paint' }, SW, { fit: { span: 0.62 } });
 add('spoilers', 'sp_gurney', 'Gurney strip', 'A tiny upright strip.', 'spoiler', { style: 'lip', chord: 0.05, thickness: 0.05, material: 'black' }, SW, { fit: { span: 0.6 } });
 add('spoilers', 'sp_ducktail', 'Ducktail', 'Flicked-up tail kick.', 'spoiler', { style: 'ducktail', chord: 0.16, thickness: 0.03, angle: 8, material: 'paint' }, SW, { fit: { span: 0.68 } });
@@ -311,7 +313,7 @@ const down = (c: Ctx, x: number, y: number) => c.s.raycast([x, y, c.s.bounds.max
 const flank = (c: Ctx, y: number, z: number) => c.s.raycast([c.s.bounds.max[0] + 1, y, z], [-1, 0, 0]);
 /** Flank hit near (y, z), retrying at nearby stations when the first ray misses (arches, body ends). */
 const flankNear = (c: Ctx, y: number, z: number): SurfacePoint | null => {
-  for (const [dy, dz] of [[0, 0], [0, 0.08], [0, -0.08], [0.1, 0], [-0.1, 0], [0.2, 0.1], [-0.2, 0.1], [0.3, 0.15], [-0.3, 0.15]]) {
+  for (const [dy, dz] of [[0, 0], [0, 0.08], [0, -0.08], [0.1, 0], [-0.1, 0], [0.2, 0.1], [-0.2, 0.1], [0.3, 0.15], [-0.3, 0.15], [0, -0.16], [0, -0.24], [0, -0.32]]) {
     const h = flank(c, y + dy, z + dz);
     if (h && Math.abs(h.normal[0]) > 0.4) return h;
   }
@@ -343,13 +345,19 @@ let curSurface: BodySurface | null = null;
 const at = (h: SurfacePoint | null, extra: Partial<Placed> = {}): Placed[] => (h ? [{ a: curSurface ? refineUV(curSurface, h) : { u: h.u, v: h.v }, ...extra }] : []);
 
 const PLACERS: Record<string, Placer> = {
+  formula_wing(c) {
+    return at(down(c, 0, c.s.bounds.min[1] + 0.22));
+  },
   front: (c, d, [xf, zf]) => endPlace(c, true, +xf, +zf, d),
   rear: (c, d, [xf, zf]) => endPlace(c, false, +xf, +zf, d),
   front0: (c, d, [zf]) => endPlace(c, true, 0, +zf, d),
   rear0: (c, d, [zf]) => endPlace(c, false, 0, +zf, d),
   splitter(c) {
-    const a = c.front.at(0, c.front.zLo + 0.03);
-    return a ? [{ a }] : [];
+    const z = c.front.zLo + 0.03;
+    const a = c.front.at(0, z);
+    // A nose cone may be much narrower than the sidepods. A body lip should fit the nose, not float beside it.
+    const narrow = c.bw < c.s.layout.trackFront - c.s.layout.wheelWidthFront - 0.04;
+    return a ? [{ a, ...(narrow ? { values: { span: Math.max(0.3, c.front.halfWidth(z) * 1.8) } } : {}) }] : [];
   },
   diffuser(c) {
     const a = c.rear.at(0, c.rear.zLo + 0.05);
@@ -386,7 +394,7 @@ const PLACERS: Record<string, Placer> = {
     return at(down(c, x, y), { mirror: x > 0.01 && d.mirror });
   },
   wiper: (c) => at(down(c, c.bw * 0.12, c.yBase + 0.05)),
-  mirror: (c, d) => at(flank(c, c.yBase + 0.3, c.belt + 0.02), { mirror: d.mirror }),
+  mirror: (c, d) => at(flankNear(c, c.yBase + 0.3, c.belt + 0.02), { mirror: d.mirror }),
   door(c, d) {
     const y = (c.s.layout.seats[0]?.[1] ?? 0.2) + 0.3;
     return at(flank(c, y, c.belt - 0.08), { mirror: d.mirror });

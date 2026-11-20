@@ -1,6 +1,7 @@
 /**
  * Shape pipeline: sliders -> cage -> Catmull-Clark -> sculpt offsets -> wheel clearance -> final grid.
  */
+import { constrainTub, tubHalfWidth } from './open-wheel';
 import type { CarDesign, SculptLayer } from '../core/design';
 import { combineSculpt } from './sculpt-layers';
 import { buildCage, KH, NS, RING, type Cage } from './cage';
@@ -156,6 +157,7 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
       }
     }
   }
+  if (cage.info.openWheels) constrainTub(pos, tubHalfWidth(cage.info.values, design.wheels));
   // Local orientation reversals are a conservative fold / self-intersection warning, not a solid validator.
   if (sculptApplied) {
     let folds = 0;

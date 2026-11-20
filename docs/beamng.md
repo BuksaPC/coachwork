@@ -14,6 +14,7 @@ them. Format details and sources are in [beamng-format.md](beamng-format.md).
 | `<id>_licenseplates.jbeam` | front/rear vanilla plate parts and explicit None choices |
 | `<id>_fixtures.jbeam` | one removable part per installed fixture category (slot `<id>_fx_<category>`) |
 | `<id>_suspension.jbeam` | front and rear suspension parts incl. steering, ARB, brakes, pressureWheels, wheel/hub flexbodies |
+| `<id>_cycle_fenders.jbeam` | optional independent, removable, breakable cycle-fender parts |
 | `<id>_engine.jbeam` | **one part per engine variant**, all in slot `<id>_engine` |
 | `<id>_drivetrain.jbeam` | transmission (gearbox, diffs, transfer case, shafts), fuel tank (one part per fuel type) |
 | `default.pc`, `<variant>.pc` | a config for the active engine and one per other engine variant |
@@ -26,6 +27,7 @@ Module layout:
 - `structure.ts`: body.
 - `panels.ts`: panels.
 - `chassis.ts`: suspension, steering, wheels.
+- `open-wheel.ts`: visible suspension hardpoint meshes, per-link flexbody groups and cycle-fender parts.
 - `powertrain.ts`: engines, transmission, fuel tank.
 - `build.ts`: orchestration, flexbodies, files.
 - `lights.ts`: per-bulb light props, glowMaps and position/brake electrics.
@@ -97,6 +99,26 @@ meshes or `PanelInfo`, the exporter filters them before creating slots, parts, n
   greenhouse group. The damaged material is `invis` (shattered).
 
 ## Suspension (`chassis.ts`)
+
+### Exposed suspension and cycle fenders
+
+Open-wheel body modes clamp body-side suspension pickups inboard of the narrow tub; knuckles and tyre tracks
+remain at their requested widths, producing long arms rather than widening the body. Visible links are derived
+by running the same `buildAxle` hardpoint generator as the physics export, including wishbones, track/toe rods,
+pushrods, bell cranks, spring/damper barrels, axle housings and driven halfshafts. Each link has its own node group
+containing its endpoint nodes and nearby orientation supports, and is exported on the appropriate suspension
+part. Uprights use the corner's non-rotating hub group, so they follow suspension travel and front steering,
+not wheel spin. No shell arch/fender panels are created in open mode.
+
+Each cycle fender has a separate eight-node triangulated cage, slot and flexbody. Front cages attach exclusively
+to their own six steering-knuckle nodes; rear cages attach to the body. Attachment beams share a break group
+per fender, leaving the sheet cage intact when the mounts break. Selecting None removes that fender's nodes
+and flexbody without removing suspension. Fender masses participate in normal spring preload, ride-height
+trim and the 2000 Hz stability budget. Driver camera coordinates use the central seat/eye when selected.
+
+The tests exercise exported slot loading, lint, zero-input settle/drop, steering via hydro factors and a driven
+turn, plus enclosed export/mesh hashes. Actual BeamNG flexbody deformation and break-off appearance still
+need in-game visual confirmation, as do other generated vehicles.
 
 - **Knuckle**: every corner has six rigidly braced nodes:
   - node1 (outer axle) / node2 (inner axle) — vanilla convention, `wheelDir` = sign(node2.x − node1.x);
