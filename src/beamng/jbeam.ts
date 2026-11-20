@@ -17,6 +17,8 @@ export type Props = Record<string, unknown>;
 export interface JNode {
   id: string;
   pos: Vec3;
+  /** Optional position written instead of `pos` (numbers or `$=` expressions, e.g. a track-width tuning variable). */
+  posExpr?: (string | number)[];
   props: Props;
 }
 export interface JBeam {
@@ -132,7 +134,7 @@ export class Part {
 
   toJSON(): Record<string, unknown> {
     const out: Record<string, unknown> = { ...this.data };
-    if (this.nodes.length) out.nodes = table(['id', 'posX', 'posY', 'posZ'], this.nodes, NODE_STICKY, (n) => [n.id, n.pos[0], n.pos[1], n.pos[2]]);
+    if (this.nodes.length) out.nodes = table(['id', 'posX', 'posY', 'posZ'], this.nodes, NODE_STICKY, (n) => [n.id, ...(n.posExpr ?? n.pos)]);
     if (this.beams.length) out.beams = table(['id1:', 'id2:'], this.beams, BEAM_STICKY, (b) => [b.a, b.b]);
     if (this.hydros.length) out.hydros = table(['id1:', 'id2:'], this.hydros, BEAM_STICKY, (b) => [b.a, b.b]);
     if (this.torsionbars.length)
@@ -295,6 +297,8 @@ export interface LBeam {
   /** hydros */
   factor?: number;
   steeringWheelLock?: number;
+  /** Synthesised from a coupler node pair (couplerTag). */
+  coupler?: boolean;
 }
 
 export interface LTriangle {
@@ -345,6 +349,9 @@ export interface LoadedVehicle {
   beams: LBeam[];
   triangles: LTriangle[];
   torsionbars: LTorsionbar[];
+  /** Vanilla `rails` (object keyed by rail name) and `slidenodes` (nodes constrained to slide along a rail). */
+  rails: Record<string, { links: string[]; looped: boolean; capped: boolean; part: string }>;
+  slidenodes: { node: string; rail: string; attached: boolean; fixToRail: boolean; tolerance: number; spring: number; strength: number; part: string }[];
   wheels: LWheel[];
   devices: LDevice[];
   /** Object sections merged across active parts (mainEngine, gearbox, turbocharger, mainTank, ...). */
@@ -571,6 +578,25 @@ export function loadVehicle(files: Record<string, string>, configPath?: string):
   };
   for (const r of tagged('beams')) beams.push(beamOf(r, 'beams'));
   for (const r of tagged('hydros')) beams.push(beamOf(r, 'hydros'));
+  // coupler node pairs (same couplerTag) act as one strong breakable beam while latched (the simulator starts closed)
+  const coupled = new Map<string, { id: string; part: string; props: Props }[]>();
+  for (const r of tagged('nodes')) {
+    if (typeof r.props.couplerTag !== 'string') continue;
+    const list = coupled.get(r.props.couplerTag) ?? [];
+    list.push({ id: String(r.cols.id), part: r.part, props: r.props });
+    coupled.set(r.props.couplerTag, list);
+  }
+  for (const [tag, list] of coupled) {
+    if (list.length !== 2) {
+      errors.push({ where: 'nodes', message: `couplerTag ${tag} is on ${list.length} nodes (expected a pair)` });
+      continue;
+    }
+    const s = num(list[0].props.couplerStrength, FLT_MAX);
+    const bg = list[0].props.breakGroup;
+    const cb = beamOf({ part: list[0].part, cols: { id1: list[0].id, id2: list[1].id }, props: { beamSpring: 1501000, beamDamp: 600, beamDeform: s >= FLT_MAX ? FLT_MAX : s * 0.43, beamStrength: s, ...(bg ? { breakGroup: bg } : {}) } }, 'beams');
+    cb.coupler = true;
+    beams.push(cb);
+  }
 
   const triangles: LTriangle[] = tagged('triangles').map((r) => ({
     a: String(r.cols.id1),
@@ -586,6 +612,25 @@ export function loadVehicle(files: Record<string, string>, configPath?: string):
     c: num(r.props.damp, 0),
     deform: num(r.props.deform, FLT_MAX),
     strength: num(r.props.strength, FLT_MAX),
+    part: r.part
+  }));
+
+  const rails: LoadedVehicle['rails'] = {};
+  for (const name of active) {
+    const rt = parts.get(name)!.obj.rails;
+    if (!rt || typeof rt !== 'object' || Array.isArray(rt)) continue;
+    for (const [rn, rv] of Object.entries(rt as Record<string, Props>)) {
+      rails[rn] = { links: asList(rv['links:'] ?? rv.links), looped: rv.looped === true, capped: rv.capped !== false, part: name };
+    }
+  }
+  const slidenodes: LoadedVehicle['slidenodes'] = tagged('slidenodes').map((r) => ({
+    node: String(r.cols.nodeID),
+    rail: String(r.cols.railName),
+    attached: r.cols.attached !== false,
+    fixToRail: r.cols.fixToRail !== false,
+    tolerance: num(r.cols.tolerance, 0),
+    spring: num(r.cols.spring, FLT_MAX),
+    strength: num(r.cols.strength, FLT_MAX),
     part: r.part
   }));
 
@@ -629,7 +674,7 @@ export function loadVehicle(files: Record<string, string>, configPath?: string):
   let refNodes: Record<string, string> | null = null;
   const sections: Record<string, Props> = {};
   const glowMap: Record<string, Props> = {};
-  const TABLES = new Set(['nodes', 'beams', 'hydros', 'triangles', 'torsionbars', 'pressureWheels', 'camerasInternal', 'powertrain', 'energyStorage', 'flexbodies', 'controller', 'slots', 'variables', 'refNodes', 'props', 'information', 'slotType', 'glowMap']);
+  const TABLES = new Set(['nodes', 'beams', 'hydros', 'triangles', 'torsionbars', 'slidenodes', 'rails', 'pressureWheels', 'camerasInternal', 'powertrain', 'energyStorage', 'flexbodies', 'controller', 'slots', 'variables', 'refNodes', 'props', 'information', 'slotType', 'glowMap']);
   for (const name of active) {
     const obj = parts.get(name)!.obj;
     const rt = rows(obj.refNodes);
@@ -647,7 +692,7 @@ export function loadVehicle(files: Record<string, string>, configPath?: string):
   for (const e of evErr) errors.push({ where: 'variables', message: e });
   const allParts: Record<string, string> = {};
   for (const [n, p] of parts) allParts[n] = String(p.obj.slotType);
-  return { mainPart, activeParts: active, allParts, nodes, beams, triangles, torsionbars, wheels, devices, sections, energyStorage, flexbodies, refNodes, variables, errors, controllers, glowMap };
+  return { mainPart, activeParts: active, allParts, nodes, beams, triangles, torsionbars, rails, slidenodes, wheels, devices, sections, energyStorage, flexbodies, refNodes, variables, errors, controllers, glowMap };
 }
 
 /** Mass of the nodes BeamNG generates for a pressureWheel (2 rings of tyre nodes + 2 rings of hub nodes). */

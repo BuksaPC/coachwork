@@ -9,8 +9,9 @@ them. Format details and sources are in [beamng-format.md](beamng-format.md).
 | File | Content |
 |---|---|
 | `<id>.jbeam` | main part: slots, controllers, `$brakebias`/`$brakestrength`, glowMap (lights), cameras |
-| `<id>_body.jbeam` | body structure, collision shell, refNodes, driver camera, body/glass/interior/aero/steer flexbodies |
+| `<id>_body.jbeam` | body structure, collision shell, refNodes, driver camera, body/glass/interior/aero flexbodies, `props` (steering wheel, gauge needles; `props.ts`) |
 | `<id>_panels.jbeam` | one part per panel (hood, trunk, doors, bumpers, fenders, roof, custom cuts) |
+| `<id>_licenseplates.jbeam` | front/rear vanilla plate parts and explicit None choices |
 | `<id>_fixtures.jbeam` | one removable part per installed fixture category (slot `<id>_fx_<category>`) |
 | `<id>_suspension.jbeam` | front and rear suspension parts incl. steering, ARB, brakes, pressureWheels, wheel/hub flexbodies |
 | `<id>_engine.jbeam` | **one part per engine variant**, all in slot `<id>_engine` |
@@ -27,6 +28,8 @@ Module layout:
 - `chassis.ts`: suspension, steering, wheels.
 - `powertrain.ts`: engines, transmission, fuel tank.
 - `build.ts`: orchestration, flexbodies, files.
+- `lights.ts`: per-bulb light props, glowMaps and position/brake electrics.
+- `licenseplates.ts`: common front/rear plate flexbodies.
 - `lint.ts`: linter.
 - `sim.ts`: simulator.
 
@@ -106,7 +109,7 @@ meshes or `PanelInfo`, the exporter filters them before creating slots, parts, n
 |---|---|
 | double_wishbone | 2 lower + 2 upper links + tie rod / toe link (5 constraints → 1 DOF: travel) |
 | multilink | 2 upper links, lower lateral link, lower leading link from the brake-arm node, toe link |
-| macpherson | lower wishbone + a long, high upper link standing in for the strut slider (no rails needed) |
+| macpherson | lower wishbone (A-arm); the knuckle's upper node is a vanilla `slidenodes` entry on a `rails` strut axis between two body-fixed nodes (tower top and a lower mount); spring/damper along the axis. Static camber/caster are baked into the knuckle, `$camber`/`$caster` adjust the lower-arm links |
 | pushrod | double wishbone; pushrod to a bell crank pivoting on a body axis; spring/damper inboard and horizontal |
 | torsion_beam | knuckle rigid with a trailing arm hinged on two body pivots; twist beam = torsionbar between the arms |
 | solid_axle_coil | rigid housing joining both knuckles + diff node; 2 trailing links, central upper link, panhard (3-link: heave + roll) |
@@ -230,7 +233,7 @@ nodes:
 
 | Mesh part | Node group(s) |
 |---|---|
-| `body`, `glass`, `interior`, `aero`, `steer` | `<id>_body` |
+| `body`, `glass`, `interior`, `aero` | `<id>_body` |
 | panel parts | `<id>_<part>` |
 | `wheel_XX` tyre (rubber or `tire*`) | `wheel_XX`, `tire_XX` |
 | `wheel_XX` rim, lugs, disc | `wheel_XX`, `wheelhub_XX` |
@@ -240,8 +243,28 @@ nodes:
 
 `BeamNGVehicle.flexbodies` maps mesh name → first group.
 
-**Lights**: glowMap entries switch `<id>_light_head|tail|indicator|reverse` to the export module's `…_on` material
-on low/high beam, brake/running, signals and reverse.
+**Lights**: placed head/tail/indicator lenses use `_L` / `_R` material twins (+X is left), including clipped
+full-width lenses. GlowMaps select off, dim `_on`, or bright `_on_intense` materials. Fog lenses have their own
+`light_fog` material, and the high-mount brake lamp uses `light_brake` (no position-light glow).
+
+Fixture category parts own their `SPOTLIGHT` props, so removing a category also removes its illumination.
+Position-welded connected lens components yield separate bulb/LED positions, including mirrored fixtures. Three
+nearby non-collinear body nodes bind each emitter; `baseTranslationGlobal` / `baseRotationGlobal` encode its initial
+vehicle-space pose. Headlights point forward (−Y), low beams tilt down; tail/reverse lamps point rearward (+Y).
+Inline per-row light and flare settings avoid leaking sticky properties between lamp types. No physics mass or
+beams are added. Native `signal_L/R` include hazards, with no steady hazard switch added to the flash signal.
+`brakelight` is an ABS-aware alias of native `brakelights`; `parkinglights` follows `lowhighbeam` at dim intensity.
+The ParamDef `chassis["lights.wigwag"]` defaults off. When enabled, high beams and their glowMaps bind to native
+`highbeam_wigwag_L/R` (normal high beam until BeamNG's police lightbar mode is active), not an overlapping steady beam.
+
+**Licence plates**: `<id>_licenseplate_F/R` slots offer installed and None parts; empty slots also work.
+Slots live on their bumper when present (so removing it unloads its plate), otherwise on the main part.
+The plate parts use BeamNG's common `licenseplate-52-11` (EU) or `licenseplate` (US/JP-scaled) flexbody, preserving
+the common `licenseplate` material/UVs for player text. `licenseplate_design_2_1` exposes vanilla design choices,
+with an empty default for the player's default design. Positions come from installed plate lens bounds or the
+bumper centre, with body bounds as a fallback when that bumper is removed. Bumper node groups are preferred,
+otherwise the body group is used. Coachwork's placeholder plate geometry/characters are preview-only and excluded
+from JBeam/DAE/material export, preventing duplicate plates and fixed fake text.
 
 ## Stability budget and lint
 
@@ -348,9 +371,13 @@ bolt-on panels have mounts, and glass maps to the body or to its panel. Full pro
   levers wraps at ±π, so it was not used. **Fix needed elsewhere**: export the `steering_wheel` meshes with their
   origin at the hub and the column along a local axis (src/parts + src/export). The BeamNG side then writes the
   vanilla prop `["steering", "<mesh>", idRef, idX, idY, baseRotation, {"x":0,"y":0,"z":1}, …, {"baseTranslationGlobal": hub}]`.
-- **Lights**: glow but cast no light (no SPOTLIGHT props); one indicator material for both sides.
-- **Panels**: open only when latches break (no couplers).
-- **MacPherson**: approximated without rails.
+- **Lights and plates**: generated and covered by export tests; beam aim/brightness, wigwag switching and plate text still need in-game verification (see `beamng-format.md`).
+- **Panels**: hinged panels (doors, hood, trunk) are held by coupler node pairs with an `advancedCouplerControl`
+  controller (`doorFLCoupler`, `hoodCoupler`, ...) and a clickable `triggers` quad, so they open in play; bolt-on and
+  removed panels get none. Format details unverified in game (see Verify in game 14).
+- **Active wing**: spoiler/wing fixtures have an `active` param (none, speed-raise, airbrake) that turns the trailing
+  mount beams into hydros driven by electrics, with a `$wingtravel_<id>` tuning variable.
+- **MacPherson**: real `rails` + `slidenodes`; the simulator implements the slidenode as a penalty spring onto the rail (nearest segment, clamped at the ends).
 - **Leaf springs**: approximated by links + coil-rate spring + roll torsionbar.
 - **Simulator**: no differential (constant per-wheel torque) and a simplified tyre, so drive tests are qualitative.
   The ride-height trim relies on it.

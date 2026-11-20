@@ -18,7 +18,8 @@ export const headlight = defFixture({
     mm('height', 'Height', 'Headlight', 0.02, 0.4, 0.11, 0.005),
     cParam('bezel', 'Bezel', 'Headlight', 'black', [['black', 'Black'], ['chrome', 'Chrome']]),
     nParam('popAngle', 'Pop-up angle', 'Headlight', 0, 90, 1, 70, { unit: '°', visible: (v) => v.style === 'popup' }),
-    bParam('drl', 'Daytime running strip', 'Headlight', true)
+    bParam('drl', 'Daytime running strip', 'Headlight', true),
+    bParam('indicator', 'Integrated indicator', 'Headlight', false)
   ],
   make(k, v) {
     const w = n(v, 'width'),
@@ -77,6 +78,7 @@ export const headlight = defFixture({
         if (bv(v, 'drl')) slabInto(k.m('light_head'), 0, h / 2 - 0.016, 0.026, w / 2 - 0.03, 0.004, 0.006, 3, 0.002);
       }
     }
+    if (bv(v, 'indicator')) slabInto(k.m('light_indicator'), 0, -h / 2 + 0.009, 0.032, w / 2 - 0.01, 0.005, 0.008, 4, 0.002);
   }
 });
 
@@ -115,7 +117,7 @@ export const taillight = defFixture({
       }
       case 'vertical': {
         slabInto(k.m('trim_black'), 0, 0, -0.012, w / 2, h / 2, 0.022, 5, 0.004);
-        const parts: MaterialId[] = ['light_tail', 'light_tail', bv(v, 'reverse') ? 'light_reverse' : 'light_indicator'];
+        const parts: MaterialId[] = ['light_tail', 'light_tail', bv(v, 'reverse') ? 'light_reverse' : bv(v, 'indicator') ? 'light_indicator' : 'light_tail'];
         const hs = (h - 0.02) / 3;
         parts.forEach((mat, i) => slabInto(k.m(mat), 0, h / 2 - 0.01 - hs * (i + 0.5), 0.004, w / 2 - 0.006, hs / 2 - 0.003, 0.016, 5, 0.005));
         break;
@@ -147,6 +149,10 @@ export const taillight = defFixture({
         if (rev) slabInto(k.m('light_reverse'), 0, y, 0.004, w / 2 - 0.006, small / 2, 0.016, 5, 0.004);
       }
     }
+    // Non-cluster styles still honour their installed indicator/reverse options.
+    const style = s(v, 'style');
+    if (style !== 'cluster' && (style !== 'vertical' || bv(v, 'reverse')) && bv(v, 'indicator')) slabInto(k.m('light_indicator'), 0, -h * 0.28, 0.028, w * 0.4, Math.min(0.006, h * 0.1), 0.006, 4, 0.002);
+    if ((style === 'strip' || style === 'bar') && bv(v, 'reverse')) slabInto(k.m('light_reverse'), 0, h * 0.28, 0.028, w * 0.15, Math.min(0.006, h * 0.1), 0.006, 4, 0.002);
   }
 });
 
@@ -185,8 +191,8 @@ export const foglight = defFixture({
   ],
   make(k, v) {
     const sz = n(v, 'size');
-    if (s(v, 'style') === 'rect') rectLamp(k, sz / 2, sz * 0.3, bezelMat(s(v, 'bezel')), 'light_head', 0.022, 4);
-    else roundLamp(k, sz / 2, bezelMat(s(v, 'bezel')), 'light_head', 0.022);
+    if (s(v, 'style') === 'rect') rectLamp(k, sz / 2, sz * 0.3, bezelMat(s(v, 'bezel')), 'light_fog', 0.022, 4);
+    else roundLamp(k, sz / 2, bezelMat(s(v, 'bezel')), 'light_fog', 0.022);
   }
 });
 
@@ -216,7 +222,7 @@ export const brakelight3 = defFixture({
     const w = n(v, 'width'),
       h = n(v, 'height');
     slabInto(k.m('trim_black'), 0, 0, -0.01, w / 2 + 0.005, h / 2 + 0.004, 0.012, 5, 0.003);
-    slabInto(k.m('light_tail'), 0, 0, 0, w / 2, h / 2, 0.012, 5, 0.004);
+    slabInto(k.m('light_brake'), 0, 0, 0, w / 2, h / 2, 0.012, 5, 0.004);
     boxC(k.m('trim_black'), [0, 0, 0.01], [0.004, h, 0.004]);
   }
 });

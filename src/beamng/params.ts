@@ -55,6 +55,7 @@ function axleDefs(axle: 'front' | 'rear'): ParamDef[] {
 
 export const chassisParamDefs: ParamDef[] = [
   ...driverAidParamDefs,
+  { kind: 'boolean', id: 'lights.wigwag', label: 'High-beam wig-wag', group: 'Lights', default: false, help: 'Use BeamNG highbeam_wigwag_L/R outputs (police lightbar mode); otherwise normal high beams.' },
   {
     kind: 'choice',
     id: 'structure.type',
@@ -101,6 +102,8 @@ export const chassisParamDefs: ParamDef[] = [
   { kind: 'number', id: 'brakes.torque', label: 'Total brake torque', group: 'Brakes', min: 500, max: 30000, step: 50, default: 5200, unit: 'Nm', softMin: 2000, softMax: 14000, help: 'Sum of all four wheels at full pedal.' },
   { kind: 'number', id: 'brakes.discScale', label: 'Disc size', group: 'Brakes', min: 0.5, max: 1.6, step: 0.01, default: 1, unit: '×', help: 'Scales the disc radius from the wheel build (thermal capacity).' },
   { kind: 'number', id: 'brakes.bias', label: 'Front brake bias', group: 'Brakes', min: 0.2, max: 0.9, step: 0.01, default: 0.66, unit: '', softMin: 0.5, softMax: 0.8 },
+  { kind: 'boolean', id: 'dampers.adaptive', label: 'Adaptive dampers', group: 'Front suspension', default: false, help: 'Adds a Comfort/Sport damper mode tuning variable (both axles) that scales bump and rebound damping.' },
+  { kind: 'number', id: 'dampers.sportScale', label: 'Sport mode damping', group: 'Front suspension', min: 1, max: 3, step: 0.05, default: 1.6, unit: '×', visible: (v) => v['dampers.adaptive'] === true, help: 'Damping multiplier at the Sport end of the mode slider (Comfort = 1×, the slider values above).' },
   { kind: 'boolean', id: 'brakes.abs', label: 'ABS', group: 'Brakes', default: true },
   { kind: 'number', id: 'brakes.handbrake', label: 'Handbrake torque (rear, per wheel)', group: 'Brakes', min: 0, max: 6000, step: 50, default: 1500, unit: 'Nm' },
   { kind: 'number', id: 'steering.ratio', label: 'Steering ratio', group: 'Steering', min: 5, max: 30, step: 0.1, default: 14.5, unit: ':1', softMin: 10, softMax: 20 },
@@ -185,6 +188,8 @@ export const drivetrainParamDefs: ParamDef[] = [
       { kind: 'number', id: `diff.${d}.viscous`, label: 'Viscous coupling', group: 'Differentials', min: 1, max: 100, step: 1, default: 10, unit: 'Nm·s', visible: (v) => vis(v) && v[`diff.${d}.type`] === 'viscous' }
     ];
   }),
+  { kind: 'boolean', id: 'transfer.lowRange', label: 'Low-range transfer case', group: 'Differentials', default: false, visible: (v) => v.drive === 'AWD' || v['front.suspension'] === 'solid_axle_coil' || v['rear.suspension'] === 'solid_axle_coil' || v['front.suspension'] === 'solid_axle_leaf' || v['rear.suspension'] === 'solid_axle_leaf', help: 'Adds a vanilla rangeBox (high/low range) between gearbox and transfer case / propshaft. AWD and solid-axle (off-road) cars only.' },
+  { kind: 'number', id: 'transfer.lowRatio', label: 'Low range ratio', group: 'Differentials', min: 2, max: 4, step: 0.05, default: 2.7, unit: ':1', visible: (v) => v['transfer.lowRange'] === true },
   { kind: 'number', id: 'awd.rearSplit', label: 'AWD torque to rear', group: 'Differentials', min: 0, max: 1, step: 0.01, default: 0.6, unit: '', visible: (v) => v.drive === 'AWD', displayScale: 100 }
 ];
 

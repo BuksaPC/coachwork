@@ -18,6 +18,9 @@ Official documentation (documentation.beamng.com; the old wiki.beamng.com pages 
 - Variables: https://documentation.beamng.com/modding/vehicle/sections/variables/
 - Flexbodies: https://documentation.beamng.com/modding/vehicle/sections/flexbodies/
 - Props: https://documentation.beamng.com/modding/vehicle/sections/props/
+- Light electrics: https://documentation.beamng.com/modding/vehicle/vehicle_system/electrics/
+- Custom electrics: https://documentation.beamng.com/modding/vehicle/sections/electrics/
+- Licence plates: https://documentation.beamng.com/modding/vehicle/sections/licenseplates/
 - Configs and info files: https://documentation.beamng.com/modding/vehicle/tutorials/configs/
 
 Powertrain devices (engine, gearboxes, differentials, forced induction) have no current documentation page, so their
@@ -354,18 +357,46 @@ Assumptions that could not be confirmed without BeamNG:
 9. **Engine sound samples** `V6` / `V8_cross_engine` exist in the vanilla common folder.
 10. **info files**: `paints` + `defaultPaintName1..3`, and `Power` in hp.
 11. **`invis` material** for shattered glass (used by vanilla glowMaps as "off").
-12. **Light functions**: glowMap `simpleFunction` weights. Indicators share one material, so both sides blink with
-    either signal. No SPOTLIGHT props are written, so lights glow but cast no light.
+12. **Generated lighting and plates** (implemented, not yet tested in BeamNG):
+    - Confirm SPOTLIGHT `baseTranslationGlobal` / `baseRotationGlobal` bind the initial world-space lens pose to
+      the three nearest non-collinear body nodes, including deformation. Headlight/fog aim is −Y, reverse/tail +Y;
+      check the negative X tilt on low/fog beams points down, and tune brightness, ranges, cookies and flare scales.
+    - Check glowMap weights choose the dim `_on` / bright `_on_intense` correctly. Verify fog independently of
+      headlights, position lamps on low/high beam, ABS-aware `brakelight` alias from `brakelights`, and the
+      `parkinglights` alias from `lowhighbeam`. Third brake light should remain dark on position lights alone.
+    - Verify both turn signals/hazards blink in sync under hazards but independently otherwise, including
+      integrated and centreline-clipped full-width lamps. Native `signal_L/R` already include hazard flashing.
+    - `lights.wigwag` selects native `highbeam_wigwag_L/R`, activated by BeamNG's police lightbar mode; confirm
+      normal high beams work with lightbar off, and that lightbar-mode switching is available on the generated car.
+    - Front/rear plate slots use common `licenseplate-52-11` / `licenseplate` meshes, `licenseplateFormat`,
+      position/rotation/scale flexbody modifiers and the common `licenseplate` material. Check player text, empty
+      `licenseplate_design_2_1` default, design selection, None/empty choices, bumper-group deformation and JP scaling.
+      Plate fixtures currently contribute position/size; arbitrary fixture rotation is not reproduced on common plates.
 13. **Locked diff `lockTorque`** and viscous `viscousTorque` scaling.
-14. **Panels open only by breaking**: latches are breakable beams, not couplers, so doors and hood can't be opened
-    by the player.
-15. **Steering wheel does not turn**: `steer` meshes are static flexbodies because props rotate about the mesh
-    origin and our meshes are exported in vehicle coordinates. The alternative is `torsionHydros`
-    (https://documentation.beamng.com/modding/vehicle/sections/torsionhydros/): `["id1:","id2:","id3:","id4:"]`,
-    `factor` in rad, `inputSource` `steering`, e.g. `["st2r","st2l","st3l","st1ll", {"factor":-0.57,"steeringWheelLock":570,…}]`.
-    It is only usable if BeamNG tracks angles beyond ±π; check that before using it for a ±495° steering wheel.
-16. **MacPherson approximation**: the strut slider is a long high upper link (no rails/slidenodes). Check the camber
-    curve and that nothing binds at full travel.
+14. **Openable panels** (src/beamng/latches.ts): latch coupler nodes carry `couplerTag` / `couplerStrength` /
+    `couplerRadius` / `couplerLock` / `breakGroup` as node properties, with a partner node of the same `couplerTag`
+    on the body side. Check that: this pairing convention couples (vs. a `tag` on the partner), the per-panel
+    `advancedCouplerControl` parameters (`couplerNodes`, `groupType`, force magnitudes, `electricsName`), the
+    `triggers` row props (`triggerEventId`, `triggerSize`) and the `triggerEventLinks` columns, and that clicking
+    toggles the panel. Our simulator reads each pair as one strong breakable beam (always closed).
+14b. **Active wing** (src/beamng/activeaero.ts): hydros use `inputSource` `wheelspeed` (speed-raise, `inputFactor`
+    0.025) or `brake` (airbrake) read from electrics, `factor` `$=$wingtravel_<id>*k`. Check that `wheelspeed` is a
+    valid hydro input, the sign (trailing edge rises), and that the travel is sensible on the mount-beam lengths.
+15. **Steering wheel and gauge needles** (`src/beamng/props.ts`): each is its own Collada mesh (origin at the hub / dial centre, local +Z =
+    column / dial normal toward the driver, tilted about X by the column pitch) with a `props` row on the body part:
+    `["func","mesh","idRef:","idX:","idY:","baseTranslation","baseRotation","rotation","min","max","offset","multiplier"]`.
+    Unverified: (a) the frame built from idRef/idX/idY (we assume x = idX-idRef toward +x, y = idY-idRef toward +y, z = x cross y) and that
+    `baseTranslation` is the pivot position in it; (b) `baseRotation` is degrees about X and is applied before `rotation`;
+    (c) `rotation` {0,0,1} spins about the mesh's local Z; (d) the **sign**: we assume positive = counter-clockwise seen by the driver, so
+    `multiplier` is negative for steering right and for rising needles; flip the multiplier if the wheel or needles turn the wrong way;
+    (e) func `steering` yields wheel degrees (we clamp to +-ratio x road-wheel lock); if it is normalised (-1..1) the multiplier must be
+    the lock in degrees; (f) func units: `wheelspeed` m/s, `rpm` rpm, `fuel` 0..1, `watertemp` degrees C (dial 0..120, no offset used);
+    (g) one prop row per material mesh of the wheel (rim, spokes, hub, chrome) is fine.
+16. **MacPherson rails/slidenodes**: `rails` is written as an object `{"strutrail_FL": {"links:": [bottomMount, topMount], "looped": false, "capped": true}}`
+    and `slidenodes` as `["nodeID","railName","attached","fixToRail","tolerance","spring","strength","capStrength"]` with spring 2.5e6, strength/capStrength FLT_MAX
+    (column names and values from memory of vanilla files, not diffed against the game). Check the knuckle node (`fh4l` etc.) really slides, nothing binds at
+    full bump/droop, and that the camber (`$camber_*` on the lower-arm front link) and caster (`$caster_*` on the rear link) adjustments move in the
+    labelled direction (their sign is not verified).
 17. **Stability at 2000 Hz**: our index (per-node 3×3 stiffness/damping estimate) is not BeamNG's integrator.
     Check that nothing jitters at spawn, especially pushrod bell cranks and panel hinges.
 18. **Tyre beam values**: copied from a vanilla 235/35R19 sport tyre for every size (only pressure, mass and
@@ -393,6 +424,16 @@ Assumptions that could not be confirmed without BeamNG:
     (dry/wet/direct_port) has no BeamNG equivalent (ignored), that the part-level `mainEngine.energyStorage` override replaces rather than merges
     (as in the Gallardo), and that a bottle with no mesh is fine.
 25. **Inertia / friction**: `spec.inertia` -> `mainEngine.inertia` (flywheel included); the torque table is gross (net + friction + dynamicFriction*omega).
+26. **Tyre tuning variables and track offset**: `frictionCoef`, `slidingFrictionCoef` (`$=$tiregrip*0.97`), `softnessCoef`, `noLoadCoef`, `fullLoadCoef`,
+    `loadSensitivitySlope` and the tyre carcass spring rates (`$=<rate>*$tirestiffness_F`) are variable references in the pressureWheels row. Check the game accepts
+    variable/`$=` values for all of them. `$trackoffset_F/R` is written as `$=<x>+(<side>)*$trackoffset_F` in the two axle-node positions only (the rest of the
+    knuckle stays), which lengthens the axle-to-knuckle beams; check that large spacers do not break or deform them at spawn.
+27. **rangeBox** (`transfer.lowRange`): `["rangeBox","rangebox","gearbox",1,{"gearRatios":["$rangebox_low",1],"friction":2,"dynamicFriction":0.0004,"torqueLossCoef":0.01,"defaultVirtualInertia":0.1}]`
+    inserted between gearbox and transfercase (AWD) or propshaft/differential (solid-axle RWD/FWD). Unverified: the field names and ratio order (low first),
+    which range is selected at spawn, and how the player switches range (vanilla has a range-shift binding / controller that we do not generate).
+28. **Adaptive dampers** (`dampers.adaptive`): only a `$damp_mode_F/R` tuning variable (0 = comfort, 1 = sport) used as
+    `$=$damp_bump_F*(1+$damp_mode_F*(sportScale-1))` in the damper beams; it is set in the tuning menu, not switched live. The vanilla electrics-driven
+    adaptive damper approach is not implemented and unverified.
 
 ### Pure EV conventions and driver aids (gap items 4 and 3)
 
@@ -415,15 +456,15 @@ vehicleController TCS fields. Configuration field names and baseline gains come 
 
 #### Additional Verify in game checks
 
-26. **Pure EV controls and regen**: spawn single-front, single-rear and dual-axle variants; check PRND, reverse,
+29. **Pure EV controls and regen**: spawn single-front, single-rear and dual-axle variants; check PRND, reverse,
     torque reaction, rpm limiting, coasting/brake regeneration, zero regen, battery depletion/full-pack regen
     limiting and actual recharge. Confirm `maximumWantedRegenTorque` and `electricsThrottleFactorName` with the
     installed game's motor device; `maxRegenTorque` / `regenTorque` may be runtime/internal or ignored keys.
     Pack voltage is exported metadata, not a simulated voltage-dependent electrical network. Check the legacy
     hybrid joule storage fields independently; pure EVs use the native kWh fields.
-27. **EV sound and multiple motors**: confirm stock `ElectricMotor_02` availability and mixing gain for two roots.
+30. **EV sound and multiple motors**: confirm stock `ElectricMotor_02` availability and mixing gain for two roots.
     Check that axle motor flexbodies deform locally despite sharing the engine group; there is no visual pack mesh.
-28. **ESC/TCS runtime**: confirm sorted configuration indices and variable-driven `defaultConfig` on the installed
+31. **ESC/TCS runtime**: confirm sorted configuration indices and variable-driven `defaultConfig` on the installed
     version. Test all four modes and independent Tuning toggles, ESC strength/yaw threshold, TCS strength/slip
     threshold, zero-strength interventions and off-mode warning lamps, on both ICE and dual-motor EV designs.
     Verify `throttleFactor` reaches every EV root and the baseline yaw calibration suits each wheelbase/tyre setup.

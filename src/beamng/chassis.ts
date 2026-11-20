@@ -6,7 +6,8 @@
  * links tie the knuckle to body-side mount nodes (each mount is anchored to the body by four beams):
  *   double_wishbone  2 lower + 2 upper links + tie rod                         (5 constraints → 1 dof: travel)
  *   multilink        2 upper links, lower lateral link, lower leading link, toe link
- *   macpherson       lower wishbone + a long, high upper link standing in for the strut slider (see docs/beamng.md)
+ *   macpherson       lower wishbone (A-arm); the knuckle's upper node slides along a `rails` strut axis (vanilla
+ *                    `slidenodes`) between two body-fixed nodes, the spring/damper runs along that axis
  *   pushrod          double wishbone; spring/damper inboard on a bell crank rotating about a body-fixed axis
  *   torsion_beam     rigid trailing arms hinged on body pivots, twist beam = torsionbar between the arms
  *   solid_axle_coil  rigid axle housing, 2 trailing links + central upper link + panhard rod (3-link)
@@ -75,6 +76,9 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
   const zup = zc + 0.75 * rimR;
   const solid = av.type === 'solid_axle_coil' || av.type === 'solid_axle_leaf';
   const torsion = av.type === 'torsion_beam';
+  const macp = av.type === 'macpherson';
+  const rails: Record<string, Props> = {};
+  const slides: unknown[] = [['nodeID', 'railName', 'attached', 'fixToRail', 'tolerance', 'spring', 'strength', 'capStrength']];
   const springs: SpringInfo[] = [];
   const hubGroups: Record<string, string> = {};
   const wheelNames: string[] = [];
@@ -116,6 +120,10 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
     if (solid || torsion) {
       // rigid axles: bake static camber/toe into the geometry (no adjustable links)
       pts = Object.fromEntries(Object.entries(pts).map(([k, p]) => [k, rotateAbout(p, wc, -s * camberRad, s * toeRad)]));
+    } else if (macp) {
+      // strut: the sliding rail fixes the kingpin axis, so static camber and caster are baked into the knuckle
+      pts = Object.fromEntries(Object.entries(pts).map(([k, p]) => [k, rotateAbout(p, wc, -s * camberRad, 0)]));
+      if (steered) pts.low = [pts.low[0], pts.low[1] - (pts.up[2] - pts.low[2]) * Math.tan((av.caster * Math.PI) / 180), pts.low[2]];
     }
     const masses = { n1: 4, n2: 4, low: 7.5 * brakeScale, up: 4.5, tie: 4, arm: 4 * brakeScale };
     const ids: Record<string, string> = {
@@ -130,6 +138,7 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
     for (const [k, nid] of Object.entries(ids)) {
       const groups = k === 'n1' || k === 'n2' ? [`wheelhub_${name}`, hubGroup] : [hubGroup];
       node(nid, pts[k], masses[k as keyof typeof masses], { group: groups });
+      if (k === 'n1' || k === 'n2') part.nodes[part.nodes.length - 1].posExpr = [`$=${round6(pts[k][0])}+(${s})*$trackoffset_${A}`, round6(pts[k][1]), round6(Math.max(0.03, pts[k][2]))];
       unsprung += masses[k as keyof typeof masses];
     }
     hubGroups[name] = hubGroup;
@@ -173,9 +182,9 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       const lf = mount(`${P}x1${x}`, [s * xiL, y - 0.17, zlow + 0.02]);
       const lr = mount(`${P}x2${x}`, [s * xiL, y + 0.17, zlow + 0.02]);
       let uf: string, ur: string;
-      if (av.type === 'macpherson') {
-        uf = mount(`${P}x3${x}`, [s * Math.max(0.1, kx - 0.6), y - 0.16, zup + 0.12]);
-        ur = mount(`${P}x4${x}`, [s * Math.max(0.1, kx - 0.6), y + 0.16, zup + 0.12]);
+      if (macp) {
+        uf = '';
+        ur = '';
       } else if (av.type === 'multilink') {
         uf = mount(`${P}x3${x}`, [s * xiU, y - 0.2, zup]);
         ur = mount(`${P}x4${x}`, [s * xiU, y + 0.2, zup + 0.02]);
@@ -184,7 +193,7 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
         ur = mount(`${P}x4${x}`, [s * xiU, y + 0.12, zup]);
       }
       // lower links (caster adjust on the rear lower link, like vanilla)
-      linkBeam(k.low, lf);
+      const lfBeam = linkBeam(k.low, lf);
       if (av.type === 'multilink') {
         const ll = mount(`${P}x6${x}`, [s * xiL, y - 0.32, zc + 0.02]);
         linkBeam(k.arm, ll);
@@ -193,12 +202,17 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
         const b = beam(k.low, lr, { ...LINK });
         if (steered) casterBeams.push(b);
       }
-      // upper links carry the camber adjustment
-      const u1 = beam(k.up, uf, { ...LINK });
-      const u2 = beam(k.up, ur, { ...LINK });
-      camberBeams.push(u1, u2);
+      if (macp) {
+        // strut: camber is adjusted on the lower arm's front link (the rail fixes the top), caster on the rear link
+        camberBeams.push(lfBeam);
+      } else {
+        // upper links carry the camber adjustment
+        const u1 = beam(k.up, uf, { ...LINK });
+        const u2 = beam(k.up, ur, { ...LINK });
+        camberBeams.push(u1, u2);
+      }
       // geometric precompression for camber / caster from the first corner
-      if (c === L) {
+      if (c === L && !macp) {
         const h = pos(k.up)[2] - pos(k.low)[2];
         const d = v3.norm(v3.sub(pos(k.up), pos(uf)));
         const dx = s * h * Math.tan((av.camber * Math.PI) / 180); // + = top outward
@@ -213,7 +227,17 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       if (av.type === 'pushrod') {
         springTargets[c.name] = { from: buildRocker(ctx, part, c, P, x, s, kx, y, zc, zlow, mount, node), top: [0, 0, 0] };
       } else {
-        const top: Vec3 = av.type === 'macpherson' ? [s * (kx - 0.07), y, zup + 0.3] : [s * (kx - 0.17), y, zc + 0.38];
+        let top: Vec3 = [s * (kx - 0.17), y, zc + 0.38];
+        if (macp) {
+          // strut axis through the kingpin (low -> up) extended to the tower; rail ends are body-fixed mounts
+          const d = v3.norm(v3.sub(pos(k.up), pos(k.low)));
+          const reach = Math.max(0.32, av.travelBump * 1.5 + 0.14);
+          top = v3.add(pos(k.up), v3.scale(d, reach));
+          const bot = mount(`${P}x4${x}`, v3.sub(pos(k.up), v3.scale(d, av.travelDroop + 0.05)));
+          const railName = `strutrail_${c.name}`;
+          rails[railName] = { 'links:': [bot, `${P}s1${x}`], looped: false, capped: true };
+          slides.push([k.up, railName, true, true, 0, 2500000, FLT_MAX, FLT_MAX]);
+        }
         springTargets[c.name] = { from: k.low, top };
       }
     }
@@ -341,6 +365,11 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
   }
   void camberLink;
 
+  if (macp) {
+    part.data.rails = rails;
+    part.data.slidenodes = slides;
+  }
+
   // tuning variables for alignment
   if (camberBeams.length) {
     vr(`$camber_${A}`, '', 'Wheel Alignment', pCamber, pCamber - 0.04, pCamber + 0.04, 'Camber Adjust', 'Adjusts the wheel camber angle');
@@ -366,6 +395,8 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
 
   // ---- springs, dampers, bump stops ----
   const kWheel = av.springNmm * 1000;
+  const adaptive = chassis['dampers.adaptive'] === true;
+  const sportScale = Math.max(1, chassis['dampers.sportScale'] as number);
   let mrSum = 0;
   for (const c of corners) {
     const t = springTargets[c.name];
@@ -379,6 +410,17 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       from = `${P}bc2${x}`;
     } else {
       topId = mount(`${P}s1${x}`, t.top, 8);
+      if (macp) {
+        // the rail's two body nodes sit outboard of the sill plane (coplanar anchors are soft sideways): brace the
+        // rail as a rigid frame with the lower-arm mounts so it can carry the strut's side load
+        const rb = `${P}x4${x}`;
+        const brace = { beamSpring: 1501000, beamDamp: 200, beamDeform: 90000, beamStrength: 300000, breakGroup: `${vid}_subframe_${A}` };
+        for (const o of [`${P}x1${x}`, `${P}x2${x}`]) {
+          beam(rb, o, brace);
+          beam(topId, o, brace);
+        }
+        beam(rb, topId, { ...brace, beamSpring: 2501000 });
+      }
       const u = v3.norm(v3.sub(pos(topId), pos(from)));
       mr = Math.max(0.3, u[2]);
     }
@@ -390,8 +432,8 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
     const db = beam(from, topId, {
       beamType: '|BOUNDED',
       beamSpring: 0,
-      beamDamp: `$damp_bump_${A}`,
-      beamDampRebound: `$damp_rebound_${A}`,
+      beamDamp: adaptive ? `$=$damp_bump_${A}*(1+$damp_mode_${A}*${round6(sportScale - 1)})` : `$damp_bump_${A}`,
+      beamDampRebound: adaptive ? `$=$damp_rebound_${A}*(1+$damp_mode_${A}*${round6(sportScale - 1)})` : `$damp_rebound_${A}`,
       beamLongBound: 1,
       beamShortBound: 1,
       beamLimitSpring: 0,
@@ -425,6 +467,8 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
     cr = av.rebound / (mrAvg * mrAvg);
   vr(`$damp_bump_${A}`, 'N/m/s', 'Suspension', Math.round(cb), Math.round(cb * 0.2), Math.round(cb * 3), 'Bump Damping', 'Damper rate in compression', { stepDis: 50 });
   vr(`$damp_rebound_${A}`, 'N/m/s', 'Suspension', Math.round(cr), Math.round(cr * 0.2), Math.round(cr * 3), 'Rebound Damping', 'Damper rate in extension', { stepDis: 50 });
+
+  if (adaptive) vr(`$damp_mode_${A}`, '', 'Suspension', 0, 0, 1, 'Damper Mode', `Comfort (0) to Sport (1): scales bump and rebound damping by up to ${round6(sportScale)}x`, { stepDis: 0.05, minDis: 0, maxDis: 100 });
 
   // ---- anti-roll bar (torsionbar, like vanilla) ----
   if (av.arbNmm > 0) {
@@ -461,6 +505,14 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
   part.data.pressureWheels = wheelRows(ctx, axle, tire, corners, driven, diffNode, av2);
   const tp = Math.round(tire.pressurePsi * 10) / 10;
   vr(`$tirepressure_${A}`, 'psi', 'Wheels', tp, 0, Math.max(60, tp), 'Tire Pressure', 'Relative to atmospheric pressure', { stepDis: 0.5 });
+  // tyre tuning (vanilla Wheels category): grip, softness, tyre spring scaling, load sensitivity, track spacer
+  vr(`$tiregrip_${A}`, '', 'Wheels', round6(tire.grip), 0.4, 2.5, 'Tire Grip', 'Friction coefficient of the tyre compound', { stepDis: 0.01 });
+  vr(`$tiresoftness_${A}`, '', 'Wheels', round6(chassis['tires.softness'] as number), 0.1, 1.5, 'Tire Softness', 'Softer rubber (higher) grips more but wears and slides sooner', { stepDis: 0.01 });
+  vr(`$tirestiffness_${A}`, 'x', 'Wheels', 1, 0.5, 2, 'Tire Stiffness', 'Scales the tyre carcass (tread, periphery, sidewall) spring rates', { stepDis: 0.01 });
+  vr(`$tireloadsens_${A}`, '', 'Wheels', round6(0.000161 * (chassis['tires.loadSensitivity'] as number)), 0, 0.0006, 'Load Sensitivity', 'How fast grip falls with vertical load (loadSensitivitySlope)', { stepDis: 0.00001 });
+  vr(`$tirenoload_${A}`, '', 'Wheels', 1.6, 0.5, 3, 'No-load Grip Coefficient', 'Grip multiplier at zero load (noLoadCoef)', { stepDis: 0.05 });
+  vr(`$tirefullload_${A}`, '', 'Wheels', 0.5, 0.1, 1, 'Full-load Grip Coefficient', 'Grip multiplier at full load (fullLoadCoef)', { stepDis: 0.05 });
+  vr(`$trackoffset_${A}`, '+m', 'Wheels', 0, -0.04, 0.1, 'Wheel Offset (Track Spacer)', 'Moves the wheel hub outward (+) or inward (-) to change the track width', { stepDis: 0.005 });
   part.data.variables = variables;
   return { part, axle: A, type: av.type, wheelNames, springs, diffNode, unsprungKg: unsprung, hubGroups, variables };
 }
@@ -575,29 +627,29 @@ function wheelRows(
     enableTireSideReinfBeams: false,
     enableTreadReinfBeams: true,
     enableTirePeripheryReinfBeams: true,
-    wheelSideBeamSpring: `$=$tirepressure_${A}*${round6(1167 * side)}`,
+    wheelSideBeamSpring: `$=$tirepressure_${A}*${round6(1167 * side)}*$tirestiffness_${A}`,
     wheelSideBeamDamp: 15,
-    wheelSideBeamSpringExpansion: Math.round(481000 * side),
+    wheelSideBeamSpringExpansion: `$=${Math.round(481000 * side)}*$tirestiffness_${A}`,
     wheelSideBeamDampExpansion: 45,
     wheelSideTransitionZone: 0.12,
     wheelSideBeamPrecompression: 0.985,
-    wheelReinfBeamSpring: 40000,
+    wheelReinfBeamSpring: `$=40000*$tirestiffness_${A}`,
     wheelReinfBeamDamp: 195,
     wheelReinfBeamDampCutoffHz: 500,
     wheelReinfBeamPrecompression: 0.98,
-    wheelTreadBeamSpring: 41000,
+    wheelTreadBeamSpring: `$=41000*$tirestiffness_${A}`,
     wheelTreadBeamDamp: 110,
     wheelTreadBeamDampCutoffHz: 500,
     wheelTreadBeamPrecompression: 0.98,
-    wheelTreadReinfBeamSpring: 181000,
+    wheelTreadReinfBeamSpring: `$=181000*$tirestiffness_${A}`,
     wheelTreadReinfBeamDamp: 60,
     wheelTreadReinfBeamDampCutoffHz: 500,
     wheelTreadReinfBeamPrecompression: 0.98,
-    wheelPeripheryBeamSpring: 41000,
+    wheelPeripheryBeamSpring: `$=41000*$tirestiffness_${A}`,
     wheelPeripheryBeamDamp: 35,
     wheelPeripheryBeamDampCutoffHz: 500,
     wheelPeripheryBeamPrecompression: 0.98,
-    wheelPeripheryReinfBeamSpring: 131000,
+    wheelPeripheryReinfBeamSpring: `$=131000*$tirestiffness_${A}`,
     wheelPeripheryReinfBeamDamp: 35,
     wheelPeripheryReinfBeamDampCutoffHz: 500,
     wheelPeripheryReinfBeamPrecompression: 0.98,
@@ -611,14 +663,14 @@ function wheelRows(
     nodeMaterial: '|NM_RUBBER',
     pressurePSI: `$tirepressure_${A}`,
     dragCoef: 5,
-    frictionCoef: round6(tire.grip),
-    slidingFrictionCoef: round6(tire.grip * 0.97),
+    frictionCoef: `$tiregrip_${A}`,
+    slidingFrictionCoef: `$=$tiregrip_${A}*0.97`,
     stribeckExponent: 1.5,
     treadCoef: tire.grip > 1.15 ? 0.2 : 0.55,
-    noLoadCoef: 1.6,
-    loadSensitivitySlope: round6(0.000161 * (ch['tires.loadSensitivity'] as number)),
-    fullLoadCoef: 0.5,
-    softnessCoef: ch['tires.softness'],
+    noLoadCoef: `$tirenoload_${A}`,
+    loadSensitivitySlope: `$tireloadsens_${A}`,
+    fullLoadCoef: `$tirefullload_${A}`,
+    softnessCoef: `$tiresoftness_${A}`,
     brakeTorque: A === 'F' ? `$=$brakestrength*${round6(total / 2)}*$brakebias` : `$=$brakestrength*${round6(total / 2)}*(1-$brakebias)`,
     parkingTorque: A === 'R' ? ch['brakes.handbrake'] : 0,
     brakeSpring: 150,

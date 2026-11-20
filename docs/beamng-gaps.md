@@ -21,7 +21,7 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | Combustion engine, clutch, manual/auto/DCT/CVT/sequential gearboxes | `powertrain` devices `combustionEngine`, `frictionClutch`, `torqueConverter`, `*Gearbox` | done | - | - |
 | Turbo / supercharger / nitrous | `turbocharger`, `supercharger`, `nitrousOxideInjection` sections | done (maps synthesized, untested in game) | - | - |
 | Open/LSD/viscous/locked diffs | `differential` types, `lsd`, `viscous` | done | - | - |
-| Selectable high/low range transfer case | `rangeBox` (6 files) | missing (listed in lint only) | M | med |
+| Selectable high/low range transfer case | `rangeBox` (6 files) | done (`transfer.lowRange` + `transfer.lowRatio` for AWD and solid-axle cars; controller/UI switch unverified, see beamng-format.md item 26) | - | - |
 | Switchable / driver-adjustable diff lock | `differential` with `diffLock` electrics, `torsionReactor` | missing | M | med |
 | Real hybrid torque-summing (P1/P2 motor) | `torsionReactor` (2 files) joining motor and engine | partial (motor curve added to engine table, no regen) | M | med |
 | Pure EV (no combustion engine) | `electricMotor` + `electricBattery` energyStorage, fixed reduction | done (1/2 motors, floor pack, regen, five calibrated presets; runtime verification pending) | - | - |
@@ -38,12 +38,12 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | feature | what BeamNG uses | status | effort | value |
 |---|---|---|---|---|
 | Multi-link, double wishbone, torsion beam, solid axle, leaf | beams, `torsionbars` (46), `hydros` | done (leaf approximated) | - | - |
-| MacPherson struts done properly | `rails` (23) + `slidenodes` (31) for the strut slide | partial (approximated, no rails/slidenodes) | M | med |
+| MacPherson struts done properly | `rails` (23) + `slidenodes` (31) for the strut slide | done (`rails` + `slidenodes`; sim implements the slide constraint) | - | - |
 | Air suspension / ride-height adjust | `hydros` on spring beams + `$springheight`, `airbag` controller (docs) | missing | L | med |
-| Adaptive / switchable dampers | `variables` + `controller` `adaptiveDamper` (docs), electrics-driven `beamDamp` | missing | M | med |
-| Active aero (adjustable wing, active spoiler) | `hydros` on wing beams, slot `legocar_wing_adjustable` (3 files) | missing | M | med |
+| Adaptive / switchable dampers | `variables` + `controller` `adaptiveDamper` (docs), electrics-driven `beamDamp` | partial (`dampers.adaptive`: `$damp_mode_F/R` Comfort/Sport tuning variable; no electrics-driven live switching) | - | - |
+| Active aero (adjustable wing, active spoiler) | `hydros` on wing beams, slot `legocar_wing_adjustable` (3 files) | done (fixture param `active`: speed-raise / airbrake, `$wingtravel_*` tuning; untested in game) | - | - |
 | Sway bar tuning, camber/toe/caster variables | `variables`, `torsionbars` | done | - | - |
-| Steering wheel rotation | `props` func `steering`, `torsionHydros` (18) | missing (static flexbody, documented) | M | high |
+| Steering wheel rotation | `props` func `steering`, `torsionHydros` (18) | done (own mesh at the hub + `steering` prop, `src/beamng/props.ts`; rotation axis/sign to verify in game) | - | - |
 | Rack steering with power steering | `hydros` `input: steering`, `powerSteering` | done | - | - |
 | Rear steering (4WS) | `hydros` with `input` steering and factor on rear (docs) | missing | M | low |
 | Sub-frames as swappable slots | slots `legocar_subframe_L/R` (3) | missing | M | low |
@@ -68,7 +68,7 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 |---|---|---|---|---|
 | Body beams, panels, break groups, deform groups | `beams`, `breakGroup`, `deformGroup`, `flexbodies` | done | - | - |
 | Collision triangles | `triangles` (279), `quads` (611) | done | - | - |
-| Door/hood/trunk latches that open in play | `couplers` / `triggers` + `latch` electrics | missing (panels open only when latches break) | M | med |
+| Door/hood/trunk latches that open in play | `couplers` / `triggers` + `latch` electrics | done (coupler node pairs + `advancedCouplerControl` + `triggers` per hinged panel; untested in game) | - | - |
 | Glass break and damaged-material swap | `deformMaterialBase/Damaged` | done | - | - |
 | Mirrors with fold/breakable mounts | mirror slots and flexbodies | partial (mirror meshes as fixtures) | S | low |
 | Tow hitch / trailer coupling | `couplers` + `attachPoints`, `coupler` tags (docs) | missing | M | med |
@@ -81,9 +81,9 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | feature | what BeamNG uses | status | effort | value |
 |---|---|---|---|---|
 | Emissive lights via material swap | `glowMap` (4 files) with `simpleFunction` | done | - | - |
-| Real light cones and flares | `props` mesh `SPOTLIGHT`, `flares` (fixtures only mention) | missing (lights glow but do not illuminate) | M | high |
-| Separate L/R indicator materials | `signal_L` / `signal_R` glowMaps | partial (one indicator material) | S | med |
-| Hazard, wigwag highbeam, fog, parking lights | electrics `highbeam_wigwag_L/R` (42), `lowbeam` (80), `hazard`, `fog` | partial (low/high/tail/reverse/indicator) | S | med |
+| Real light cones and flares | `props` mesh `SPOTLIGHT`, light/flare properties | done (per installed bulb, untested in game) | - | - |
+| Separate L/R indicator materials | `signal_L` / `signal_R` glowMaps | done (including integrated lamps and full-width lenses) | - | - |
+| Hazard, wigwag highbeam, fog, parking lights | native signals/hazards, `highbeam_wigwag_L/R`, `fog`, position-light electrics | done (optional wigwag, default off; untested in game) | - | - |
 | Light bars, beacons, sirens, underglow | slots `legocar_lightbar_R` (7), `beaconlight_*_bulb` (20+), `underglow_*` (9) | missing | M | low |
 | Horn | `horn` electrics + sound event (docs) | missing | S | low |
 | Engine sound config | `soundConfig`, `soundscape` (3), `events`, `sounds` (63), `whineLoopEvent` (14) | partial (vanilla sample names only) | M | med |
@@ -95,10 +95,10 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | feature | what BeamNG uses | status | effort | value |
 |---|---|---|---|---|
 | Chase, external, internal (driver) cameras | `cameraChase`, `cameraExternal`, `camerasInternal` (16) | done | - | - |
-| Dashboard gauges (speedo, tacho, fuel, temp) | `props` funcs `speedo`, `tacho`, `fuel`, `temp`, `gear` + dial meshes | missing | M | high |
+| Dashboard gauges (speedo, tacho, fuel, temp) | `props` funcs `wheelspeed`, `rpm`, `fuel`, `watertemp` + needle meshes | done (analog dials; needle props, `dash.gauges` param; `gear` not done) | - | - |
 | Digital dash / screens | `dashboard` UI apps (docs) | missing | L | low |
 | Seats, seatbelts, driver mesh | `props` driver, `seat` nodes, `refNodes` (3) | partial (check) | M | med |
-| Steering wheel, pedals, shifter rotation | `props` funcs `steering`, `gas`, `brake`, `shifterAngle` | missing | M | med |
+| Steering wheel, pedals, shifter rotation | `props` funcs `steering`, `gas`, `brake`, `shifterAngle` | partial (steering done; pedals, shifter missing) | M | low |
 | Mirror cameras | `mirrors` section (docs) | missing | M | low |
 
 ## Wheels and tyres
@@ -106,10 +106,10 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | feature | what BeamNG uses | status | effort | value |
 |---|---|---|---|---|
 | Pressure wheels | `pressureWheels` (59), `$tirepressure_F/R` | done | - | - |
-| Tyre tuning variables (tread, softness, load coefs) | `$treadCoefF/R`, `$softnessCoefF/R`, `$noLoadCoef*`, `$fullLoadCoef*` (20 each) | missing (only tirepressure and alignment) | S | med |
+| Tyre tuning variables (tread, softness, load coefs) | `$treadCoefF/R`, `$softnessCoefF/R`, `$noLoadCoef*`, `$fullLoadCoef*` (20 each) | done (per axle `$tiregrip`, `$tiresoftness`, `$tirestiffness`, `$tireloadsens`, `$tirenoload`, `$tirefullload`; names differ from vanilla `$treadCoef` etc.) | - | - |
 | Swappable wheel/tyre slots, centerlug, staggered fitment | slots `wheel_F_centerlug`, `legocar_wheelaxles_F/R` (14) | partial | S | med |
 | Tyre wear, flat spots, puncture | `pressureWheels` `wearRate` and `deformGroups` (docs) | missing | M | low |
-| Track width variables | `$trackoffset_F/R` (17) | missing | S | low |
+| Track width variables | `$trackoffset_F/R` (17) | done (moves the hub nodes via `$=` node positions) | - | - |
 
 ## Configs and tuning
 
@@ -120,7 +120,7 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | Global `$strength` / `$drag` / `$weight` variables | `variables` on main part | partial (check) | S | low |
 | Multiple factory trims, parts-library variants | several `.pc` per model | partial | S | med |
 | Skins (alternate liveries) | `skin` slots and `skins` materials (docs) | missing | M | med |
-| License plate slot and text | `licenseplate` (9), slots `licenseplate_F/R_*` | missing | S | med |
+| License plate slot and text | common plate meshes/material, `licenseplate_design_2_1`, front/rear slots | done (EU/US/JP size, none choices; untested in game) | - | - |
 | UI thumbnails / preview images | `ui` assets | partial | S | low |
 
 ## Misc
@@ -132,15 +132,15 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | Jato / rocket thrusters | `jato` (3 files) | missing | S | low |
 | Bot / AI tuning (traffic roles) | `info.json` `Type`, AI params | missing | S | low |
 
-## Recommended next 10
+## Recommended next 10 (status)
 
-1. Real light sources: `SPOTLIGHT` props and flares for head/tail/reverse/indicators, and separate L/R indicator glowMaps (M, high).
-2. Steering wheel rotation by exporting the mesh with origin at the hub and writing the vanilla `steering` prop (M, high).
-3. **Done:** ESC and TCS via the combined vanilla `esc` controller, independent modes and tuning options (in-game verification pending).
-4. **Done:** first-class pure EV (`electricMotor` + kWh battery, fixed reduction, regen), including floor mass and calibrated presets (in-game verification pending).
-5. Dashboard gauges via `speedo`, `tacho`, `fuel`, `temp` props (M, high).
-6. Tyre tuning variables (`$treadCoef`, `$softnessCoef`, `$noLoadCoef`, `$fullLoadCoef`, `$trackoffset`) (S, med).
-7. MacPherson with `rails` + `slidenodes`, replacing the approximation (M, med).
-8. Hazard, fog, wigwag and parking light electrics, plus license plate slots and text (S, med).
-9. Latches via `couplers`/`triggers` so doors, hood and trunk open in play (M, med).
-10. `rangeBox` selectable transfer case, plus adaptive dampers / active wing via `hydros` (M, med).
+1. ~~Real light sources and separate L/R indicators~~ (done, see `src/beamng/lights.ts`).
+2. ~~Steering wheel rotation~~ (done, see `src/beamng/props.ts`).
+3. ~~ESC and TCS controllers~~ (done, see `src/beamng/driver-aids.ts`).
+4. ~~Pure EV powertrain~~ (done, see `src/beamng/electric.ts`).
+5. ~~Dashboard gauges~~ (done: `wheelspeed`, `rpm`, `fuel`, `watertemp` props).
+6. ~~Tyre tuning variables~~ (done).
+7. ~~MacPherson with rails + slidenodes~~ (done).
+8. ~~Hazard, fog, wigwag and parking lights, licence plate slots~~ (done, see `src/beamng/lights.ts`, `licenseplates.ts`).
+9. ~~Latches via couplers/triggers so doors, hood and trunk open in play~~ (done, see src/beamng/latches.ts).
+10. ~~rangeBox transfer case, adaptive dampers (tuning variable), active wing~~ (done).
