@@ -1,5 +1,6 @@
+import type { DetailedDyno } from '../../engine/cycle';
 /** Talks to the build worker; falls back to running the same host on the main thread if workers are unavailable. */
-import type { BodyHole, CarDesign, FixtureInstance } from '../../core/design';
+import type { BodyHole, CarDesign, FixtureInstance, Values } from '../../core/design';
 import type { BrushStroke } from '../../body';
 import type { Vec3 } from '../../core/mesh';
 import { BuildHost } from './host';
@@ -17,6 +18,9 @@ class MainBackend implements BuildBackend {
     return { result: await r.result, ms: r.ms };
   }
   private id = 0;
+  async detailedDyno(values: Values) {
+    return (await this.call({ id: ++this.id, type: 'detailed-dyno', values })).result as DetailedDyno;
+  }
   async build(design: CarDesign, rev: number) {
     const r = await this.call({ id: ++this.id, type: 'build', design, rev });
     return { car: r.result as BuiltLite, ms: r.ms };
@@ -77,6 +81,9 @@ class WorkerBackend implements BuildBackend {
       this.pending.set(id, { resolve, reject });
       this.worker.postMessage({ ...req, id });
     });
+  }
+  async detailedDyno(values: Values) {
+    return (await this.call({ type: 'detailed-dyno', values })).result as DetailedDyno;
   }
   async build(design: CarDesign, rev: number) {
     const r = await this.call({ type: 'build', design, rev });
@@ -144,6 +151,9 @@ export class BuildService implements BuildBackend {
       if (e instanceof Error && e.message === 'worker-failed') return fn(this.backend);
       throw e;
     }
+  }
+  detailedDyno(values: Values) {
+    return this.retry((b) => b.detailedDyno(values));
   }
   build(d: CarDesign, rev: number) {
     return this.retry((b) => b.build(d, rev));

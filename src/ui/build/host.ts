@@ -1,3 +1,4 @@
+import { simulateCycle } from '../../engine/cycle';
 /** Runs inside the worker (or on the main thread as a fallback): builds cars and answers queries about the last build. */
 import { installFixture } from '../../parts/catalog';
 import * as bodyMod from '../../body';
@@ -60,6 +61,8 @@ export class BuildHost {
   handle(req: Request, clone: boolean): { result: unknown; ms: number; transfer: ArrayBuffer[] } {
     const t0 = performance.now();
     switch (req.type) {
+      case 'detailed-dyno':
+        return { result: simulateCycle(req.values), ms: performance.now() - t0, transfer: [] };
       case 'build': {
         const r = this.build(req.design, req.rev, clone);
         const transfer: ArrayBuffer[] = [];

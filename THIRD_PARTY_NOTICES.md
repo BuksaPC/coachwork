@@ -8,6 +8,11 @@ Source: https://github.com/ange-yaghi/engine-sim
 The crank-angle chamber/runner approximation and synthesis filters in `src/engine/sound*.ts`
 are adapted from its combustion_chamber, gas_system, exhaust_system, intake,
 synthesizer, jitter_filter, leveling_filter and convolution_filter approach.
+The on-demand detailed dyno in `src/engine/cycle/*.ts` adapts the gas_system
+compressible-flow/control-volume, camshaft, standard_valvetrain, vtec_valvetrain,
+and combustion_chamber runner/primary concepts into an independent TypeScript
+Wiebe-cycle approximation. Each cycle module carries attribution; the MIT license
+below covers these adaptations as well.
 No recorded impulse responses or other audio assets are included.
 
 ```text

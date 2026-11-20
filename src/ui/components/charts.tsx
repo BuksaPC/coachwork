@@ -1,3 +1,4 @@
+import type { DetailedDyno } from '../../engine/cycle';
 import { useState } from 'preact/hooks';
 import type { EngineSpec } from '../../core/contracts';
 
@@ -39,15 +40,15 @@ export function hybridCombinedCurve(spec: EngineSpec): [number, number][] | unde
   return spec.torqueCurve.map(([r, t]) => [r, t + interp(h.motorTorqueCurve, r)] as [number, number]);
 }
 
-export function EngineChart({ spec, unit, showBoost = false, showHybrid = false }: { spec: EngineSpec; unit: 'kW' | 'hp'; showBoost?: boolean; showHybrid?: boolean }) {
+export function EngineChart({ spec, unit, showBoost = false, showHybrid = false, detailed }: { detailed?: DetailedDyno; spec: EngineSpec; unit: 'kW' | 'hp'; showBoost?: boolean; showHybrid?: boolean }) {
   const k = unit === 'hp' ? 1.34102 : 1;
   const boost = engineBoostCurve(spec);
   const combined = hybridCombinedCurve(spec);
   const [cursor, setCursor] = useState<number | null>(null);
   const maxRpm = Math.max(spec.maxRPM, ...spec.torqueCurve.map((p) => p[0]));
   const xMax = Math.ceil(maxRpm / 1000) * 1000 || 1000;
-  const tMax = niceMax(Math.max(...spec.torqueCurve.map((p) => p[1]), ...(showHybrid && combined ? combined.map((p) => p[1]) : []), 1));
-  const pMax = niceMax(Math.max(...spec.powerCurve.map((p) => p[1] * k), 1));
+  const tMax = niceMax(Math.max(...spec.torqueCurve.map((p) => p[1]), ...(detailed?.torqueCurve.map(p => p[1]) ?? []), ...(showHybrid && combined ? combined.map((p) => p[1]) : []), 1));
+  const pMax = niceMax(Math.max(...spec.powerCurve.map((p) => p[1] * k), ...(detailed?.powerCurve.map(p => p[1] * k) ?? []), 1));
   const bMax = boost ? niceMax(Math.max(...boost.map((p) => p[1]), 0.1)) : 1;
   const sx = (x: number) => L + (x / xMax) * (W - L - R);
   const syT = (y: number) => T + (1 - y / tMax) * (H - T - B);
@@ -114,6 +115,10 @@ export function EngineChart({ spec, unit, showBoost = false, showHybrid = false 
         {showHybrid && combined && <path class="curve hybrid" d={path(combined, sx, syT)} data-testid="hybrid-path" />}
         <path class="curve torque" d={path(spec.torqueCurve, sx, syT)} data-testid="torque-path" />
         <path class="curve power" d={path(power, sx, syP)} data-testid="power-path" />
+        {detailed && <>
+          <path class="curve torque detailed" d={path(detailed.torqueCurve, sx, syT)} data-testid="detailed-torque-path" />
+          <path class="curve power detailed" d={path(detailed.powerCurve.map(([r, p]) => [r, p * k]), sx, syP)} data-testid="detailed-power-path" />
+        </>}
         <circle class="peak torque" cx={sx(spec.peakTorque.rpm)} cy={syT(spec.peakTorque.nm)} r="4" />
         <circle class="peak power" cx={sx(spec.peakPower.rpm)} cy={syP(spec.peakPower.kw * k)} r="4" />
         {rd && (
@@ -141,6 +146,7 @@ export function EngineChart({ spec, unit, showBoost = false, showHybrid = false 
             <span>{(rd.kw * k).toFixed(0)} {unit}</span>
             {rd.boost !== null && <span>{rd.boost.toFixed(2)} bar</span>}
             {rd.sysNm !== null && <span>system {rd.sysNm.toFixed(0)} Nm</span>}
+            {detailed && <span>Detailed: {interp(detailed.torqueCurve, cursor!).toFixed(0)} Nm / {(interp(detailed.powerCurve, cursor!) * k).toFixed(0)} {unit}</span>}
           </>
         ) : (
           <span class="dim">Hover, drag or use arrow keys on the chart to read values</span>
