@@ -57,12 +57,14 @@ export function markLayout(def: NumberParam): { value: number; label: string; pc
     .filter((m) => Number.isFinite(m.value) && m.value >= def.min && m.value <= def.max)
     .map((m) => ({ ...m, pct: ((m.value - def.min) / span) * 100, showLabel: true }))
     .sort((a, b) => a.pct - b.pct);
-  let lastShown = -Infinity;
+  // Labels are centred on their tick; on a ~280 px slider one character is about 2.5 % of the width. Closer marks keep
+  // only the tick and a hover title.
+  const CH = 2.5;
+  let lastShown = -Infinity, lastLen = 0;
   for (const m of items) {
-    // roughly 7 characters of room per label; closer marks keep only the tick and a hover title
-    const need = Math.min(30, Math.max(10, m.label.length * 2.2));
+    const need = ((lastLen + m.label.length) / 2) * CH + 3;
     if (m.pct - lastShown < need) m.showLabel = false;
-    else lastShown = m.pct;
+    else { lastShown = m.pct; lastLen = m.label.length; }
   }
   return items;
 }
