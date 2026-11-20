@@ -46,7 +46,16 @@ const toObj = (v: Vec3) => ({ x: round(v[0]), y: round(v[1]), z: round(v[2]) });
 /** Picks idRef (nearest), idX (toward +x) and idY (toward +y) body nodes so the prop frame is close to the vehicle axes. */
 export function pickFrameNodes(nodes: NodeInfo[], p: Vec3): { ref: NodeInfo; x: NodeInfo; y: NodeInfo } | null {
   if (nodes.length < 3) return null;
-  const ref = [...nodes].sort((a, b) => v3.dist(a.pos, p) - v3.dist(b.pos, p))[0];
+  // the nearest node can sit on the body edge with nothing further toward +x/+y, so try the next nearest too
+  const near = [...nodes].sort((a, b) => v3.dist(a.pos, p) - v3.dist(b.pos, p)).slice(0, 24);
+  for (const ref of near) {
+    const fr = frameFrom(nodes, ref);
+    if (fr) return fr;
+  }
+  return null;
+}
+
+function frameFrom(nodes: NodeInfo[], ref: NodeInfo): { ref: NodeInfo; x: NodeInfo; y: NodeInfo } | null {
   const axis = (k: 0 | 1): NodeInfo | null => {
     let best: NodeInfo | null = null;
     let bestScore = -Infinity;

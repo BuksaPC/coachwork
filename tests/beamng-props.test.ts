@@ -71,3 +71,12 @@ describe('animated props', () => {
     expect(propRows(c).every((r) => r.func === 'steering')).toBe(true);
   });
 });
+
+import { BODY_TYPES } from '../src/body';
+describe('props on every body type', () => {
+  it.each(BODY_TYPES.map((b) => b.id))('%s anchors the steering wheel and needles', (t) => {
+    const car = buildCar(createDefaultDesign(t));
+    expect(car.vehicle.issues.filter((i) => i.where.startsWith('props'))).toEqual([]);
+    expect(propRows(car).some((r) => r.func === 'steering')).toBe(true);
+  });
+});
