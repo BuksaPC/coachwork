@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
-import type { ChoiceParam, NumberParam, ParamDef, ParamValue } from '../../core/params';
+import type { ChoiceParam, GroupPreset, NumberParam, ParamDef, ParamValue } from '../../core/params';
 
 interface Props {
   defs: ParamDef[];
@@ -13,6 +13,60 @@ interface Props {
   id?: string;
   /** Groups after the first N (in definition order) start collapsed. */
   openFirst?: number;
+  /** What the owning module derived for params on 'auto' (id -> stored-unit value); shown greyed. */
+  derived?: Record<string, number>;
+  /** One-click presets, shown in the header of the group they name. */
+  groupPresets?: GroupPreset[];
+  /** Applies several values as ONE change (one undo step). Falls back to onChange per id + onEnd. */
+  onChangeMany?(changes: Record<string, ParamValue>): void;
+}
+
+/** What a param resets to: 'auto' for auto params, otherwise its default. */
+export const resetValueOf = (def: ParamDef): ParamValue => (def.kind === 'number' && def.auto ? 'auto' : def.default);
+
+/** True when every id the preset sets already holds that value (missing values count as the default). */
+export function presetMatches(preset: GroupPreset, defs: ParamDef[], values: Record<string, ParamValue>): boolean {
+  const entries = Object.entries(preset.values).filter(([id]) => defs.some((d) => d.id === id));
+  if (entries.length === 0) return false;
+  return entries.every(([id, want]) => {
+    const def = defs.find((d) => d.id === id)!;
+    const have = values[id] ?? resetValueOf(def);
+    if (typeof want === 'number' && typeof have === 'number') return Math.abs(want - have) <= 1e-9 * Math.max(1, Math.abs(want));
+    return have === want;
+  });
+}
+
+/** The changes a preset makes: only ids that exist in defs, numbers clamped to hard limits. */
+export function presetChanges(preset: GroupPreset, defs: ParamDef[]): Record<string, ParamValue> {
+  const out: Record<string, ParamValue> = {};
+  for (const [id, v] of Object.entries(preset.values)) {
+    const def = defs.find((d) => d.id === id);
+    if (!def) continue;
+    if (def.kind === 'number') {
+      if (v === 'auto') { if (def.auto) out[id] = 'auto'; }
+      else if (typeof v === 'number' && Number.isFinite(v)) out[id] = Math.min(def.max, Math.max(def.min, v));
+    } else out[id] = v;
+  }
+  return out;
+}
+
+/** Positions of marks along the slider (percent) and whether each has room for a text label. */
+export function markLayout(def: NumberParam): { value: number; label: string; pct: number; showLabel: boolean }[] {
+  const span = def.max - def.min || 1;
+  const items = (def.marks ?? [])
+    .filter((m) => Number.isFinite(m.value) && m.value >= def.min && m.value <= def.max)
+    .map((m) => ({ ...m, pct: ((m.value - def.min) / span) * 100, showLabel: true }))
+    .sort((a, b) => a.pct - b.pct);
+  // Labels are centred on their tick; on a ~280 px slider one character is about 2.5 % of the width. Closer marks keep
+  // only the tick and a hover title.
+  const CH = 2.5;
+  let lastShown = -Infinity, lastLen = 0;
+  for (const m of items) {
+    const need = ((lastLen + m.label.length) / 2) * CH + 3;
+    if (m.pct - lastShown < need) m.showLabel = false;
+    else { lastShown = m.pct; lastLen = m.label.length; }
+  }
+  return items;
 }
 
 export function decimalsFor(step: number, scale = 1): number {
@@ -22,7 +76,7 @@ export function decimalsFor(step: number, scale = 1): number {
 }
 export const fmt = (v: number, d: number) => v.toFixed(d);
 
-export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 8, id = 'params', openFirst = Infinity }: Props) {
+export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 8, id = 'params', openFirst = Infinity, derived, groupPresets, onChangeMany }: Props) {
   const [query, setQuery] = useState('');
   const [advanced, setAdvanced] = useState(false);
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -30,6 +84,14 @@ export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 
   const defaultOpen = (g: string) => order.indexOf(g) < openFirst;
 
   const hasAdvanced = defs.some((d) => d.advanced);
+  const advancedCount = defs.filter((d) => d.advanced && (!d.visible || d.visible(values))).length;
+  const applyPreset = (p: GroupPreset) => {
+    const changes = presetChanges(p, defs);
+    if (Object.keys(changes).length === 0) return;
+    if (onChangeMany) onChangeMany(changes);
+    else for (const [pid, v] of Object.entries(changes)) onChange(pid, v);
+    onEnd?.();
+  };
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return defs.filter((d) => {
@@ -57,8 +119,8 @@ export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 
             <input class="search" type="search" placeholder="Filter parameters" aria-label="Filter parameters" value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
           )}
           {hasAdvanced && (
-            <label class="check">
-              <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced((e.target as HTMLInputElement).checked)} /> Advanced
+            <label class="check advanced-toggle" title="Show the detailed expert inputs">
+              <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced((e.target as HTMLInputElement).checked)} /> Show advanced inputs{advancedCount > 0 ? ` (${advancedCount})` : ''}
             </label>
           )}
         </div>
@@ -66,6 +128,7 @@ export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 
       {groups.length === 0 && <div class="empty">No parameters match.</div>}
       {groups.map((g) => {
         const open = query.trim() ? true : (toggled[g.name] ?? defaultOpen(g.name));
+        const presets = (groupPresets ?? []).filter((p) => p.group === g.name);
         return (
           <section class="group" key={g.name}>
             <button class="group-head" aria-expanded={open} onClick={() => setToggled({ ...toggled, [g.name]: !open })}>
@@ -73,7 +136,19 @@ export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 
               {g.name}
               <span class="count">{g.defs.length}</span>
             </button>
-            {open && g.defs.map((d) => <ParamRow key={d.id} def={d} value={values[d.id]} onChange={onChange} onEnd={onEnd} />)}
+            {presets.length > 0 && (
+              <div class="group-presets chips" role="group" aria-label={`${g.name} presets`}>
+                {presets.map((p) => {
+                  const on = presetMatches(p, defs, values);
+                  return (
+                    <button key={p.label} class={`chip preset ${on ? 'on' : ''}`} aria-pressed={on} title={p.help ?? p.label} data-preset={p.label} onClick={() => applyPreset(p)}>
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {open && g.defs.map((d) => <ParamRow key={d.id} def={d} value={values[d.id]} derived={derived?.[d.id]} onChange={onChange} onEnd={onEnd} />)}
           </section>
         );
       })}
@@ -81,11 +156,11 @@ export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 
   );
 }
 
-function ParamRow({ def, value, onChange, onEnd }: { def: ParamDef; value: ParamValue | undefined; onChange(id: string, v: ParamValue): void; onEnd?(): void }) {
-  const v = value ?? def.default;
-  const changed = v !== def.default;
+function ParamRow({ def, value, derived, onChange, onEnd }: { def: ParamDef; value: ParamValue | undefined; derived?: number; onChange(id: string, v: ParamValue): void; onEnd?(): void }) {
+  const v = value ?? resetValueOf(def);
+  const changed = v !== resetValueOf(def);
   const reset = () => {
-    onChange(def.id, def.default);
+    onChange(def.id, resetValueOf(def));
     onEnd?.();
   };
   let badge = false;
@@ -105,7 +180,7 @@ function ParamRow({ def, value, onChange, onEnd }: { def: ParamDef; value: Param
           ↺
         </button>
       </div>
-      {def.kind === 'number' && <NumberControl def={def} value={typeof v === 'number' ? v : def.default} onChange={onChange} onEnd={onEnd} />}
+      {def.kind === 'number' && <NumberControl def={def} value={typeof v === 'number' ? v : v === 'auto' && def.auto ? 'auto' : def.default} derived={derived} onChange={onChange} onEnd={onEnd} />}
       {def.kind === 'choice' && <ChoiceControl def={def} value={String(v)} onChange={onChange} />}
       {def.kind === 'boolean' && (
         <button id={`p-${def.id}`} role="switch" aria-checked={!!v} class={`switch ${v ? 'on' : ''}`} onClick={() => onChange(def.id, !v)}>
@@ -127,52 +202,99 @@ function ParamRow({ def, value, onChange, onEnd }: { def: ParamDef; value: Param
   );
 }
 
-function NumberControl({ def, value, onChange, onEnd }: { def: NumberParam; value: number; onChange(id: string, v: ParamValue): void; onEnd?(): void }) {
+function NumberControl({ def, value, derived, onChange, onEnd }: { def: NumberParam; value: number | 'auto'; derived?: number; onChange(id: string, v: ParamValue): void; onEnd?(): void }) {
   const scale = def.displayScale ?? 1;
   const dec = decimalsFor(def.step, scale);
   const [draft, setDraft] = useState<string | null>(null);
+  const isAuto = value === 'auto';
+  const hasDerived = typeof derived === 'number' && Number.isFinite(derived);
+  // The number the slider and readout show: the user's value, or what the module derived (else the starting point).
+  const shown = isAuto ? (hasDerived ? derived : def.default) : value;
   const span = def.max - def.min || 1;
   const pct = (x: number) => `${Math.max(0, Math.min(100, ((x - def.min) / span) * 100))}%`;
   const lo = def.softMin !== undefined ? pct(def.softMin) : '0%';
   const hi = def.softMax !== undefined ? pct(def.softMax) : '100%';
   const track = `linear-gradient(90deg, var(--track-out) ${lo}, var(--track-in) ${lo}, var(--track-in) ${hi}, var(--track-out) ${hi})`;
+  const clamp = (n: number) => Math.min(def.max, Math.max(def.min, n));
   const commit = (text: string) => {
     setDraft(null);
     const n = parseFloat(text.replace(',', '.'));
-    if (Number.isFinite(n)) onChange(def.id, Math.min(def.max, Math.max(def.min, n / scale)));
+    if (Number.isFinite(n)) onChange(def.id, clamp(n / scale));
     onEnd?.();
   };
+  const marks = markLayout(def);
+  const readout = draft ?? (isAuto && !hasDerived ? 'auto' : fmt(shown * scale, dec));
   return (
-    <div class="num">
-      <input
-        id={`p-${def.id}`}
-        class="slider"
-        type="range"
-        min={def.min}
-        max={def.max}
-        step={def.step}
-        value={value}
-        style={{ '--fill': pct(value), background: track }}
-        aria-label={def.label}
-        onInput={(e) => onChange(def.id, parseFloat((e.target as HTMLInputElement).value))}
-        onChange={() => onEnd?.()}
-        onPointerUp={() => onEnd?.()}
-      />
-      <input
-        class="numeric mono"
-        type="text"
-        inputMode="decimal"
-        aria-label={`${def.label} value`}
-        value={draft ?? fmt(value * scale, dec)}
-        onFocus={(e) => (e.target as HTMLInputElement).select()}
-        onInput={(e) => setDraft((e.target as HTMLInputElement).value)}
-        onBlur={(e) => draft !== null && commit((e.target as HTMLInputElement).value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-          if (e.key === 'Escape') setDraft(null);
-        }}
-      />
-      <span class="unit mono">{def.unit ?? ''}</span>
+    <div class={`num-wrap ${isAuto ? 'is-auto' : ''}`}>
+      <div class="num">
+        <div class="slider-col">
+          <input
+            id={`p-${def.id}`}
+            class="slider"
+            type="range"
+            min={def.min}
+            max={def.max}
+            step={def.step}
+            value={shown}
+            style={{ '--fill': pct(shown), background: track }}
+            aria-label={def.label}
+            onInput={(e) => onChange(def.id, parseFloat((e.target as HTMLInputElement).value))}
+            onChange={() => onEnd?.()}
+            onPointerUp={() => onEnd?.()}
+          />
+          {marks.length > 0 && (
+            <div class="marks" role="group" aria-label={`${def.label} reference points`}>
+              {marks.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  class={`mark ${m.showLabel ? '' : 'nolabel'} ${!isAuto && Math.abs(shown - m.value) < def.step / 2 ? 'on' : ''}`}
+                  style={{ left: `${m.pct}%` }}
+                  title={`${m.label} (${fmt(m.value * scale, dec)}${def.unit ? ' ' + def.unit : ''})`}
+                  data-mark={m.label}
+                  onClick={() => {
+                    onChange(def.id, m.value);
+                    onEnd?.();
+                  }}
+                >
+                  <span class="tick" aria-hidden="true" />
+                  <span class="mark-label">{m.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <input
+          class={`numeric mono ${isAuto ? 'auto' : ''}`}
+          type="text"
+          inputMode="decimal"
+          aria-label={`${def.label} value`}
+          value={readout}
+          onFocus={(e) => (e.target as HTMLInputElement).select()}
+          onInput={(e) => setDraft((e.target as HTMLInputElement).value)}
+          onBlur={(e) => draft !== null && commit((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            if (e.key === 'Escape') setDraft(null);
+          }}
+        />
+        <span class="unit mono">{def.unit ?? ''}</span>
+        {def.auto && (
+          <button
+            type="button"
+            class={`chip auto-chip ${isAuto ? 'on' : ''}`}
+            aria-pressed={isAuto}
+            aria-label={`${def.label} auto`}
+            title={isAuto ? 'Derived automatically. Click to set it by hand.' : 'Click to derive this automatically again.'}
+            onClick={() => {
+              onChange(def.id, isAuto ? clamp(shown) : 'auto');
+              onEnd?.();
+            }}
+          >
+            Auto
+          </button>
+        )}
+      </div>
     </div>
   );
 }

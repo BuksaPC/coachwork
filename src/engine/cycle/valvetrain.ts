@@ -14,8 +14,14 @@ export function camAt(c: EngineCfg, rpm: number): Cam {
     idx += (c.springs === 'race' ? 1.2 : c.springs === 'stiff' ? 0.1 : 0) * clamp(c.cam - 1, 0, 1) * clamp((4 - c.cam) / 2, 0, 1);
   }
   const high = c.vvl && rpm >= c.x.vvlRpm;
-  if (c.vvl && !c.x.customCam) idx += high ? 0.3 : -0.7;
-  const duration = 240 + 24 * idx;
+  if (c.vvl && !c.x.customCam) {
+    // Same inferred high-lobe package as the fast valve-area model. Retain the
+    // cycle solver's own lift integration rather than reusing its VE curve.
+    const reserve = clamp(c.cam - 1, 0, 1) * clamp(3 - c.cam, 0, 1)
+      * (c.springs === 'stiff' || c.springs === 'race' ? 1 : 0);
+    idx += high ? .7 + .5 * reserve : -.7;
+  }
+  const duration = 240 + 24 * (c.vvl && !c.x.customCam ? c.cam + (high ? -.2 : -.7) : idx);
   const lift = c.x.customCam ? c.x.lift : 0.0085 + 0.0015 * idx;
   // Custom durations are at .050 inch; convert to seat duration for this cosine lobe.
   const seatDuration = (d: number) => d * Math.PI / (2 * Math.acos(Math.sqrt(0.00127 / lift)));

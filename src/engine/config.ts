@@ -1,5 +1,5 @@
 /** Resolved, typed engine configuration shared by the simulator, mesh builder and sound. */
-import { resolveParams, type ParamValue } from '../core/params';
+import { resolveParams, numOrAuto, type ParamValue } from '../core/params';
 import { customConfig, type CustomCfg } from './custom';
 import { engineParamDefs } from './params';
 
@@ -145,6 +145,8 @@ export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
   if (!rotary) v = resolveParams(engineParamDefs, syncBoreStroke(v));
   const bore = rotary ? 0.0 : (v['bottom.bore'] as number);
   const x = customConfig(v);
+  const exducer = numOrAuto(v, 'ind.exducerDiameter');
+  if (exducer !== undefined) x.trim = Math.max(10, Math.min(100, 100 * (Number(v['ind.turboSize']) / exducer) ** 2));
   const stroke = rotary ? 0.0 : (v['bottom.stroke'] as number) * (x.crankPreset === 'stroker' ? 1.1 : x.crankPreset === 'destroked' ? 0.9 : 1);
   const chamberL = v['rotary.size'] as number;
   const fuel = FUELS[v['fuel.type'] as string] ?? FUELS.gas95;

@@ -31,6 +31,25 @@ export interface NumberParam extends ParamBase {
   displayScale?: number;
   softMin?: number;
   softMax?: number;
+  /**
+   * Optional detailed input. When true the stored value may be the string 'auto' (and defaults to it): the owning
+   * module derives the value from the simpler settings, and reports what it derived so the UI can show it.
+   * Read it with numOrAuto(); `default` is only the slider's starting point when the user switches auto off.
+   */
+  auto?: boolean;
+  /** Clickable reference points on the slider for less experienced users, e.g. { value: 1.0, label: 'Stock' }. */
+  marks?: { value: number; label: string }[];
+}
+
+/**
+ * A one-click preset for a whole panel group (e.g. Cams: 'Economy', 'Road', 'Sport', 'Race'). Applying it writes
+ * `values` over the current ones; ids missing from `values` are untouched, and 'auto' re-enables auto mode.
+ */
+export interface GroupPreset {
+  group: string;
+  label: string;
+  help?: string;
+  values: Record<string, ParamValue>;
 }
 
 export interface ChoiceParam extends ParamBase {
@@ -54,7 +73,7 @@ export type ParamDef = NumberParam | ChoiceParam | BooleanParam | ColorParam;
 
 export function defaultsOf(defs: ParamDef[]): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};
-  for (const def of defs) out[def.id] = def.default;
+  for (const def of defs) out[def.id] = def.kind === 'number' && def.auto ? 'auto' : def.default;
   return out;
 }
 
@@ -64,6 +83,7 @@ export function resolveParams(defs: ParamDef[], values: Record<string, ParamValu
   for (const def of defs) {
     const value = values[def.id];
     if (def.kind === 'number') {
+      if (def.auto && (value === 'auto' || value === undefined)) { out[def.id] = 'auto'; continue; }
       const n = typeof value === 'number' && Number.isFinite(value) ? value : def.default;
       out[def.id] = Math.min(def.max, Math.max(def.min, n));
     } else if (def.kind === 'choice') {
@@ -91,6 +111,13 @@ export function unrealistic(defs: ParamDef[], values: Record<string, ParamValue>
 export const num = (values: Record<string, ParamValue>, id: string): number => {
   const v = values[id];
   if (typeof v !== 'number') throw new Error(`Param ${id} is not a number`);
+  return v;
+};
+/** For NumberParam.auto params: the user's number, or undefined when it is on 'auto'. */
+export const numOrAuto = (values: Record<string, ParamValue>, id: string): number | undefined => {
+  const v = values[id];
+  if (v === 'auto') return undefined;
+  if (typeof v !== 'number') throw new Error(`Param ${id} is not a number or 'auto'`);
   return v;
 };
 export const str = (values: Record<string, ParamValue>, id: string): string => {

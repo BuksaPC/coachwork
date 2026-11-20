@@ -93,7 +93,13 @@ export interface BodyResult {
 // Engine (src/engine)
 
 export interface EngineSpec {
-  /** Gross torque in Nm at the crank, BeamNG-style table from 0 rpm to at least maxRPM. */
+  /** Steady WOT physical state at the torque-table rpm samples (SI units except bar). */
+  debug?: {
+    rpm: number; ve: number; boostBar: number; afr: number; sparkRetardDeg: number;
+    fmepBar: number; machIndex: number; intakeClosingDeg: number; pcpBar: number;
+    airKgS: number; backPressureBar: number; compressorPowerW: number; turbinePowerW: number;
+  }[];
+  /** Net brake torque in Nm at the crank, BeamNG-style table from 0 rpm to at least maxRPM. */
   torqueCurve: [number, number][];
   /** Derived power curve in kW. */
   powerCurve: [number, number][];
@@ -173,6 +179,8 @@ export interface EngineSpec {
   /** Firing order (1-based cylinder numbers) and crank angle offsets for the sound preview. */
   firingOrder: number[];
   firingIntervalsDeg: number[];
+  /** Values the model derived for detailed inputs left on 'auto' (param id -> value in stored units), shown greyed in the UI. */
+  derived?: Record<string, number>;
   warnings: string[];
 }
 

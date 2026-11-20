@@ -1,5 +1,5 @@
 /** Hardware controls shared by simulation, packaging and sound. SI lengths; lambda is dimensionless. */
-import type { ParamDef, ParamValue } from '../core/params';
+import { numOrAuto, type ParamDef, type ParamValue } from '../core/params';
 type V = Record<string, ParamValue>;
 const basic = new Set(['bottom.crankPreset', 'bottom.pistonType', 'intake.coldAir', 'exh.catType', 'nitrous.kind', 'misc.oilCooler', 'misc.electricFan', 'ecu.map']);
 const n = (id: string, label: string, group: string, min: number, max: number, value: number, unit = '', visible?: (v: V) => boolean): ParamDef =>
@@ -21,7 +21,8 @@ export const customizationDefs: ParamDef[] = [
   n('bottom.rodLength', 'Connecting rod length', 'Bottom end', 0.06, 0.3, 0.15, 'm', v => recip(v) && v['bottom.customRod'] === true),
   ch('bottom.pistonType', 'Piston construction', 'Bottom end', ['full_skirt', 'slipper', 'racing'], recip),
   n('bottom.ringTension', 'Ring tension', 'Bottom end', 0.4, 1.8, 1, '×', recip),
-  b('top.customCam', 'Specify cam lobes', 'Cams', false, recip),
+  // Legacy .050-inch cam entry: superseded by the Auto cam inputs in detailed.ts; only shown for older designs that use it.
+  b('top.customCam', 'Specify cam lobes (legacy)', 'Cams', false, cams),
   n('top.intakeDuration', 'Intake duration @ 0.050 inch', 'Cams', 160, 310, 220, '°', cams),
   n('top.exhaustDuration', 'Exhaust duration @ 0.050 inch', 'Cams', 160, 310, 224, '°', cams),
   n('top.lift', 'Valve lift', 'Cams', 0.004, 0.02, 0.01, 'm', cams),
@@ -72,7 +73,7 @@ export const customizationDefs: ParamDef[] = [
 ];
 
 export function customConfig(v: V) {
-  const num = (id: string) => v[id] as number;
+  const num = (id: string): number => numOrAuto(v, id) ?? Number(customizationDefs.find(d => d.id === id)!.default);
   const str = (id: string) => v[id] as string;
   const yes = (id: string) => v[id] === true;
   return {

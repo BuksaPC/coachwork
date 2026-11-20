@@ -1,0 +1,286 @@
+[
+  {
+    "name": "i3_turbo_1_0",
+    "sha256": "d1e4060c34d955d7a3f5d4b74e2f3d1c78a27b540a6d83b3d03101d45da3b4da"
+  },
+  {
+    "name": "i4_na_1_6",
+    "sha256": "fe86517fdccef0f8aeca3927137d87ffe255ca22e38dce905207f055540645df"
+  },
+  {
+    "name": "i4_na_highrev_2_0",
+    "sha256": "4ee0e53d64d4acbf5a5a3b1518b8bb8db24129fbe37c6dbb216018b55f318f21"
+  },
+  {
+    "name": "i4_turbo_2_0",
+    "sha256": "1c1be4d553c292f5abba840bb8d2491208ed13dbea51e3c4b503795168c5dba0"
+  },
+  {
+    "name": "flat4_turbo_2_5",
+    "sha256": "e0e252b14e539b6d4f8337d636e925afa9eff3503db5bfb75c9b721428d0c02d"
+  },
+  {
+    "name": "i6_twinturbo_3_0",
+    "sha256": "395574bf85acc20660ed93511a738ac4fe7a78b12e2bc525ac5d208fefb8b048"
+  },
+  {
+    "name": "v6_na_3_5",
+    "sha256": "68c86213697d5d30c7bb89711d836d99e5fec82b29ed163b123737e174dc2191"
+  },
+  {
+    "name": "v6_twinturbo_3_0",
+    "sha256": "0b56f3cb43f505877a1a6f6b5fbbd1d5ec28abf9d2d740e78584358e88c87a30"
+  },
+  {
+    "name": "v8_cross_5_0",
+    "sha256": "0028ef84b539ba41e9f2391d16e3cb0ba1dcc71ebf3d4e604a7f117fca74da22"
+  },
+  {
+    "name": "v8_pushrod_6_2",
+    "sha256": "11faa1661cf67ab8ba0794012c80141ac5e7ba8f63201e7db799c911b2a63dd9"
+  },
+  {
+    "name": "v8_supercharged_6_2",
+    "sha256": "9ea5146d1f80fc061c13af0e8f10ace4b0eff7a9d962d3cd8acce501b6a62f1e"
+  },
+  {
+    "name": "v8_flat_tt_4_0",
+    "sha256": "04338f08c67e46e6ef88f8b3c39f29b061e7a25cfe1e7aeafa74c3d784cd5d14"
+  },
+  {
+    "name": "v8_flat_na_4_5",
+    "sha256": "48be54c40849bc8c5d57cc190c1f6356b00a2a8b5b16a742eb1b24b1b77d810a"
+  },
+  {
+    "name": "v12_na_6_5",
+    "sha256": "976305994a227838084965232a77fa94db432d11e815e20978cd6f5d11110c44"
+  },
+  {
+    "name": "rotary_1_3",
+    "sha256": "66566d2d16ae7bf306c23a539cb12f3c61de502e373fc82365a9353d2cee371b"
+  },
+  {
+    "name": "w16_quad_8_0",
+    "sha256": "b57e8a4812435f4f1303a1ef0d13bcc06f9ca7d4c3ceb6913de9a399e2297d09"
+  },
+  {
+    "name": "i4_diesel_2_0",
+    "sha256": "3c7556424223bd2315527e1af8587a45a1a67311964d1cb5311386726fbe6e6e"
+  },
+  {
+    "name": "i6_diesel_3_0",
+    "sha256": "a206e83f51029a9d327617b0cd7a96665ffb5dc4c2dddd8efb4bc22c71d1bbc7"
+  },
+  {
+    "name": "v8_diesel_4_4",
+    "sha256": "64385d0dd5276301d30d769fbd2b34814bf956998b9b3d2da7e89a21cd593528"
+  },
+  {
+    "name": "i6_truck_diesel_6_7",
+    "sha256": "97c633dbbaf05f75d5ae14b25aeea0ced283f746e84fffb08c1cc21b9b98dc0f"
+  },
+  {
+    "name": "i4_mild_hybrid_1_5",
+    "sha256": "a07698bcff7ab292b7c7d2ac25503269dc39de3b1e0d6dda109b14d576a44f33"
+  },
+  {
+    "name": "i4_full_hybrid_2_0",
+    "sha256": "0c40e64405903640916da9da1e44dd9cfd2db52d823f45656cc37d714feedbc7"
+  },
+  {
+    "name": "i4_plugin_hybrid_2_0",
+    "sha256": "d0c0bd463fd4dadcdff9886ae7898d504d6015320890b7d7a72b62fe920b05ac"
+  },
+  {
+    "name": "ev_leaf",
+    "sha256": "971da098858d2d133c752f13ee10ff27138eb4e59737d31da79cea330266e673"
+  },
+  {
+    "name": "ev_ioniq5_rwd",
+    "sha256": "85187d698e98501f2f67f55a72a3037a1aa7d9eaff1000d21b336fb5ca631e0b"
+  },
+  {
+    "name": "ev_ioniq5_awd",
+    "sha256": "867b27ceb5b9536121973b2dc46259fc5ce2df1134f45c71d5afb586cfe4e8cf"
+  },
+  {
+    "name": "ev_taycan4s",
+    "sha256": "f6911fd4636d03d67c22687a35ab7c73524d497f8e7ed1db3f9e00db35b52fad"
+  },
+  {
+    "name": "ev_mache",
+    "sha256": "881fc4633671e90233a98725b401666409f3263ed62aa89fb51e24d4c5113e34"
+  },
+  {
+    "name": "VW 1.4 TSI EA211 150 PS I4",
+    "sha256": "622cc9c090e7cbcbd33d62cfd3bf8829c9e46f08d391c0e91a47e21f91f88dea"
+  },
+  {
+    "name": "Ford 1.5 EcoBoost 182 PS I4",
+    "sha256": "d92a31e5d0dab3c0bdfa00089b1af79b5963e42b593c40b058858107362a8168"
+  },
+  {
+    "name": "Peugeot EB2DT 1.2 PureTech 110 I3",
+    "sha256": "fb1e62ff3c069117ab69f0309692613179333d3b95ccb3fed7aada574cd8db8f"
+  },
+  {
+    "name": "PSA/BMW EP6DTS 1.6 THP (Mini Cooper S R56)",
+    "sha256": "f5957c96c11ad5c537c7233d95e206426f5b630e7a1db77cd4ee737517062bca"
+  },
+  {
+    "name": "Hyundai Gamma 1.6 T-GDI (Veloster Turbo)",
+    "sha256": "1d3ae775068b557cebec6e14a1c0e77a28826b15a5db6c106078e933a7b50d3b"
+  },
+  {
+    "name": "Hyundai Theta II 2.0 T-GDI (Sonata 2011)",
+    "sha256": "59052fe2d6b90f73a209f4984b3f4745ba68f3b7edad71bf0f48fb06323385ce"
+  },
+  {
+    "name": "GM LNF 2.0T (Cobalt SS)",
+    "sha256": "b724cf9533c7a399df511a0f4781c09dba950229cb04f0e937417d06c7467170"
+  },
+  {
+    "name": "Mazda SkyActiv 2.5T (CX-9)",
+    "sha256": "d9030cd6d7dfbe7c16d32f7d70b4a58102a989aab191afb885edbe5496288638"
+  },
+  {
+    "name": "BMW B58 3.0T I6 (M340i)",
+    "sha256": "a645601be3a7e02a72efb5c22286f6c5e61930231dfc0faa1f802183298d932b"
+  },
+  {
+    "name": "Audi 4.0 TFSI twin-turbo V8 (RS6 C7)",
+    "sha256": "f06d3582b4914371c7de310082914baeabd9f46e7954db4febbcf79929a2d8ed"
+  },
+  {
+    "name": "Porsche 996 Turbo M96/70 flat-6",
+    "sha256": "a2748f76fa66416e7c05b1f2eee0a486264b6082a7ab9280dfaca8e3e2186fa1"
+  },
+  {
+    "name": "Toyota 3S-GTE 2.0T (ST205 Celica GT-Four)",
+    "sha256": "5852e34f9605a153a04483171324aeb82b961742601f46b825c2cf06739fa9ac"
+  },
+  {
+    "name": "Nissan SR20DET 2.0T (S15 Silvia)",
+    "sha256": "11f278943b758a524904c792e721870411314b653bad1e36f302309988232436"
+  },
+  {
+    "name": "Nissan RB26DETT 2.6 twin-turbo I6",
+    "sha256": "8fbd8b75d8e98029ca80e01f589919155f06646ce0c6911a23d4d685804d8860"
+  },
+  {
+    "name": "Subaru EJ257 2.5T (WRX STI 2008)",
+    "sha256": "a981b5706c418b81c7ef3895f963925a226c0e86ff0e153bea2fbf4aaeca7436"
+  },
+  {
+    "name": "Suzuki K6A 660 turbo I3 (Jimny JB23)",
+    "sha256": "7866ba0e9e6a5db6e3820ff7e23356bc460bfc3677abdc80a3d8af3ddcbe97f5"
+  },
+  {
+    "name": "Honda S07A 660 turbo I3 (S660)",
+    "sha256": "ca664b6fded1b29b263979e14946961a4220ed4b9a447bbab4cd6a8eee905715"
+  },
+  {
+    "name": "Mercedes OM651 2.1 diesel (C220 CDI)",
+    "sha256": "3c62ecad4f54b3a9356cc12a31e6d6cb4ebc6d5e7da2d2622c9412ed0f00e76d"
+  },
+  {
+    "name": "PSA DW10 2.0 HDi 136 hp",
+    "sha256": "7ab56396c0300839db80573e9c4ccb48cf73098d08c9cdc14a35bd92f974fa73"
+  },
+  {
+    "name": "BMW M57 3.0d I6 (330d)",
+    "sha256": "059f9070fb37998767408a20d2088d5dd803f89f1fe18843b3ddf87e7a860e75"
+  },
+  {
+    "name": "Ford 6.7 Power Stroke V8 diesel (2011)",
+    "sha256": "1dd733996299fea48fa9803429051d5d092a2bc481ed651a6540c61b010dfcce"
+  },
+  {
+    "name": "Volvo D13K500 12.8 diesel I6 (truck)",
+    "sha256": "60674a435c7464c90f4525a60e558a01f9fbd15ddea86c5f89820f4767bc7253"
+  },
+  {
+    "name": "BMW S65B40 4.0 V8 (M3 E92)",
+    "sha256": "bc04d421d1af12ee070673f32713b790c36171511dff607e0b783553d0510d5c"
+  },
+  {
+    "name": "BMW S85B50 5.0 V10 (M5 E60)",
+    "sha256": "8d04da7e208269eff58d1e09a99b68d27c955a2b616538101a64860bcff757f7"
+  },
+  {
+    "name": "Honda B18C 1.8 Type R (USDM)",
+    "sha256": "17d5bf287512a545ed6b2339cc6259225d15121546c9e247de47872d2fc41110"
+  },
+  {
+    "name": "Honda F22C1 2.2 (S2000 AP2 USDM)",
+    "sha256": "a8bdb1a59f2c25c1d93a545240f709ae662e3994f2819706c9b4ee8311c42d6a"
+  },
+  {
+    "name": "Porsche 997.1 GT3 3.6 flat-6 (M97/76)",
+    "sha256": "7c41ed0f6b8ec22fcdb7e59b6a323bcf5550436af037744b8966984684a8cd1f"
+  },
+  {
+    "name": "Yamaha YZF-R1 (2009) 998 cc crossplane I4",
+    "sha256": "641e02ad9b4b6eae5455ba5a1d8f764ab631135901ebfe370b3ba2bb9cfe5ce5"
+  },
+  {
+    "name": "Ducati 1098 V-twin desmo",
+    "sha256": "96c154b4c9b2fc7a77c78282a790683075e42d8c925180b66d3c7de5ded9021b"
+  },
+  {
+    "name": "Honda K24Z 2.4 I4 (Accord 2008)",
+    "sha256": "4098ee4e2d243907ace5a80e94f40feb8acfebe2f609c704029aff4445ce42e6"
+  },
+  {
+    "name": "Toyota 2AR-FE 2.5 I4 (Camry 2010)",
+    "sha256": "0b39871fc8548a5a2e1deec8d7c37bf952d5869173254c5b6b15153dfc75f41c"
+  },
+  {
+    "name": "Nissan VQ35DE 3.5 V6 (350Z 2005)",
+    "sha256": "ffbde56269e115deb6ad5eefe7c475d36c5e315326b52ae46959fe144b9f6453"
+  },
+  {
+    "name": "GM LS1 5.7 V8 (Corvette C5 1997)",
+    "sha256": "a283975f11d6874436c2610b4c070ad62694432490a09f6f93aff7e2550a6915"
+  },
+  {
+    "name": "Chrysler 5.7 Hemi V8 (Charger R/T 2009)",
+    "sha256": "9a1cba9b6b55eab54aece9122893cb414790e2db398d49a56299d8cffcdc02b6"
+  },
+  {
+    "name": "VW Type 1 1600 dual-port flat-4 (carb)",
+    "sha256": "96d13ab65071851247c8d117b90d16284e66f8c33867156799503de2d6e5284a"
+  },
+  {
+    "name": "Mercedes M113K 5.5 SC V8 (SL55 AMG)",
+    "sha256": "37880a40c6d3fa13c42388099fd70081625dba982ac57e60772f311169bfdb6a"
+  },
+  {
+    "name": "Ford 5.4 Shelby GT500 V8 (Roots TVS 2300)",
+    "sha256": "531ed4b347de18a55d16d4b82f1c52e09c794b556c632071926a7b12c8b52227"
+  },
+  {
+    "name": "Audi 3.0 TFSI supercharged V6 (S4 B8)",
+    "sha256": "fab83c1960f3780b591fbc1faf2a64ff1fed5a697b69eba870c88553254dba87"
+  },
+  {
+    "name": "Mercedes M271 1.8 Kompressor I4 (C200K)",
+    "sha256": "2a88cc52dbba0a40a5c821ed55e952150627c57da02016be6f020ba95255c78d"
+  },
+  {
+    "name": "Subaru FA24 2.4T flat-4 (WRX 2022)",
+    "sha256": "fe7de4bf3d9dadb811012486582c2e7aff897d9add6f0b0998ad5a6093a8ed53"
+  },
+  {
+    "name": "GM LS7 7.0 V8 (Corvette Z06 C6)",
+    "sha256": "cfa3f9f2de06af90a098206233b4009f5ce1412ea4b72472900d89ba59967f2d"
+  },
+  {
+    "name": "Audi 2.5 TFSI I5 (RS3 8V)",
+    "sha256": "4b62504eb28ab87882e737f7c2710d0e6d2955bc5b921fc91a262bf6f8a4c080"
+  },
+  {
+    "name": "Ford 3.5 EcoBoost V6 (F-150 2017)",
+    "sha256": "d3809b4c47de7efe67f313989adefdaaeacfbc03c40381bff8d0ca938683da1a"
+  }
+]

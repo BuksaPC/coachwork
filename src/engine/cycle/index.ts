@@ -10,7 +10,7 @@ export { cylinderVolume, camAt, valveLift } from './valvetrain';
 /** Canonical resolved inputs: stale saved sweeps are never used after hardware edits. */
 export function cycleInputKey(values: Values): string {
   const v = resolveParams(engineParamDefs, values);
-  return JSON.stringify(Object.keys(v).sort().map(k => [k, v[k]]));
+  return JSON.stringify(['physical-model-2', Object.keys(v).sort().map(k => [k, v[k]])]);
 }
 export function simulateCycle(values: Values): DetailedDyno {
   const fast = simulateEngine(values), details = engineDetails(values), c = details.cfg;

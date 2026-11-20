@@ -1,10 +1,10 @@
-import type { ParamDef } from '../../core/params';
+import type { GroupPreset, ParamDef } from '../../core/params';
 import { designStore, ui } from '../state/app';
 import { valuesOf, withValue, type ValuesTarget } from '../state/design-ops';
 import { useStore } from '../state/store';
 
 /** ParamPanel bound to one of the design's value sets. */
-export function ValuesPanel({ defs, target, empty, id, filter, openFirst }: { defs: ParamDef[]; target: ValuesTarget; empty?: string; id?: string; filter?: (d: ParamDef) => boolean; openFirst?: number }) {
+export function ValuesPanel({ defs, target, empty, id, filter, openFirst, derived, groupPresets }: { derived?: Record<string, number>; groupPresets?: GroupPreset[]; defs: ParamDef[]; target: ValuesTarget; empty?: string; id?: string; filter?: (d: ParamDef) => boolean; openFirst?: number }) {
   const design = useStore(designStore.state, (s) => s.design);
   void ui;
   const stored = valuesOf(design, target);
@@ -20,6 +20,9 @@ export function ValuesPanel({ defs, target, empty, id, filter, openFirst }: { de
       empty={empty}
       id={id}
       openFirst={openFirst}
+      derived={derived}
+      groupPresets={groupPresets}
+      onChangeMany={(changes) => designStore.update((d) => Object.entries(changes).reduce((acc, [pid, v]) => withValue(acc, target, pid, v), d))}
       onChange={(pid, v) => designStore.update((d) => withValue(d, target, pid, v), `param:${tkey}:${pid}`)}
       onEnd={() => designStore.endCoalesce()}
     />

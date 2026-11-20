@@ -1,6 +1,7 @@
 /** Portions derived from engine-sim by AngeTheGreat (Ange Yaghi), MIT. See THIRD_PARTY_NOTICES.md. */
 import type { EngineCfg } from '../config';
 import type { PointResult } from '../sim';
+import { dieselBurnCompletion } from '../model/combustion';
 import { Gas, Pipe, valveFlow, transfer, clamp, R, CV } from './gas';
 import { cylinderVolume, camAt, valveLift, valveArea } from './valvetrain';
 import type { CyclePoint, CycleSample } from './types';
@@ -30,8 +31,10 @@ export function solvePoint(c: EngineCfg, boundary: PointResult, maxCycles = 24, 
   const n = Math.round(720 / stepDeg);
   const volumes = new Float64Array(n + 1), ai = new Float64Array(n), ae = new Float64Array(n), burn = new Float64Array(n);
   const speed = c.stroke * rpm / 30;
-  const duration = (c.fuel.diesel ? 48 + rpm / 150 : 38 + rpm / 650) / (c.fuel.diesel ? 1 : c.fuel.flame);
-  const start = c.fuel.diesel ? 360 - 8 - c.x.dieselTiming : 360 - duration * 0.48 + boundary.knockRetard - (c.timing - 0.25) * 6;
+  const duration = (c.fuel.diesel ? 49 + rpm / 150 : 30 + rpm / 700) / (c.fuel.diesel ? 1 : c.fuel.flame);
+  // Wiebe CA50 is near 46.5% of duration. Place unretarded SI CA50 near
+  // 8 degrees ATDC, not at TDC; knock retard then moves it later.
+  const start = c.fuel.diesel ? 360 - 8 - c.x.dieselTiming : 368 - duration * 0.48 + boundary.knockRetard - (c.timing - 0.25) * 6;
   for (let i = 0; i <= n; i++) {
     const deg = i * stepDeg;
     volumes[i] = cylinderVolume(c, deg);
@@ -62,13 +65,16 @@ export function solvePoint(c: EngineCfg, boundary: PointResult, maxCycles = 24, 
         const fuelMass = Math.min(fuel, cap);
         // Effective hot-gas heat release includes load-dependent dissociation/rich-charge cooling.
         // This is a global pressure correction, not a fitted rpm/engine torque curve.
-        heat = boundary.boost.fuelCut ? 0 : fuelMass * c.fuel.lhv * 1e6 * (0.91 + 0.04 * c.tune) * (c.fuel.diesel ? 1 : 1 / (1 + 0.08 * (boundary.pr - 1)));
+        // The fast mixing window combines incomplete oxidation and late-work
+        // recovery. Wiebe + p*dV already resolves the latter here: share only
+        // the oxidation half, not the entire fast-model speed loss twice.
+        heat = boundary.boost.fuelCut ? 0 : fuelMass * c.fuel.lhv * 1e6 * (0.91 + 0.04 * c.tune) * (c.fuel.diesel ? Math.sqrt(dieselBurnCompletion(c, rpm)) : 1 / (1 + 0.175 * (boundary.pr - 1)));
         cylinder.fresh = 0; // oxygen tracer now belongs to this combustion event
       }
       work += cylinder.resize(volumes[i + 1]);
       cylinder.energy += heat * burn[bi];
       const surface = Math.PI * c.bore ** 2 / 2 + 4 * cylinder.volume / c.bore;
-      const h = (60 + 14 * speed) * (cylinder.pressure / ATM) ** 0.6 * (600 / cylinder.temperature) ** 0.3;
+      const h = (c.fuel.diesel ? 140 + 14 * speed : 205 + 14 * speed ** .8) * (cylinder.pressure / ATM) ** 0.6 * (600 / cylinder.temperature) ** 0.3;
       const wallLoss = h * surface * (cylinder.temperature - 440) * dt;
       cylinder.energy -= clamp(wallLoss, -0.05 * cylinder.energy, 0.05 * cylinder.energy);
       valveFlow(inlet, plenum, feedArea * 0.85, dt);
@@ -96,9 +102,10 @@ export function solvePoint(c: EngineCfg, boundary: PointResult, maxCycles = 24, 
     prevWork = work; prevCharge = charge; previousState = state;
     if (cycles >= 3 && error < 0.01) break;
   }
-  // Reuse the fast model's full hardware-dependent FMEP, correcting its pressure-dependent term to this IMEP.
-  const imep = work / vd / 1e5;
-  const fmep = Math.max(0.05, boundary.fmepBar + 0.03 * (imep - boundary.imepBar));
+  // Share hardware friction, but replace its Chen–Flynn firing-pressure term
+  // with the pressure actually integrated here (never correct it using IMEP).
+  const pmax = Math.max(...samples.map(s => s.pressurePa)) / 1e5;
+  const fmep = Math.max(0.05, boundary.fmepBar + .0045 * (pmax - boundary.pcpBar));
   let torque = (work - fmep * 1e5 * vd) * c.cyl / (4 * Math.PI) - boundary.boost.parasiticW / (rpm * Math.PI / 30);
   torque = Math.max(0, torque);
   const mapScale = c.x.map === 'eco' ? 0.85 : c.x.map === 'sport' ? 1.03 : 1;

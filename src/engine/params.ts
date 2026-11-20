@@ -2,6 +2,7 @@
 import type { ChoiceParam, NumberParam, ParamDef, ParamValue } from '../core/params';
 
 import { customizationDefs } from './custom';
+import { detailedDefs, optionalHardware, detailedGroupPresets } from './detailed';
 import { electricParamDefs } from './electric-params';
 import { electricPresetData } from './electric-presets';
 
@@ -152,7 +153,14 @@ export const engineParamDefs: ParamDef[] = [
   choice({ id: 'hybrid.chemistry', label: 'Battery chemistry', group: 'Hybrid', default: 'nmc', options: opt('nimh:NiMH', 'lfp:Lithium iron phosphate', 'nmc:Lithium NMC', 'nca:Lithium NCA', 'lto:Lithium titanate (power)', 'solid:Solid state'), visible: hyb }),
   num({ id: 'hybrid.regen', label: 'Regen strength', group: 'Hybrid', min: 0, max: 1, step: 0.05, default: 0.6, unit: '%', displayScale: 100, visible: hyb }),
   choice({ id: 'hybrid.strategy', label: 'E-boost / charge strategy', group: 'Hybrid', default: 'assist', options: opt('assist:Max assist (e-boost)', 'balanced:Balanced', 'charge:Charge-sustaining', 'ev:EV priority'), visible: hyb }),
-  ...customizationDefs,
+  ...customizationDefs.map(def => {
+    const detail = optionalHardware[def.id];
+    if (!detail || def.kind !== 'number') return def;
+    return { ...def, auto: true, marks: detail[1].map(([value, label]) => ({ value, label })),
+      softMin: detail[1][0][0], softMax: detail[1].at(-1)![0], help: `${detail[0]} Auto follows the simple settings.`,
+      visible: def.visible };
+  }),
+  ...detailedDefs,
   // Preset calibration metadata. Kept in Values so saved preset-derived variants round-trip; never shown as controls.
   { kind: 'boolean', id: 'reference.enabled', label: 'Reference enabled', group: 'Calibration', default: false, visible: () => false },
   choice({ id: 'reference.label', label: 'Reference label', group: 'Calibration', default: 'Comparable to a custom engine', visible: () => false,
@@ -176,3 +184,6 @@ for (const def of engineParamDefs) {
   def.visible = v => v.type !== 'electric' && (!visible || visible(v));
 }
 engineParamDefs.sort((a, b) => groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group));
+
+/** One-click matched starting points per Engine-tab group. */
+export const engineGroupPresets: import('../core/params').GroupPreset[] = detailedGroupPresets;

@@ -243,3 +243,19 @@ input[type='checkbox'] { accent-color: var(--accent); }
 
 /* Detailed cycle overlays share the fast axes; dashes distinguish the solver. */
 .curve.detailed { stroke-dasharray: 7 4; stroke-width: 2.5; opacity: .8; }
+
+/* auto numbers, marks, group presets */
+.num-wrap.is-auto .slider, .num-wrap.is-auto .numeric { opacity: 0.55; }
+.numeric.auto { font-style: italic; }
+.slider-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.auto-chip { padding: 2px 8px; font-size: 11px; }
+.auto-chip.on { background: var(--accent-soft); border-color: var(--accent); }
+.marks { position: relative; height: 22px; margin: 0 7px; }
+.mark { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; background: none; border: 0; padding: 0 2px; cursor: pointer; color: var(--text-faint); font-size: 10px; line-height: 1.1; white-space: nowrap; }
+.mark .tick { width: 1px; height: 5px; background: currentColor; }
+.mark:hover, .mark.on { color: var(--accent); }
+.mark.nolabel .mark-label { display: none; }
+.mark.nolabel:hover .mark-label { display: block; position: absolute; top: 9px; background: var(--surface-3); color: var(--text); padding: 1px 4px; border-radius: 4px; z-index: 2; }
+.group-presets { padding: 0 2px 4px; }
+.chip.preset.on { background: var(--accent-soft); border-color: var(--accent); }
+.advanced-toggle { font-weight: 600; color: var(--text); white-space: nowrap; }
