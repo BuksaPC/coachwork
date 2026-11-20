@@ -16,11 +16,13 @@ export function valveProfile(s: Statics, rpm: number): ValveProfile {
   const c = s.c;
   const high = c.vvl ? smooth((rpm - c.x.vvlRpm + 250) / 500) : 0;
   const idx = c.x.customCam ? c.cam : c.vvl
-    ? Math.max(0, c.cam - 1.2) * (1 - high) + Math.min(4.5, c.cam + .7 + .5 * s.vvlArea) * high
+    ? Math.max(0, c.cam - 1.2) * (1 - high) + Math.min(4.5, c.cam + .7 * clamp(3 - c.cam, 0, 1) + .5 * s.vvlArea) * high
     : s.camIndex;
   const count = Math.ceil(c.valves / 2);
-  const diameter = c.bore * [0, .50, .37, .31][count];
-  const duration = c.x.customCam ? c.x.intakeDuration - (c.vvl ? 36 * (1 - high) : 0) : interp([188, 210, 222, 260, 284], idx);
+  const diameter = c.bore * [0, .52, .37, .31][count];
+  // Spring-supported named sport packages include a longer flank/closing event;
+  // a race high lobe is already a race profile, not another +.7 family jump.
+  const duration = c.x.customCam ? c.x.intakeDuration - (c.vvl ? 36 * (1 - high) : 0) : interp([188, 210, 222, 260, 284], idx) + (c.springs === 'stiff' || c.springs === 'race' ? 12 * Math.max(0, 1 - Math.abs(idx - 2)) : 0);
   const lift = c.x.customCam ? c.x.lift * (c.vvl ? .82 + .18 * high : 1) : c.bore * interp([.09, .11, count === 1 ? .125 : .117, .16, .18], idx) * (count === 1 ? 1.25 : 1);
   const lsa = c.x.customCam ? c.x.lsa : 114 - 2 * idx;
   const seatDuration = duration + 40;
@@ -33,7 +35,9 @@ export function valveProfile(s: Statics, rpm: number): ValveProfile {
   const ivc = Math.max(12, closing - advance);
   const exhaustSeatDuration = c.x.customCam ? c.x.exhaustDuration + 40 - (c.vvl ? 36 * (1 - high) : 0) : seatDuration;
   const overlap = Math.max(0, (seatDuration + exhaustSeatDuration) / 2 - 2 * lsa - advance * (c.vvt === 'both' ? 1.5 : .4));
-  const curtain = count * Math.PI * diameter * lift * .68 * (count === 1 ? .835 : 1);
+  // A large single inlet needs some shrouding allowance, not the old 16.5%
+  // curtain derate on top of its smaller valve diameter.
+  const curtain = count * Math.PI * diameter * lift * .68 * (count === 1 ? .90 : 1);
   const throat = count * Math.PI * (diameter * .88) ** 2 / 4;
   const effectiveArea = Math.min(curtain, throat) * .72 * (duration / 220) ** .3;
   return { diameter, lift, duration, ivc, overlap, effectiveArea };
@@ -69,7 +73,7 @@ export function volumetricEfficiency(s: Statics, rpm: number): number {
   // Rotary ports have no poppet closing event; diesel inlet timing is short to
   // preserve effective compression and is not a gasoline high-overlap lobe.
   if (!c.x.customCam && !c.vvl && c.springs === 'stock' && c.valvetrain !== 'desmo' && !s.rotary)
-    filling *= 1 - .09 * smooth(c.cam - 1) * smooth((rpm / s.floatLimit - .6) / .2); // spring deflection before full valve float
+    filling *= 1 - .09 * smooth(c.cam - 1) * smooth((rpm / s.floatLimit - .55) / .2); // spring deflection before full valve float
   if (s.rotary) filling = .925;
   if (c.valves === 2 && !s.rotary) filling -= .025 + .000032 * p.overlap * p.overlap;
   if (s.diesel) filling = .98 / (1 + (speed / 30) ** 4);
@@ -84,7 +88,7 @@ export function volumetricEfficiency(s: Statics, rpm: number): number {
   // inlet curtain area alone would miss its high-speed exhaust choking.
   if (c.valves === 3) {
     const exhaustMach = speed / (500 * .72 * .31 ** 2);
-    filling /= 1 + Math.max(0, exhaustMach - .30) ** 2;
+    filling /= 1 + 2 * Math.max(0, exhaustMach - .30) ** 2;
   }
   // intake tuning
   const g1 = c.intake === 'carbs' ? 0.07 : 0.09;
@@ -92,7 +96,11 @@ export function volumetricEfficiency(s: Statics, rpm: number): number {
   const l1 = Math.log(Math.max(100, rpm) / s.rpmRes) / 0.28;
   const l2 = Math.log(Math.max(100, rpm) / (s.rpmRes * 0.55)) / 0.25;
   const shortWave = .19 * (c.vvl ? .14 : 1) * smooth((.25 - c.runner) / .10) * smooth((p.duration - 235) / 35) * Math.exp(-.5 * l1 * l1);
-  const fres = 1 + shortWave + g1 * plQ * (Math.exp(-0.5 * l1 * l1) + 0.45 * Math.exp(-0.5 * l2 * l2)) - 0.025;
+  // Independent runners retain a weak upper acoustic mode; switched profiles
+  // lose its phase coherence across the lobe transition.
+  const itbWave = c.intake === 'itb' && !c.vvl
+    ? .02 * smooth((p.duration - 220) / 40) * Math.exp(-.5 * (Math.log(Math.max(100, rpm) / (s.rpmRes * 1.35)) / .22) ** 2) : 0;
+  const fres = 1 + shortWave + itbWave + g1 * plQ * (Math.exp(-0.5 * l1 * l1) + 0.45 * Math.exp(-0.5 * l2 * l2)) - 0.025;
   const filt = pick({ paper: 0.985, foam: 0.992, cone: 0.996, none: 1 }, c.filter, 0.985) * (c.intake === 'single' ? 0.985 : 1);
   let fintake = filt;
   // Dynamic pressure losses scale with velocity squared (diameter to the fourth).

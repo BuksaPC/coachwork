@@ -48,7 +48,7 @@ export function statics(c: EngineCfg): Statics {
   const strokeEq = rotary ? 0.09 : c.stroke;
   const vdM3 = c.dispL / 1000;
   const iv = clamp(Math.ceil(c.valves / 2), 1, 3);
-  const areaRatio = rotary ? 0.34 : iv * Math.pow([0.5, 0.37, 0.31][iv - 1], 2);
+  const areaRatio = rotary ? 0.34 : iv * Math.pow([0.52, 0.37, 0.31][iv - 1], 2);
   const liftFactor = !rotary && c.x.customCam ? Math.sqrt(c.x.lift / 0.01) : 1;
   const camIndex = effectiveCamIndex(c);
   const diScavenging = c.turbos > 0 && !diesel && !rotary && c.vvt !== 'none'

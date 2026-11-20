@@ -1,6 +1,7 @@
 /** Portions derived from engine-sim by AngeTheGreat (Ange Yaghi), MIT. See THIRD_PARTY_NOTICES.md. */
 import type { EngineCfg } from '../config';
 import type { PointResult } from '../sim';
+import { dieselBurnCompletion } from '../model/combustion';
 import { Gas, Pipe, valveFlow, transfer, clamp, R, CV } from './gas';
 import { cylinderVolume, camAt, valveLift, valveArea } from './valvetrain';
 import type { CyclePoint, CycleSample } from './types';
@@ -64,7 +65,10 @@ export function solvePoint(c: EngineCfg, boundary: PointResult, maxCycles = 24, 
         const fuelMass = Math.min(fuel, cap);
         // Effective hot-gas heat release includes load-dependent dissociation/rich-charge cooling.
         // This is a global pressure correction, not a fitted rpm/engine torque curve.
-        heat = boundary.boost.fuelCut ? 0 : fuelMass * c.fuel.lhv * 1e6 * (0.91 + 0.04 * c.tune) * (c.fuel.diesel ? 1 : 1 / (1 + 0.175 * (boundary.pr - 1)));
+        // The fast mixing window combines incomplete oxidation and late-work
+        // recovery. Wiebe + p*dV already resolves the latter here: share only
+        // the oxidation half, not the entire fast-model speed loss twice.
+        heat = boundary.boost.fuelCut ? 0 : fuelMass * c.fuel.lhv * 1e6 * (0.91 + 0.04 * c.tune) * (c.fuel.diesel ? Math.sqrt(dieselBurnCompletion(c, rpm)) : 1 / (1 + 0.175 * (boundary.pr - 1)));
         cylinder.fresh = 0; // oxygen tracer now belongs to this combustion event
       }
       work += cylinder.resize(volumes[i + 1]);

@@ -13,11 +13,24 @@ function fuelCapacity(c: EngineCfg): { injector: number; pump: number } {
   return { injector, pump: c.x.pump / 3600 * fuelDensity(c) };
 }
 
+/** Mixing/late-work window. Stroke already enters through piston speed, so
+ * bore adds only a sublinear mixing-length correction, not a second size penalty. */
+export function dieselBurnCompletion(c: EngineCfg, rpm: number): number {
+  const window = 16.45 * Math.pow(.085 / c.bore, .4);
+  return 1 / (1 + (c.stroke * rpm / 30 / window) ** 6);
+}
+
 /** Knock-limited fuel-air cycle and smoke / pressure limited diesel heat release. */
 export function combustionAt(s: Statics, rpm: number, boost: BoostPoint, dens: number, ve: number, mdotAir: number) {
   const c = s.c, fuel = c.fuel, t3 = boost.t3;
-  // mixture
-  const phiRaw = (s.diesel ? 0.72 : 1) * c.mixture / c.x.lambda;
+  // Inferred road injection schedule, before the independent smoke/PCP caps.
+  // Low-CR common-rail VGT packages use more of the oxygen reserve. A large,
+  // cooler bowl needs more excess air to mix the same diffusion flame cleanly.
+  // VGT is a package/policy proxy here, not a turbine-generated torque bonus.
+  const lowCompression = smooth((17 - c.cr) / 1.4);
+  const oxygenUse = clamp(1 + lowCompression * (.15 * Number(c.x.vgt)
+    - 1.7 * Math.max(0, c.bore / .085 - 1)), .2, 1.15);
+  const phiRaw = (s.diesel ? .72 * oxygenUse : 1) * c.mixture / c.x.lambda;
   const compressionPressure = boost.pr * P0 / 1e5 * c.cr ** 1.35;
   const smokePhi = .85 * Math.pow(c.x.rail / 1800, .15);
   const pressurePhi = .72 * Math.max(0, 220 / compressionPressure - 1) / .45;
@@ -44,8 +57,11 @@ export function combustionAt(s: Statics, rpm: number, boost: BoostPoint, dens: n
     // Phased DI can purge hot residuals during overlap without carrying fuel
     // into the exhaust. Under boost this removes the low-speed residual-gas
     // knock penalty, not the compression/boost octane demand itself. No travel,
-    // no pressure head, or port injection retains the original penalty.
-    const residual = 1 - s.diScavenging * smooth((boost.pr - 1) / 0.5);
+    // no pressure head, or port injection retains the original turbo penalty.
+    // A PD blower maintains an intake pressure head without exhaust drive
+    // backpressure, so even a fixed/port-injected head has less hot reversion.
+    const purge = c.scType === 'twinscrew' || c.scType === 'roots' ? .7 : s.diScavenging;
+    const residual = 1 - purge * smooth((boost.pr - 1) / 0.5);
     const lowRpm = 4 * clamp((3500 - rpm) / 2500, 0, 1) * residual - 2 * clamp((rpm - 5000) / 4000, 0, 1);
     let ronReq = 90 + 5.05 * (c.cr - 10) + 17 * Math.log(boost.pr) + 0.12 * (t3 - 318) + 120 * (c.bore - 0.085) + lowRpm - 30 * (phi - 1) + 9 * (c.timing - 0.25);
     if (s.rotary) ronReq -= 8;
@@ -75,8 +91,7 @@ export function combustionAt(s: Statics, rpm: number, boost: BoostPoint, dens: n
   const rpmComb = s.rotary ? 11500 : (1050 / c.bore) * fuel.flame * (1 + 0.04 * (c.valves - 2));
   // Diesel heat release is mixing-limited: a slightly shorter useful burn
   // window rolls off high-speed power without derating low-speed torque.
-  const dieselWindow = 18 * Math.pow(.085 / c.bore, 1.3);
-  const fc = s.diesel ? 1 / (1 + (s.strokeEq * rpm / 30 / dieselWindow) ** 6) : 1 / (1 + Math.pow(rpm / (1.30 * rpmComb), 6));
+  const fc = s.diesel ? dieselBurnCompletion(c, rpm) : 1 / (1 + Math.pow(rpm / (1.30 * rpmComb), 6));
   const sparkF = s.diesel ? 1 : 1 - pick({ distributor: 0.09, coil_on_plug: 0, wasted_spark: 0.035 }, c.x.coil, 0) * smooth((rpm - 3500) / 5000) * Math.min(2, boost.pr);
   const tuneF = (0.93 + 0.07 * c.tune) * sparkF;
   const etaI = eOtto * eRel * ft * fc * tuneF;

@@ -47,7 +47,13 @@ export function boostAt(s: Statics, rpm: number, mdot0: number, hardwareEnvelope
     const exhaustJ = 1120 * egt * .74;
     const assistW = c.x.eAssist * 1000 * (1 - smooth((rpm - 1800) / 2200));
     const shaftDrag = 700 * (c.turboD / .05) ** 2 * bearingDrag(c) * (c.x.billet ? .96 : 1);
-    const reserve = s.diesel ? (c.x.vgt ? .98 : .90) : c.fuel.ron >= 105 ? 1 : (.735 * (1 + .15 * smooth(c.cam - 1))) * (c.turboD < .038 ? Math.pow(.038 / .05, .7) * Math.pow(.038 / c.turboD, 2.2) : Math.pow(c.turboD / .05, .7));
+    // Sequential road plumbing/transfer reserves some combined wheel capacity.
+    // A high-boost switched-lobe road package uses more speed-line headroom than
+    // the conservative base road schedule. Neither changes nominal map geometry.
+    const reserve = s.diesel ? (c.x.vgt ? .98 : .90) : c.fuel.ron >= 105 ? 1
+      : .735 * (1 + .15 * smooth(c.cam - 1)) * (c.turboD < .038 ? Math.pow(.038 / .05, .7) * Math.pow(.038 / c.turboD, 2.2) : Math.pow(c.turboD / .05, .7))
+        * (c.asp === 'sequential' ? .72 : 1)
+        * (1 + .16 * Number(c.vvl) * smooth((c.boost - 1.3) / .3) * (1 - smooth(c.cam - 1)));
     // Road governor reserves surge/shaft-speed headroom; it is not extra
     // compressor geometry. The export's hardware envelope bypasses this policy.
     const speedReserve = 1 + 1.3 * clamp((.04 - c.turboD) / .01, 0, 1) * Math.max(0, (1 + targetBoost * 1e5 / P0) - 2) ** 2;
@@ -74,8 +80,16 @@ export function boostAt(s: Statics, rpm: number, mdot0: number, hardwareEnvelope
     let lo = 1, hi = 16;
     for (let i = 0;i < 20;i++) { const p = (lo + hi) / 2, q = at(p); if (q.wt >= q.wc) lo = p; else hi = p; }
     const available = lo;
+    // Road maximum-speed lines curve toward choke as pressure head increases.
+    // Candidate corrected mass comes from this engine, not a fixed taper rpm.
+    // Race/hardware-envelope queries retain the unrestricted choke assumption.
     let a = 1, b = 6;
-    for (let i = 0;i < 18;i++) { const p = (a + b) / 2; if (at(p).corrected < cap * (1 - .025 * (p - 1))) a = p; else b = p; }
+    for (let i = 0; i < 18; i++) {
+      const p = (a + b) / 2;
+      const mapFraction = hardwareEnvelope || c.fuel.ron >= 105 ? 1 - .025 * (p - 1)
+        : Math.sqrt(Math.max(0, 1 - ((p - 1) / 3.5) ** 2));
+      if (at(p).corrected < cap * mapFraction) a = p; else b = p;
+    }
     const responseArea = nozzle * (c.x.vgt ? .52 + .48 * smooth((rpm - 2200) / 1800) : 1);
     const droop = .06 * Math.max(0, (s.diesel ? 3 : 1.5) - mdot0 / Math.max(.001, responseArea)) * Math.exp(-assistW / 2000);
     const regulated = 1 + (prMax - 1) * (1 - droop);
@@ -102,15 +116,23 @@ export function boostAt(s: Statics, rpm: number, mdot0: number, hardwareEnvelope
       const cap = 0.26 * Math.pow(c.turboD / 0.05, 2.1);
       scPR = 1 + (scPR - 1) / (1 + Math.pow(mdot0 / cap / 1.2, 3));
     } else {
-      const flowEng = (s.vdM3 / 2) * 0.95; // m3 per rev of crank at VE~0.95
-      const rf = (c.blowerL / 1000) * c.blowerRatio / flowEng;
-      let pr = rf * 0.95 * 1.08;
-      for (let i = 0;i < 4;i++) {
-        const eta = clamp(0.97 - 0.1 * (pr - 1) - (0.08 * (pr - 1) * 1000) / Math.max(rpm, 500), 0.4, 0.97);
-        pr = rf * eta * 1.1;
+      // Inlet displacement is a MASS supply. Compare it with this point's
+      // cylinder demand, then close pressure using the cooled outlet density.
+      // A fixed .95 VE missed the pressure recovery when engine VE fell.
+      const rho = P0 / (RGAS * ambient);
+      const supply = c.blowerL / 1000 * c.blowerRatio * rpm / 60 * rho;
+      etaC = tw ? .78 : clamp(.43 + .23 * Math.log(c.blowerL), .38, .72);
+      const icBase = c.ic === 'air_air' ? Math.min(.85, .5 + .22 * Math.min(c.icSize, 1.8) ** .7)
+        : c.ic === 'water_air' ? Math.min(.88, .55 + .2 * Math.min(c.icSize, 1.8) ** .7) : 0;
+      const ic = clamp(icBase * c.x.icEfficiency, 0, .95);
+      let pr = Math.min(prMax, Math.max(1, supply / Math.max(1e-6, mdot0)));
+      for (let i = 0; i < 8; i++) {
+        const leakage = clamp((tw ? .99 : .97) - (tw ? .06 : .10) * (pr - 1) - (tw ? .04 : .08) * (pr - 1) * 1000 / Math.max(rpm, 500), .4, .99);
+        const tempRatio = 1 + (pr ** .286 - 1) / etaC * (1 - ic);
+        const next = clamp(supply * leakage / Math.max(1e-6, mdot0) * tempRatio, 1, prMax);
+        pr = (pr + next) / 2;
       }
-      scPR = clamp(pr, 1, prMax);
-      etaC = tw ? 0.73 : clamp(.43 + .23 * Math.log(c.blowerL), .38, .72);
+      scPR = pr;
     }
   }
   let pr: number;

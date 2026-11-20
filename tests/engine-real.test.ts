@@ -39,21 +39,6 @@ describe('modern turbo engines reach their torque plateau at the published rpm',
 //   kW / Nm : peak output outside +-10 %      band : torque below 85 % of rated peak somewhere in the published
 //   peak-torque band      rpm : peak-power rpm more than 12 % from published      mech : mechanical-limit warning
 const KNOWN_GAPS: Record<string, string[]> = {
-  "Toyota 2JZ-GTE 3.0 I6 (US Supra)": [
-    "rpm"
-  ],
-  "Honda K20C1 2.0T (Civic Type R FK8)": [
-    "rpm"
-  ],
-  "BMW S58 3.0 twin-turbo I6 (M3 Competition)": [
-    "rpm"
-  ],
-  "VW 2.0 TDI EA288 150 PS": [
-    "rpm"
-  ],
-  "VW 1.4 TSI EA211 150 PS I4": [
-    "rpm"
-  ],
   "Ford 1.5 EcoBoost 182 PS I4": [
     "Nm",
     "rpm"
@@ -71,9 +56,6 @@ const KNOWN_GAPS: Record<string, string[]> = {
   "Porsche 996 Turbo M96/70 flat-6": [
     "rpm"
   ],
-  "Toyota 3S-GTE 2.0T (ST205 Celica GT-Four)": [
-    "rpm"
-  ],
   "Suzuki K6A 660 turbo I3 (Jimny JB23)": [
     "kW",
     "Nm",
@@ -88,9 +70,6 @@ const KNOWN_GAPS: Record<string, string[]> = {
   ],
   "PSA DW10 2.0 HDi 136 hp": [
     "kW"
-  ],
-  "Ford 6.7 Power Stroke V8 diesel (2011)": [
-    "Nm"
   ],
   "Volvo D13K500 12.8 diesel I6 (truck)": [
     "kW",
@@ -108,10 +87,6 @@ const KNOWN_GAPS: Record<string, string[]> = {
   ],
   "Subaru FA24 2.4T flat-4 (WRX 2022)": [
     "Nm"
-  ],
-  "GM LS7 7.0 V8 (Corvette Z06 C6)": [
-    "kW",
-    "rpm"
   ],
   "Ford 3.5 EcoBoost V6 (F-150 2017)": [
     "kW",

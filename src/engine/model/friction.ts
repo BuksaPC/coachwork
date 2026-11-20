@@ -17,7 +17,9 @@ export function fmepBar(s: Statics, rpm: number, pmaxBar: number): number {
   const rodF = s.rotary ? 1 : clamp(1 + 0.018 * (1.74 - c.rodRatio), 0.95, 1.08);
   // Oil entrainment becomes appreciable at high piston speeds. Scavenging
   // removes that loss progressively, not a constant percentage of brake power.
-  const windage = c.lube === 'dry' ? -sp * sp * (0.00018 + 0.0015 * smooth((sp - 18) / 8)) : (.0012 + .0012 * smooth((c.bore - .086) / .015)) * sp * sp * smooth((sp - 14) / 8) * clamp((c.stroke - .07) / .02, 0, 1);
+  // Bore-dependent entrainment is a smaller correction to the Sp² film term;
+  // charging the full old large-bore penalty here counted it nearly twice.
+  const windage = c.lube === 'dry' ? -sp * sp * (0.00018 + 0.0015 * smooth((sp - 18) / 8)) : (.0012 + .0006 * smooth((c.bore - .086) / .015)) * sp * sp * smooth((sp - 14) / 8) * clamp((c.stroke - .07) / .02, 0, 1);
   return Math.max(0.05, (f0 + (0.035 * sp + 0.0013 * sp * sp) * dieselK + windage) * k * kp * pistonF * oilF * ringF * rodF + 0.0045 * pmaxBar);
 }
 
