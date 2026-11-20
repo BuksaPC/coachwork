@@ -109,7 +109,7 @@ meshes or `PanelInfo`, the exporter filters them before creating slots, parts, n
 |---|---|
 | double_wishbone | 2 lower + 2 upper links + tie rod / toe link (5 constraints → 1 DOF: travel) |
 | multilink | 2 upper links, lower lateral link, lower leading link from the brake-arm node, toe link |
-| macpherson | lower wishbone + a long, high upper link standing in for the strut slider (no rails needed) |
+| macpherson | lower wishbone (A-arm); the knuckle's upper node is a vanilla `slidenodes` entry on a `rails` strut axis between two body-fixed nodes (tower top and a lower mount); spring/damper along the axis. Static camber/caster are baked into the knuckle, `$camber`/`$caster` adjust the lower-arm links |
 | pushrod | double wishbone; pushrod to a bell crank pivoting on a body axis; spring/damper inboard and horizontal |
 | torsion_beam | knuckle rigid with a trailing arm hinged on two body pivots; twist beam = torsionbar between the arms |
 | solid_axle_coil | rigid housing joining both knuckles + diff node; 2 trailing links, central upper link, panhard (3-link: heave + roll) |
@@ -377,7 +377,7 @@ bolt-on panels have mounts, and glass maps to the body or to its panel. Full pro
   removed panels get none. Format details unverified in game (see Verify in game 14).
 - **Active wing**: spoiler/wing fixtures have an `active` param (none, speed-raise, airbrake) that turns the trailing
   mount beams into hydros driven by electrics, with a `$wingtravel_<id>` tuning variable.
-- **MacPherson**: approximated without rails.
+- **MacPherson**: real `rails` + `slidenodes`; the simulator implements the slidenode as a penalty spring onto the rail (nearest segment, clamped at the ends).
 - **Leaf springs**: approximated by links + coil-rate spring + roll torsionbar.
 - **Simulator**: no differential (constant per-wheel torque) and a simplified tyre, so drive tests are qualitative.
   The ride-height trim relies on it.

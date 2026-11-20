@@ -437,8 +437,17 @@ export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: 
     }
   };
   const localAxle: 'F' | 'R' = ctx.layout.enginePlacement === 'front' ? 'F' : 'R';
+  // optional high/low range box (vanilla rangeBox) between the gearbox and the transfer case / propshaft
+  const c = ctx.chassis;
+  const offroad = [c['front.suspension'], c['rear.suspension']].some((t) => t === 'solid_axle_coil' || t === 'solid_axle_leaf');
+  let gbOut = 'gearbox';
+  if (d['transfer.lowRange'] === true && (drive === 'AWD' || offroad)) {
+    vr('$rangebox_low', ':1', d['transfer.lowRatio'] as number, 2, 4, 'Low Range Ratio', 'Extra reduction in low range (high range = 1:1)', { stepDis: 0.05 });
+    rows.push(['rangeBox', 'rangebox', 'gearbox', 1, { uiName: 'Range Box', gearRatios: ['$rangebox_low', 1], friction: 2, dynamicFriction: 0.0004, torqueLossCoef: 0.01, defaultVirtualInertia: 0.1 }]);
+    gbOut = 'rangebox';
+  }
   if (drive === 'AWD') {
-    diff('centre', 'transfercase', 'gearbox', 1, 1);
+    diff('centre', 'transfercase', gbOut, 1, 1);
     const rearInput = localAxle === 'R' ? 'transfercase' : 'driveshaft_R';
     const frontInput = localAxle === 'F' ? 'transfercase' : 'driveshaft_F';
     if (localAxle === 'F') rows.push(['shaft', 'driveshaft_R', 'transfercase', 1, { uiName: 'Rear Propshaft', friction: 1, electricsName: 'driveshaft_R' }]);
@@ -448,12 +457,12 @@ export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: 
     shafts('F', 'differential_F');
     shafts('R', 'differential_R');
   } else if (drive === 'FWD') {
-    if (localAxle !== 'F') rows.push(['shaft', 'driveshaft_F', 'gearbox', 1, { uiName: 'Front Propshaft', friction: 1, electricsName: 'driveshaft_F' }]);
-    diff('front', 'differential_F', localAxle === 'F' ? 'gearbox' : 'driveshaft_F', 1, '$finaldrive');
+    if (localAxle !== 'F') rows.push(['shaft', 'driveshaft_F', gbOut, 1, { uiName: 'Front Propshaft', friction: 1, electricsName: 'driveshaft_F' }]);
+    diff('front', 'differential_F', localAxle === 'F' ? gbOut : 'driveshaft_F', 1, '$finaldrive');
     shafts('F', 'differential_F');
   } else {
-    if (localAxle !== 'R') rows.push(['shaft', 'driveshaft_R', 'gearbox', 1, { uiName: 'Rear Propshaft', friction: 1, electricsName: 'driveshaft_R' }]);
-    diff('rear', 'differential_R', localAxle === 'R' ? 'gearbox' : 'driveshaft_R', 1, '$finaldrive');
+    if (localAxle !== 'R') rows.push(['shaft', 'driveshaft_R', gbOut, 1, { uiName: 'Rear Propshaft', friction: 1, electricsName: 'driveshaft_R' }]);
+    diff('rear', 'differential_R', localAxle === 'R' ? gbOut : 'driveshaft_R', 1, '$finaldrive');
     shafts('R', 'differential_R');
   }
   part.data.powertrain = rows;
