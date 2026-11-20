@@ -3,6 +3,7 @@ import { DetailedDynoPanel } from '../components/DetailedDyno';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { EngineSpec } from '../../core/contracts';
 import { ENGINE_PRESETS, engineParamDefs, simulateEngine } from '../../engine';
+import { engineGroupPresets } from '../../engine/params';
 import * as engineMod from '../../engine';
 import { drivetrainParamDefs } from '../../beamng';
 import { bodyParamDefs } from '../../body';
@@ -160,7 +161,7 @@ export function EngineTab() {
         </button>
       </div>
       {spec && <SoundPreview spec={spec} values={variant.values} />}
-      <ValuesPanel defs={engineParamDefs} target={{ kind: 'engine', id: variant.id }} id="engine-params" openFirst={2} />
+      <ValuesPanel defs={engineParamDefs} target={{ kind: 'engine', id: variant.id }} id="engine-params" openFirst={2} derived={spec?.derived} groupPresets={engineGroupPresets} />
     </div>
   );
 }
