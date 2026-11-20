@@ -11,12 +11,12 @@ export const PREVIEW_H = 192;
  * Software rasteriser: z-buffer, Gouraud lambert shading, sky gradient, 3/4 front view (camera front-left, above).
  * Opaque meshes first, then translucent ones blended without depth write. Returns PNG bytes.
  */
-export function renderPreview(built: BuiltCar, width = PREVIEW_W, height = PREVIEW_H): Uint8Array {
-  const rgb = renderPreviewRgb(built.meshes, built.design.paint, width, height);
+export function renderPreview(built: BuiltCar, width = PREVIEW_W, height = PREVIEW_H, view?: [number, number, number]): Uint8Array {
+  const rgb = renderPreviewRgb(built.meshes, built.design.paint, width, height, view);
   return encodePng(width, height, rgb);
 }
 
-export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['paint'], W: number, H: number): Uint8Array {
+export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['paint'], W: number, H: number, view: [number, number, number] = [0.75, -1, 0.42]): Uint8Array {
   const img = new Float32Array(W * H * 3);
   // sky gradient + ground tone
   for (let y = 0; y < H; y++) {
@@ -34,7 +34,7 @@ export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['
   // camera direction: from front (-y), left (+x), above
   const az = (-35 * Math.PI) / 180 + Math.PI; // yaw measured so the camera sits at -y, +x
   void az;
-  const dir: [number, number, number] = norm([0.75, -1, 0.42]);
+  const dir: [number, number, number] = norm(view);
   const fov = (28 * Math.PI) / 180;
   const dist = (radius / Math.sin(fov / 2)) * 0.62;
   const eye: [number, number, number] = [cx + dir[0] * dist, cy + dir[1] * dist, cz + dir[2] * dist];

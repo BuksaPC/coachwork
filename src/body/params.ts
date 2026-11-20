@@ -361,7 +361,8 @@ const PRESETS: Record<string, Values> = {
     'nose.fenderPeak': 0, 'nose.hoodBulge': 0, 'nose.grilleSize': 0, 'nose.intakeSize': 0,
     'cabin.aPillar': 0.65, 'cabin.windscreenAngle': 65, 'cabin.roofLength': 0.8,
     'sides.beltline': 0.5, 'sides.charHeight': 0.24, 'sides.sillHeight': 0.12, 'sides.sideIntake': 0.05,
-    'rear.deckHeight': 0.92, 'rear.tailType': 'notchback', 'rear.haunch': 0,
+    'rear.deckHeight': 0.82, 'rear.tailType': 'fastback', 'rear.haunch': 0, 'rear.tailHeight': 0.3,
+    'rear.taper': 0.5, 'rear.tailLength': 1.3, 'rear.tailDrop': 0.4, 'rear.deckLength': 0.2, 'rear.bluntness': 0.3,
     'under.diffuserAngle': 4, 'under.frontLip': 0.03
   },
   buggy: {
@@ -387,7 +388,7 @@ const PRESETS: Record<string, Values> = {
     'size.frontOverhang': 0.65, 'size.trackFront': 1.7, 'size.trackRear': 1.7, 'size.rideHeight': 0.13,
     'cabin.aPillar': 0.85, 'cabin.roofLength': 0.85, 'cabin.windscreenAngle': 72,
     'nose.planTaper': 0.36, 'nose.hoodSlope': 3, 'nose.height': 0.38, 'nose.faceLean': 5,
-    'engineBay.hoodHeightFront': 0.3, 'engineBay.hoodHeightCowl': 0.3,
+    'engineBay.hoodHeightFront': 0.02, 'engineBay.hoodHeightCowl': 0.06, 'engineBay.bulge': 0.1,
     'sides.beltline': 0.57, 'sides.charHeight': 0.3, 'sides.sillHeight': 0.15,
     'rear.deckHeight': 0.55, 'rear.tailType': 'notchback', 'under.diffuserAngle': 0
   },
