@@ -143,6 +143,11 @@ export function simulateLoaded(lv: LoadedVehicle, opt: SimOptions): SimResult {
     .filter((t) => t.ids.every((id) => index.has(id)))
     .map((t) => ({ n: t.ids.map((id) => index.get(id)!) as [number, number, number, number], k: t.k, c: t.c, phi0: 0, prev: 0 }));
 
+  // ---- slidenodes: a node constrained to a rail (chain of segments through the rail's link nodes) ----
+  const slides = lv.slidenodes
+    .filter((sn) => lv.rails[sn.rail] && index.has(sn.node) && lv.rails[sn.rail].links.length >= 2 && lv.rails[sn.rail].links.every((id) => index.has(id)))
+    .map((sn) => ({ p: index.get(sn.node)!, rail: lv.rails[sn.rail].links.map((id) => index.get(id)!), k: Math.min(sn.spring, 3e6), c: 300 }));
+
   // ---- wheels ----
   const wheels = lv.wheels
     .filter((w) => index.has(w.node1) && index.has(w.node2))
@@ -265,6 +270,8 @@ export function simulateLoaded(lv: LoadedVehicle, opt: SimOptions): SimResult {
       t.prev = phi;
       dihedralForces(x, f, t.n, t.k * d + t.c * w);
     }
+    // slidenodes
+    for (const sl of slides) slideForces(sl, x, v, f);
     // wheels
     for (const wh of wheels) wheelForces(wh, x, v, f, step >= driveFrom ? opt.driveTorque ?? 0 : 0, opt.brakes === true, DT);
     // ground
@@ -361,6 +368,67 @@ export function simulateLoaded(lv: LoadedVehicle, opt: SimOptions): SimResult {
     finalPositions: new Map(ids.map((id, i) => [id, [x[i * 3], x[i * 3 + 1], x[i * 3 + 2]] as Vec3]))
   };
   return res;
+}
+
+/** Penalty constraint pulling a node onto its rail (nearest segment, clamped to the ends); reaction goes to the segment's nodes. */
+function slideForces(sl: { p: number; rail: number[]; k: number; c: number }, x: Float64Array, v: Float64Array, f: Float64Array): void {
+  const p = sl.p * 3;
+  let best = Infinity,
+    bt = 0,
+    ba = 0,
+    bb = 0;
+  for (let s = 0; s + 1 < sl.rail.length; s++) {
+    const a = sl.rail[s] * 3,
+      b = sl.rail[s + 1] * 3;
+    const ax = x[b] - x[a],
+      ay = x[b + 1] - x[a + 1],
+      az = x[b + 2] - x[a + 2];
+    const l2 = ax * ax + ay * ay + az * az || 1e-12;
+    const t = Math.min(1, Math.max(0, ((x[p] - x[a]) * ax + (x[p + 1] - x[a + 1]) * ay + (x[p + 2] - x[a + 2]) * az) / l2));
+    const ex = x[p] - (x[a] + t * ax),
+      ey = x[p + 1] - (x[a + 1] + t * ay),
+      ez = x[p + 2] - (x[a + 2] + t * az);
+    const d = ex * ex + ey * ey + ez * ez;
+    if (d < best) {
+      best = d;
+      bt = t;
+      ba = a;
+      bb = b;
+    }
+  }
+  const a = ba,
+    b = bb,
+    t = bt;
+  const ax = x[b] - x[a],
+    ay = x[b + 1] - x[a + 1],
+    az = x[b + 2] - x[a + 2];
+  const al = Math.hypot(ax, ay, az) || 1;
+  const ux = ax / al,
+    uy = ay / al,
+    uz = az / al;
+  const ex = x[p] - (x[a] + t * ax),
+    ey = x[p + 1] - (x[a + 1] + t * ay),
+    ez = x[p + 2] - (x[a + 2] + t * az);
+  // velocity relative to the rail point, with the sliding (axial) component removed
+  let rx = v[p] - ((1 - t) * v[a] + t * v[b]),
+    ry = v[p + 1] - ((1 - t) * v[a + 1] + t * v[b + 1]),
+    rz = v[p + 2] - ((1 - t) * v[a + 2] + t * v[b + 2]);
+  const ra = rx * ux + ry * uy + rz * uz;
+  rx -= ra * ux;
+  ry -= ra * uy;
+  rz -= ra * uz;
+  const Fx = -(sl.k * ex + sl.c * rx),
+    Fy = -(sl.k * ey + sl.c * ry),
+    Fz = -(sl.k * ez + sl.c * rz);
+  f[p] += Fx;
+  f[p + 1] += Fy;
+  f[p + 2] += Fz;
+  f[a] -= (1 - t) * Fx;
+  f[a + 1] -= (1 - t) * Fy;
+  f[a + 2] -= (1 - t) * Fz;
+  f[b] -= t * Fx;
+  f[b + 1] -= t * Fy;
+  f[b + 2] -= t * Fz;
 }
 
 type Wheel = {

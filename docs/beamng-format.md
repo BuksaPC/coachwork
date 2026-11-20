@@ -364,8 +364,11 @@ Assumptions that could not be confirmed without BeamNG:
     (https://documentation.beamng.com/modding/vehicle/sections/torsionhydros/): `["id1:","id2:","id3:","id4:"]`,
     `factor` in rad, `inputSource` `steering`, e.g. `["st2r","st2l","st3l","st1ll", {"factor":-0.57,"steeringWheelLock":570,…}]`.
     It is only usable if BeamNG tracks angles beyond ±π; check that before using it for a ±495° steering wheel.
-16. **MacPherson approximation**: the strut slider is a long high upper link (no rails/slidenodes). Check the camber
-    curve and that nothing binds at full travel.
+16. **MacPherson rails/slidenodes**: `rails` is written as an object `{"strutrail_FL": {"links:": [bottomMount, topMount], "looped": false, "capped": true}}`
+    and `slidenodes` as `["nodeID","railName","attached","fixToRail","tolerance","spring","strength","capStrength"]` with spring 2.5e6, strength/capStrength FLT_MAX
+    (column names and values from memory of vanilla files, not diffed against the game). Check the knuckle node (`fh4l` etc.) really slides, nothing binds at
+    full bump/droop, and that the camber (`$camber_*` on the lower-arm front link) and caster (`$caster_*` on the rear link) adjustments move in the
+    labelled direction (their sign is not verified).
 17. **Stability at 2000 Hz**: our index (per-node 3×3 stiffness/damping estimate) is not BeamNG's integrator.
     Check that nothing jitters at spawn, especially pushrod bell cranks and panel hinges.
 18. **Tyre beam values**: copied from a vanilla 235/35R19 sport tyre for every size (only pressure, mass and
@@ -393,3 +396,13 @@ Assumptions that could not be confirmed without BeamNG:
     (dry/wet/direct_port) has no BeamNG equivalent (ignored), that the part-level `mainEngine.energyStorage` override replaces rather than merges
     (as in the Gallardo), and that a bottle with no mesh is fine.
 25. **Inertia / friction**: `spec.inertia` -> `mainEngine.inertia` (flywheel included); the torque table is gross (net + friction + dynamicFriction*omega).
+26. **Tyre tuning variables and track offset**: `frictionCoef`, `slidingFrictionCoef` (`$=$tiregrip*0.97`), `softnessCoef`, `noLoadCoef`, `fullLoadCoef`,
+    `loadSensitivitySlope` and the tyre carcass spring rates (`$=<rate>*$tirestiffness_F`) are variable references in the pressureWheels row. Check the game accepts
+    variable/`$=` values for all of them. `$trackoffset_F/R` is written as `$=<x>+(<side>)*$trackoffset_F` in the two axle-node positions only (the rest of the
+    knuckle stays), which lengthens the axle-to-knuckle beams; check that large spacers do not break or deform them at spawn.
+27. **rangeBox** (`transfer.lowRange`): `["rangeBox","rangebox","gearbox",1,{"gearRatios":["$rangebox_low",1],"friction":2,"dynamicFriction":0.0004,"torqueLossCoef":0.01,"defaultVirtualInertia":0.1}]`
+    inserted between gearbox and transfercase (AWD) or propshaft/differential (solid-axle RWD/FWD). Unverified: the field names and ratio order (low first),
+    which range is selected at spawn, and how the player switches range (vanilla has a range-shift binding / controller that we do not generate).
+28. **Adaptive dampers** (`dampers.adaptive`): only a `$damp_mode_F/R` tuning variable (0 = comfort, 1 = sport) used as
+    `$=$damp_bump_F*(1+$damp_mode_F*(sportScale-1))` in the damper beams; it is set in the tuning menu, not switched live. The vanilla electrics-driven
+    adaptive damper approach is not implemented and unverified.

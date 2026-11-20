@@ -161,6 +161,15 @@ function lintLoaded(lv: LoadedVehicle, tag: string, err: Report, warn: Report, f
   }
   for (const tb of lv.torsionbars) if (!tb.ids.every(has)) err(`${tb.part}.torsionbars`, `torsionbar ${tb.ids.join('-')} references a missing node`);
 
+  for (const [name, r] of Object.entries(lv.rails)) {
+    if (r.links.length < 2) err(`${r.part}.rails`, `rail ${name} needs at least two link nodes`);
+    for (const id of r.links) if (!has(id)) err(`${r.part}.rails`, `rail ${name} references missing node ${id}`);
+  }
+  for (const sn of lv.slidenodes) {
+    if (!has(sn.node)) err(`${sn.part}.slidenodes`, `slidenode ${sn.node} is not a node`);
+    if (!lv.rails[sn.rail]) err(`${sn.part}.slidenodes`, `slidenode ${sn.node} uses unknown rail ${sn.rail}`);
+  }
+
   // stability at 2000 Hz
   if (full) {
     for (const n of lv.nodes.values()) if (n.mass < 0.1) warn(`${n.part}.nodes`, `node ${n.id} weighs ${n.mass} kg (very light nodes destabilise beams)`);

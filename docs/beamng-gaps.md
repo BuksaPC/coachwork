@@ -21,7 +21,7 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | Combustion engine, clutch, manual/auto/DCT/CVT/sequential gearboxes | `powertrain` devices `combustionEngine`, `frictionClutch`, `torqueConverter`, `*Gearbox` | done | - | - |
 | Turbo / supercharger / nitrous | `turbocharger`, `supercharger`, `nitrousOxideInjection` sections | done (maps synthesized, untested in game) | - | - |
 | Open/LSD/viscous/locked diffs | `differential` types, `lsd`, `viscous` | done | - | - |
-| Selectable high/low range transfer case | `rangeBox` (6 files) | missing (listed in lint only) | M | med |
+| Selectable high/low range transfer case | `rangeBox` (6 files) | done (`transfer.lowRange` + `transfer.lowRatio` for AWD and solid-axle cars; controller/UI switch unverified, see beamng-format.md item 26) | - | - |
 | Switchable / driver-adjustable diff lock | `differential` with `diffLock` electrics, `torsionReactor` | missing | M | med |
 | Real hybrid torque-summing (P1/P2 motor) | `torsionReactor` (2 files) joining motor and engine | partial (motor curve added to engine table, no regen) | M | med |
 | Pure EV (no combustion engine) | `electricMotor` + `electricBattery` energyStorage, single-speed gearbox | partial (hybrid e-axle only) | M | high |
@@ -38,9 +38,9 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | feature | what BeamNG uses | status | effort | value |
 |---|---|---|---|---|
 | Multi-link, double wishbone, torsion beam, solid axle, leaf | beams, `torsionbars` (46), `hydros` | done (leaf approximated) | - | - |
-| MacPherson struts done properly | `rails` (23) + `slidenodes` (31) for the strut slide | partial (approximated, no rails/slidenodes) | M | med |
+| MacPherson struts done properly | `rails` (23) + `slidenodes` (31) for the strut slide | done (`rails` + `slidenodes`; sim implements the slide constraint) | - | - |
 | Air suspension / ride-height adjust | `hydros` on spring beams + `$springheight`, `airbag` controller (docs) | missing | L | med |
-| Adaptive / switchable dampers | `variables` + `controller` `adaptiveDamper` (docs), electrics-driven `beamDamp` | missing | M | med |
+| Adaptive / switchable dampers | `variables` + `controller` `adaptiveDamper` (docs), electrics-driven `beamDamp` | partial (`dampers.adaptive`: `$damp_mode_F/R` Comfort/Sport tuning variable; no electrics-driven live switching) | - | - |
 | Active aero (adjustable wing, active spoiler) | `hydros` on wing beams, slot `legocar_wing_adjustable` (3 files) | missing | M | med |
 | Sway bar tuning, camber/toe/caster variables | `variables`, `torsionbars` | done | - | - |
 | Steering wheel rotation | `props` func `steering`, `torsionHydros` (18) | missing (static flexbody, documented) | M | high |
@@ -106,10 +106,10 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | feature | what BeamNG uses | status | effort | value |
 |---|---|---|---|---|
 | Pressure wheels | `pressureWheels` (59), `$tirepressure_F/R` | done | - | - |
-| Tyre tuning variables (tread, softness, load coefs) | `$treadCoefF/R`, `$softnessCoefF/R`, `$noLoadCoef*`, `$fullLoadCoef*` (20 each) | missing (only tirepressure and alignment) | S | med |
+| Tyre tuning variables (tread, softness, load coefs) | `$treadCoefF/R`, `$softnessCoefF/R`, `$noLoadCoef*`, `$fullLoadCoef*` (20 each) | done (per axle `$tiregrip`, `$tiresoftness`, `$tirestiffness`, `$tireloadsens`, `$tirenoload`, `$tirefullload`; names differ from vanilla `$treadCoef` etc.) | - | - |
 | Swappable wheel/tyre slots, centerlug, staggered fitment | slots `wheel_F_centerlug`, `legocar_wheelaxles_F/R` (14) | partial | S | med |
 | Tyre wear, flat spots, puncture | `pressureWheels` `wearRate` and `deformGroups` (docs) | missing | M | low |
-| Track width variables | `$trackoffset_F/R` (17) | missing | S | low |
+| Track width variables | `$trackoffset_F/R` (17) | done (moves the hub nodes via `$=` node positions) | - | - |
 
 ## Configs and tuning
 
@@ -139,8 +139,8 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 3. ESC and TCS controllers in `vehicleController` (`escThreshold`, `tcs`), exposed as config options (M, high).
 4. Pure EV powertrain (`electricMotor` + battery, single-speed box, regen) as a first-class option (M, high).
 5. Dashboard gauges via `speedo`, `tacho`, `fuel`, `temp` props (M, high).
-6. Tyre tuning variables (`$treadCoef`, `$softnessCoef`, `$noLoadCoef`, `$fullLoadCoef`, `$trackoffset`) (S, med).
-7. MacPherson with `rails` + `slidenodes`, replacing the approximation (M, med).
+6. (done) Tyre tuning variables (`$treadCoef`, `$softnessCoef`, `$noLoadCoef`, `$fullLoadCoef`, `$trackoffset`) (S, med).
+7. (done) MacPherson with `rails` + `slidenodes`, replacing the approximation (M, med).
 8. Hazard, fog, wigwag and parking light electrics, plus license plate slots and text (S, med).
 9. Latches via `couplers`/`triggers` so doors, hood and trunk open in play (M, med).
-10. `rangeBox` selectable transfer case, plus adaptive dampers / active wing via `hydros` (M, med).
+10. (done, adaptive dampers via a tuning variable only) `rangeBox` selectable transfer case, plus adaptive dampers / active wing via `hydros` (M, med).
