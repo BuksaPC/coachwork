@@ -43,7 +43,7 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | Adaptive / switchable dampers | `variables` + `controller` `adaptiveDamper` (docs), electrics-driven `beamDamp` | missing | M | med |
 | Active aero (adjustable wing, active spoiler) | `hydros` on wing beams, slot `legocar_wing_adjustable` (3 files) | missing | M | med |
 | Sway bar tuning, camber/toe/caster variables | `variables`, `torsionbars` | done | - | - |
-| Steering wheel rotation | `props` func `steering`, `torsionHydros` (18) | missing (static flexbody, documented) | M | high |
+| Steering wheel rotation | `props` func `steering`, `torsionHydros` (18) | done (own mesh at the hub + `steering` prop, `src/beamng/props.ts`; rotation axis/sign to verify in game) | - | - |
 | Rack steering with power steering | `hydros` `input: steering`, `powerSteering` | done | - | - |
 | Rear steering (4WS) | `hydros` with `input` steering and factor on rear (docs) | missing | M | low |
 | Sub-frames as swappable slots | slots `legocar_subframe_L/R` (3) | missing | M | low |
@@ -95,10 +95,10 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | feature | what BeamNG uses | status | effort | value |
 |---|---|---|---|---|
 | Chase, external, internal (driver) cameras | `cameraChase`, `cameraExternal`, `camerasInternal` (16) | done | - | - |
-| Dashboard gauges (speedo, tacho, fuel, temp) | `props` funcs `speedo`, `tacho`, `fuel`, `temp`, `gear` + dial meshes | missing | M | high |
+| Dashboard gauges (speedo, tacho, fuel, temp) | `props` funcs `wheelspeed`, `rpm`, `fuel`, `watertemp` + needle meshes | done (analog dials; needle props, `dash.gauges` param; `gear` not done) | - | - |
 | Digital dash / screens | `dashboard` UI apps (docs) | missing | L | low |
 | Seats, seatbelts, driver mesh | `props` driver, `seat` nodes, `refNodes` (3) | partial (check) | M | med |
-| Steering wheel, pedals, shifter rotation | `props` funcs `steering`, `gas`, `brake`, `shifterAngle` | missing | M | med |
+| Steering wheel, pedals, shifter rotation | `props` funcs `steering`, `gas`, `brake`, `shifterAngle` | partial (steering done; pedals, shifter missing) | M | low |
 | Mirror cameras | `mirrors` section (docs) | missing | M | low |
 
 ## Wheels and tyres
@@ -135,10 +135,10 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 ## Recommended next 10
 
 1. Real light sources: `SPOTLIGHT` props and flares for head/tail/reverse/indicators, and separate L/R indicator glowMaps (M, high).
-2. Steering wheel rotation by exporting the mesh with origin at the hub and writing the vanilla `steering` prop (M, high).
+2. ~~Steering wheel rotation~~ (done, see `src/beamng/props.ts`).
 3. ESC and TCS controllers in `vehicleController` (`escThreshold`, `tcs`), exposed as config options (M, high).
 4. Pure EV powertrain (`electricMotor` + battery, single-speed box, regen) as a first-class option (M, high).
-5. Dashboard gauges via `speedo`, `tacho`, `fuel`, `temp` props (M, high).
+5. ~~Dashboard gauges~~ (done: `wheelspeed`, `rpm`, `fuel`, `watertemp` props).
 6. Tyre tuning variables (`$treadCoef`, `$softnessCoef`, `$noLoadCoef`, `$fullLoadCoef`, `$trackoffset`) (S, med).
 7. MacPherson with `rails` + `slidenodes`, replacing the approximation (M, med).
 8. Hazard, fog, wigwag and parking light electrics, plus license plate slots and text (S, med).

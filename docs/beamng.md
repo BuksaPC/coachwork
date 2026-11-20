@@ -9,7 +9,7 @@ them. Format details and sources are in [beamng-format.md](beamng-format.md).
 | File | Content |
 |---|---|
 | `<id>.jbeam` | main part: slots, controllers, `$brakebias`/`$brakestrength`, glowMap (lights), cameras |
-| `<id>_body.jbeam` | body structure, collision shell, refNodes, driver camera, body/glass/interior/aero/steer flexbodies |
+| `<id>_body.jbeam` | body structure, collision shell, refNodes, driver camera, body/glass/interior/aero flexbodies, `props` (steering wheel, gauge needles; `props.ts`) |
 | `<id>_panels.jbeam` | one part per panel (hood, trunk, doors, bumpers, fenders, roof, custom cuts) |
 | `<id>_fixtures.jbeam` | one removable part per installed fixture category (slot `<id>_fx_<category>`) |
 | `<id>_suspension.jbeam` | front and rear suspension parts incl. steering, ARB, brakes, pressureWheels, wheel/hub flexbodies |
@@ -230,7 +230,7 @@ nodes:
 
 | Mesh part | Node group(s) |
 |---|---|
-| `body`, `glass`, `interior`, `aero`, `steer` | `<id>_body` |
+| `body`, `glass`, `interior`, `aero` | `<id>_body` |
 | panel parts | `<id>_<part>` |
 | `wheel_XX` tyre (rubber or `tire*`) | `wheel_XX`, `tire_XX` |
 | `wheel_XX` rim, lugs, disc | `wheel_XX`, `wheelhub_XX` |

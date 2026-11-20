@@ -12,6 +12,7 @@ import { buildPanels, isPanelPart, type PanelBuild } from './panels';
 import { buildFixtures, groupOfFixtureMesh } from './fixtures';
 import { buildEngine, buildFuelTank, buildNitrous, buildTransmission, energyType, type EngineBuild } from './powertrain';
 import { buildBodyStructure } from './structure';
+import { buildProps } from './props';
 import type { VehicleBuildInput } from './index';
 import { lintVehicle, vehicleMass } from './lint';
 
@@ -167,6 +168,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   const engineMeshNames = new Set(input.engineMeshes.flat().map((m) => m.name));
   const corners = new Set([...axles.F.wheelNames, ...axles.R.wheelNames]);
   for (const mesh of meshes) {
+    if (mesh.prop) continue; // animated props (steering wheel, gauge needles) are written by buildProps
     if (mesh.part === 'engine' && engineMeshNames.has(mesh.name)) continue; // written by its variant part
     const fx = fixtureParts.find((f) => f.meshes.has(mesh.name));
     if (fx) {
@@ -261,6 +263,14 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   }
 
   writePreload();
+
+  // ---- animated props: steering wheel and gauge needles (own meshes, `props` rows on the body part) ----
+  const propRows = buildProps(ctx, meshes, {
+    steeringWheelLock: Math.round((ctx.chassis['steering.ratio'] as number) * (ctx.chassis['steering.lock'] as number)),
+    topSpeedMs: performance(ctx, activeSpec, totalKg, trans.drive, frontFrac).topSpeed,
+    engine: activeSpec
+  });
+  if (propRows) bodyS.part.data.props = propRows;
 
   // ---- 2000 Hz stability budget (active configuration, then each inactive engine against it) ----
   applyStabilityBudget(ctx);
