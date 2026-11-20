@@ -41,7 +41,7 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | MacPherson struts done properly | `rails` (23) + `slidenodes` (31) for the strut slide | partial (approximated, no rails/slidenodes) | M | med |
 | Air suspension / ride-height adjust | `hydros` on spring beams + `$springheight`, `airbag` controller (docs) | missing | L | med |
 | Adaptive / switchable dampers | `variables` + `controller` `adaptiveDamper` (docs), electrics-driven `beamDamp` | missing | M | med |
-| Active aero (adjustable wing, active spoiler) | `hydros` on wing beams, slot `legocar_wing_adjustable` (3 files) | missing | M | med |
+| Active aero (adjustable wing, active spoiler) | `hydros` on wing beams, slot `legocar_wing_adjustable` (3 files) | done (fixture param `active`: speed-raise / airbrake, `$wingtravel_*` tuning; untested in game) | - | - |
 | Sway bar tuning, camber/toe/caster variables | `variables`, `torsionbars` | done | - | - |
 | Steering wheel rotation | `props` func `steering`, `torsionHydros` (18) | done (own mesh at the hub + `steering` prop, `src/beamng/props.ts`; rotation axis/sign to verify in game) | - | - |
 | Rack steering with power steering | `hydros` `input: steering`, `powerSteering` | done | - | - |
@@ -68,7 +68,7 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 |---|---|---|---|---|
 | Body beams, panels, break groups, deform groups | `beams`, `breakGroup`, `deformGroup`, `flexbodies` | done | - | - |
 | Collision triangles | `triangles` (279), `quads` (611) | done | - | - |
-| Door/hood/trunk latches that open in play | `couplers` / `triggers` + `latch` electrics | missing (panels open only when latches break) | M | med |
+| Door/hood/trunk latches that open in play | `couplers` / `triggers` + `latch` electrics | done (coupler node pairs + `advancedCouplerControl` + `triggers` per hinged panel; untested in game) | - | - |
 | Glass break and damaged-material swap | `deformMaterialBase/Damaged` | done | - | - |
 | Mirrors with fold/breakable mounts | mirror slots and flexbodies | partial (mirror meshes as fixtures) | S | low |
 | Tow hitch / trailer coupling | `couplers` + `attachPoints`, `coupler` tags (docs) | missing | M | med |
@@ -142,5 +142,5 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 6. Tyre tuning variables (`$treadCoef`, `$softnessCoef`, `$noLoadCoef`, `$fullLoadCoef`, `$trackoffset`) (S, med).
 7. MacPherson with `rails` + `slidenodes`, replacing the approximation (M, med).
 8. Hazard, fog, wigwag and parking light electrics, plus license plate slots and text (S, med).
-9. Latches via `couplers`/`triggers` so doors, hood and trunk open in play (M, med).
-10. `rangeBox` selectable transfer case, plus adaptive dampers / active wing via `hydros` (M, med).
+9. ~~Latches via couplers/triggers so doors, hood and trunk open in play~~ (done, see src/beamng/latches.ts).
+10. `rangeBox` selectable transfer case, plus adaptive dampers (M, med). The active wing part is done (src/beamng/activeaero.ts).

@@ -10,6 +10,7 @@ import type { MeshData, Vec3 } from '../core/mesh';
 import { meshBounds } from '../core/mesh';
 import { fixtureCategoryOf } from '../parts/catalog';
 import { MATERIALS, addNode, anchors, v3, type BuildCtx, type MaterialKey } from './ctx';
+import { activeModeOf, addActiveWing } from './activeaero';
 import { FLT_MAX, Part, type Props } from './jbeam';
 
 export interface FixtureBuild {
@@ -59,7 +60,8 @@ export function buildFixtures(ctx: BuildCtx, meshes: MeshData[]): FixtureBuild[]
       halves.forEach((h, hi) => {
         if (!h.length) return;
         const group = `${slot}_${safeId(inst.id)}${hi ? '_m' : ''}`;
-        aeroBox(ctx, part, group, h, mat.strength * crash, mat.panel);
+        const boxIds = aeroBox(ctx, part, group, h, mat.strength * crash, mat.panel);
+        if (/spoiler|wing/.test(inst.type)) addActiveWing(ctx, part, safeId(inst.id), activeModeOf(inst.values.active), group, boxIds);
         for (const m of h) fb.aeroMeshes.add(m.name);
         fb.group = fb.group ?? group;
         (fb as FixtureBuild & { groupOf?: Map<string, string> }).groupOf ??= new Map();
@@ -76,7 +78,7 @@ export function groupOfFixtureMesh(fb: FixtureBuild, mesh: string): string | nul
 }
 
 /** Eight nodes on the (slightly shrunk) bounds of the piece, braced into a rigid box, mounted with breakable beams. */
-function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], strength: number, density: number): void {
+function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], strength: number, density: number): string[] {
   const b = meshBounds(ms);
   const min: Vec3 = [...b.min],
     max: Vec3 = [...b.max];
@@ -110,6 +112,7 @@ function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], stren
   const [p0, p1, p2, p3] = [top[0], top[1], top[3], top[2]];
   part.tri(p0, p2, p1, { group, dragCoef: 10, groundModel: 'metal' });
   part.tri(p0, p3, p2, { group, dragCoef: 10, groundModel: 'metal' });
+  return ids;
 }
 
 function distToBody(ctx: BuildCtx, id: string): number {
