@@ -373,13 +373,25 @@ Assumptions that could not be confirmed without BeamNG:
       `licenseplate_design_2_1` default, design selection, None/empty choices, bumper-group deformation and JP scaling.
       Plate fixtures currently contribute position/size; arbitrary fixture rotation is not reproduced on common plates.
 13. **Locked diff `lockTorque`** and viscous `viscousTorque` scaling.
-14. **Panels open only by breaking**: latches are breakable beams, not couplers, so doors and hood can't be opened
-    by the player.
-15. **Steering wheel does not turn**: `steer` meshes are static flexbodies because props rotate about the mesh
-    origin and our meshes are exported in vehicle coordinates. The alternative is `torsionHydros`
-    (https://documentation.beamng.com/modding/vehicle/sections/torsionhydros/): `["id1:","id2:","id3:","id4:"]`,
-    `factor` in rad, `inputSource` `steering`, e.g. `["st2r","st2l","st3l","st1ll", {"factor":-0.57,"steeringWheelLock":570,…}]`.
-    It is only usable if BeamNG tracks angles beyond ±π; check that before using it for a ±495° steering wheel.
+14. **Openable panels** (src/beamng/latches.ts): latch coupler nodes carry `couplerTag` / `couplerStrength` /
+    `couplerRadius` / `couplerLock` / `breakGroup` as node properties, with a partner node of the same `couplerTag`
+    on the body side. Check that: this pairing convention couples (vs. a `tag` on the partner), the per-panel
+    `advancedCouplerControl` parameters (`couplerNodes`, `groupType`, force magnitudes, `electricsName`), the
+    `triggers` row props (`triggerEventId`, `triggerSize`) and the `triggerEventLinks` columns, and that clicking
+    toggles the panel. Our simulator reads each pair as one strong breakable beam (always closed).
+14b. **Active wing** (src/beamng/activeaero.ts): hydros use `inputSource` `wheelspeed` (speed-raise, `inputFactor`
+    0.025) or `brake` (airbrake) read from electrics, `factor` `$=$wingtravel_<id>*k`. Check that `wheelspeed` is a
+    valid hydro input, the sign (trailing edge rises), and that the travel is sensible on the mount-beam lengths.
+15. **Steering wheel and gauge needles** (`src/beamng/props.ts`): each is its own Collada mesh (origin at the hub / dial centre, local +Z =
+    column / dial normal toward the driver, tilted about X by the column pitch) with a `props` row on the body part:
+    `["func","mesh","idRef:","idX:","idY:","baseTranslation","baseRotation","rotation","min","max","offset","multiplier"]`.
+    Unverified: (a) the frame built from idRef/idX/idY (we assume x = idX-idRef toward +x, y = idY-idRef toward +y, z = x cross y) and that
+    `baseTranslation` is the pivot position in it; (b) `baseRotation` is degrees about X and is applied before `rotation`;
+    (c) `rotation` {0,0,1} spins about the mesh's local Z; (d) the **sign**: we assume positive = counter-clockwise seen by the driver, so
+    `multiplier` is negative for steering right and for rising needles; flip the multiplier if the wheel or needles turn the wrong way;
+    (e) func `steering` yields wheel degrees (we clamp to +-ratio x road-wheel lock); if it is normalised (-1..1) the multiplier must be
+    the lock in degrees; (f) func units: `wheelspeed` m/s, `rpm` rpm, `fuel` 0..1, `watertemp` degrees C (dial 0..120, no offset used);
+    (g) one prop row per material mesh of the wheel (rim, spokes, hub, chrome) is fine.
 16. **MacPherson approximation**: the strut slider is a long high upper link (no rails/slidenodes). Check the camber
     curve and that nothing binds at full travel.
 17. **Stability at 2000 Hz**: our index (per-node 3×3 stiffness/damping estimate) is not BeamNG's integrator.

@@ -187,7 +187,7 @@ describe('interior', () => {
       expect(new Set(names).size).toBe(names.length);
       const sw = meshes.find((m) => m.name === 'steering_wheel')!;
       expect(sw.part).toBe('steer');
-      for (const m of meshes) if (m.name !== sw.name && !m.name.startsWith('steering')) expect(m.part).toBe('interior');
+      for (const m of meshes) if (m.name !== sw.name && !m.name.startsWith('steering') && !m.name.startsWith('gauge_needle')) expect(m.part).toBe('interior');
     }
   });
   it('steering wheel sits at layout.steeringWheel', () => {

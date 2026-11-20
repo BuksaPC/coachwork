@@ -1,7 +1,7 @@
 /** Interior: seats, dashboard, console, shifter, pedals, steering wheel, carpet and roll cage. */
 import type { CarLayout } from '../core/contracts';
 import type { CarDesign, Values } from '../core/design';
-import type { MeshData } from '../core/mesh';
+import type { MeshData, PropAnim } from '../core/mesh';
 import { resolveParams, type ParamDef } from '../core/params';
 import {
   Kit, MB, RAD, add, bar, boxC, circleSection, clamp, frameFromZ, lathe, mBasis, mRotX, mTrans, mmul, norm, rectSection, slab, sub, sweep, tube,
@@ -67,25 +67,68 @@ function seat(k: Kit, style: SeatStyle, x0: number, w0: number, hip: V3, recline
   }
 }
 
-function dial(k: Kit, pos: V3, eye: V3, r: number): void {
-  const n = norm(sub(eye, pos));
-  const [x, y, z] = frameFromZ(n, [-1, 0, 0]);
-  const m = mBasis(x, y, z, pos);
-  k.m('trim_chrome').at(m, () => lathe(k.m('trim_chrome'), [[r, 0], [r, 0.008], [r * 0.9, 0.009], [r * 0.9, 0.001]], { n: 24, closedI: true }));
-  k.m('trim_black').at(m, () => lathe(k.m('trim_black'), [[r * 0.9, 0.001], [r * 0.9, 0.003], [0, 0.003]], { n: 24 }));
-  k.m('light_indicator').at(m, () => {
-    const mb = k.m('light_indicator');
-    bar(mb, [0, 0, 0.004], [r * 0.7 * Math.cos(2.4), r * 0.7 * Math.sin(2.4), 0.004], 0.0012, 4);
+/** Pitch-only frame for a part facing the driver: x = car left, local z toward the eye (in the YZ plane), origin at p. */
+function pitchFrame(p: V3, eye: V3): { M: ReturnType<typeof mBasis>; pitch: number } {
+  const dy = eye[1] - p[1],
+    dz = eye[2] - p[2];
+  const pitch = Math.atan2(-dy, dz);
+  const c = Math.cos(pitch),
+    s = Math.sin(pitch);
+  return { M: mBasis([1, 0, 0], [0, c, s], [0, -s, c], p), pitch };
+}
+
+interface GaugeSpec {
+  func: 'speedo' | 'tacho' | 'fuel' | 'temp';
+  dx: number;
+  r: number;
+  /** Needle rest angle (deg, CCW from the dial's +x as the driver sees it) and clockwise travel. */
+  startDeg: number;
+  sweepDeg: number;
+}
+const GAUGES: GaugeSpec[] = [
+  { func: 'speedo', dx: -0.09, r: 0.052, startDeg: 225, sweepDeg: 270 },
+  { func: 'tacho', dx: 0.09, r: 0.052, startDeg: 225, sweepDeg: 270 },
+  { func: 'fuel', dx: -0.2, r: 0.03, startDeg: 210, sweepDeg: 120 },
+  { func: 'temp', dx: 0.2, r: 0.03, startDeg: 210, sweepDeg: 120 }
+];
+
+/** Static dial face (bezel, black face, tick marks). The needle is a separate prop mesh. */
+function dialFace(k: Kit, M: ReturnType<typeof mBasis>, g: GaugeSpec): void {
+  const r = g.r;
+  k.m('trim_chrome').at(M, () => lathe(k.m('trim_chrome'), [[r, 0], [r, 0.008], [r * 0.9, 0.009], [r * 0.9, 0.001]], { n: 24, closedI: true }));
+  k.m('trim_black').at(M, () => lathe(k.m('trim_black'), [[r * 0.9, 0.001], [r * 0.9, 0.003], [0, 0.003]], { n: 24 }));
+  const ticks = g.sweepDeg > 200 ? 10 : 4;
+  k.m('trim_chrome').at(M, () => {
+    const mb = k.m('trim_chrome');
+    for (let i = 0; i <= ticks; i++) {
+      const a = (g.startDeg - (g.sweepDeg * i) / ticks) * RAD;
+      const c = Math.cos(a),
+        s = Math.sin(a);
+      bar(mb, [r * 0.74 * c, r * 0.74 * s, 0.0035], [r * 0.86 * c, r * 0.86 * s, 0.0035], 0.0012, 4);
+    }
   });
 }
 
-function steering(k: Kit, v: Values, c: V3, eye: V3): void {
+/** Needle mesh for one gauge: pivot at the dial centre, pointing along its rest angle; rotates about the local z axis. */
+function needle(g: GaugeSpec, pos: V3, pitch: number): MeshData[] {
+  const nk = new Kit('gauge');
+  const mb = nk.m('light_indicator');
+  const a = g.startDeg * RAD;
+  // built in the dial's local frame, then flagged as a prop (vehicle-space positions come from the frame below)
+  const M = mBasis([1, 0, 0], [0, Math.cos(pitch), Math.sin(pitch)], [0, -Math.sin(pitch), Math.cos(pitch)], pos);
+  mb.at(M, () => {
+    bar(mb, [-g.r * 0.12 * Math.cos(a), -g.r * 0.12 * Math.sin(a), 0.0055], [g.r * 0.78 * Math.cos(a), g.r * 0.78 * Math.sin(a), 0.0055], 0.0015, 4);
+    lathe(mb, [[0, 0.004], [g.r * 0.11, 0.004], [g.r * 0.11, 0.0075], [0, 0.0085]], { n: 14 });
+  });
+  const prop: PropAnim = { func: g.func, origin: pos, pitch, sweepDeg: g.sweepDeg };
+  return nk.done(`gauge_needle_${g.func}`).map((m) => ({ ...m, prop }));
+}
+
+function steering(k: Kit, kStatic: Kit, v: Values, c: V3, eye: V3): number {
   const style = v['steering.style'] as string;
   const D = (v['steering.diameter'] as number) * (style === 'racing' ? 0.92 : 1);
   const g = (v['steering.grip'] as number) / 2;
-  const d = norm(sub(eye, c));
-  const [x, y, z] = frameFromZ(d, [-1, 0, 0]);
-  const M = mBasis(x, y, z, c);
+  const { M, pitch } = pitchFrame(c, eye);
   const R = D / 2 - g;
   const grip = k.m('interior'),
     spoke = k.m('trim_black'),
@@ -126,9 +169,9 @@ function steering(k: Kit, v: Values, c: V3, eye: V3): void {
     lathe(spoke, [[0, -0.03], [hubR, -0.03]], { n: 24 });
   });
   chrome.at(M, () => lathe(chrome, [[hubR * 0.55, 0.0195], [hubR * 0.55, 0.0215], [0, 0.0215]], { n: 20 }));
-  // column
-  const col = k.m('trim_black');
-  tube(col, [c, add(c, [0, -0.28, -0.07])], 0.022, 10);
+  // column (static, stays in the interior flexbody)
+  tube(kStatic.m('trim_black'), [c, add(c, [0, -0.28, -0.07])], 0.022, 10);
+  return pitch;
 }
 
 /** Dashboard sections along x, built from (y,z) profiles. */
@@ -215,11 +258,14 @@ export function buildInterior(design: CarDesign, layout: CarLayout): MeshData[] 
   const gauges = v['dash.gauges'] as string;
   const dpos = (dx: number): V3 => [driver[0] + dx, y0 + 0.3, zt - 0.015];
   if (v['dash.style'] === 'sport') slab(k.m('interior'), { cx: driver[0], cy: y0 + 0.3, z0: zt + 0.02, hx: 0.3, hy: 0.09, depth: 0.05, p: 3, fillet: 0.02, n: 20 });
+  const needles: MeshData[] = [];
   if (gauges === 'analog') {
-    dial(k, dpos(-0.09), eye, 0.052);
-    dial(k, dpos(0.09), eye, 0.052);
-    dial(k, dpos(-0.2), eye, 0.03);
-    dial(k, dpos(0.2), eye, 0.03);
+    for (const g of GAUGES) {
+      const p = dpos(g.dx);
+      const { M, pitch } = pitchFrame(p, eye);
+      dialFace(k, M, g);
+      needles.push(...needle(g, p, pitch));
+    }
   } else if (gauges === 'digital') {
     const p = dpos(0);
     const [x, y, z] = frameFromZ(norm(sub(eye, p)), [-1, 0, 0]);
@@ -282,11 +328,13 @@ export function buildInterior(design: CarDesign, layout: CarLayout): MeshData[] 
   // cage
   if (v.cage !== 'none') rollCage(k, layout, v.cage === 'full');
   // steering wheel
-  steering(ks, v, sw, eye);
+  const pitch = steering(ks, k, v, sw, eye);
   const out: MeshData[] = [];
   for (const m of k.done('interior')) out.push(m);
-  for (const [idx, m] of ks.done('steering').entries()) {
-    void idx;
+  out.push(...needles);
+  const wheelProp: PropAnim = { func: 'steering', origin: sw, pitch };
+  for (const m0 of ks.done('steering')) {
+    const m = { ...m0, prop: wheelProp };
     const nm = m.material === 'interior' ? 'steering_wheel' : m.material === 'trim_black' ? 'steering_wheel_hub' : `steering_wheel_${m.material}`;
     out.push({ ...m, name: nm });
   }

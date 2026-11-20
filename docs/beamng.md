@@ -9,7 +9,7 @@ them. Format details and sources are in [beamng-format.md](beamng-format.md).
 | File | Content |
 |---|---|
 | `<id>.jbeam` | main part: slots, controllers, `$brakebias`/`$brakestrength`, glowMap (lights), cameras |
-| `<id>_body.jbeam` | body structure, collision shell, refNodes, driver camera, body/glass/interior/aero/steer flexbodies |
+| `<id>_body.jbeam` | body structure, collision shell, refNodes, driver camera, body/glass/interior/aero flexbodies, `props` (steering wheel, gauge needles; `props.ts`) |
 | `<id>_panels.jbeam` | one part per panel (hood, trunk, doors, bumpers, fenders, roof, custom cuts) |
 | `<id>_licenseplates.jbeam` | front/rear vanilla plate parts and explicit None choices |
 | `<id>_fixtures.jbeam` | one removable part per installed fixture category (slot `<id>_fx_<category>`) |
@@ -233,7 +233,7 @@ nodes:
 
 | Mesh part | Node group(s) |
 |---|---|
-| `body`, `glass`, `interior`, `aero`, `steer` | `<id>_body` |
+| `body`, `glass`, `interior`, `aero` | `<id>_body` |
 | panel parts | `<id>_<part>` |
 | `wheel_XX` tyre (rubber or `tire*`) | `wheel_XX`, `tire_XX` |
 | `wheel_XX` rim, lugs, disc | `wheel_XX`, `wheelhub_XX` |
@@ -372,7 +372,11 @@ bolt-on panels have mounts, and glass maps to the body or to its panel. Full pro
   origin at the hub and the column along a local axis (src/parts + src/export). The BeamNG side then writes the
   vanilla prop `["steering", "<mesh>", idRef, idX, idY, baseRotation, {"x":0,"y":0,"z":1}, …, {"baseTranslationGlobal": hub}]`.
 - **Lights and plates**: generated and covered by export tests; beam aim/brightness, wigwag switching and plate text still need in-game verification (see `beamng-format.md`).
-- **Panels**: open only when latches break (no couplers).
+- **Panels**: hinged panels (doors, hood, trunk) are held by coupler node pairs with an `advancedCouplerControl`
+  controller (`doorFLCoupler`, `hoodCoupler`, ...) and a clickable `triggers` quad, so they open in play; bolt-on and
+  removed panels get none. Format details unverified in game (see Verify in game 14).
+- **Active wing**: spoiler/wing fixtures have an `active` param (none, speed-raise, airbrake) that turns the trailing
+  mount beams into hydros driven by electrics, with a `$wingtravel_<id>` tuning variable.
 - **MacPherson**: approximated without rails.
 - **Leaf springs**: approximated by links + coil-rate spring + roll torsionbar.
 - **Simulator**: no differential (constant per-wheel torque) and a simplified tyre, so drive tests are qualitative.
