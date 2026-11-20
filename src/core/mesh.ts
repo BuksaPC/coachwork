@@ -51,6 +51,43 @@ export interface MeshData {
    * 'engine'. The beamng module maps each part to a node group.
    */
   part: string;
+  /**
+   * Set on animated interior meshes (steering wheel, gauge needles). The mesh is stored in vehicle coordinates here (so
+   * the viewport shows it in place) and is moved into a local frame at export (origin = `origin`, rotated about X by
+   * `pitch`), because BeamNG props rotate a mesh about its own origin. A `props` row is written for it.
+   */
+  prop?: PropAnim;
+}
+
+export interface PropAnim {
+  func: 'steering' | 'speedo' | 'tacho' | 'fuel' | 'temp';
+  /** Pivot (hub / dial centre) in vehicle coordinates. */
+  origin: Vec3;
+  /** Local +Z points toward the driver, tilted by this angle (rad) about X: local z = (0, -sin p, cos p). */
+  pitch: number;
+  /** Gauges: needle travel in degrees (clockwise seen by the driver). */
+  sweepDeg?: number;
+}
+
+/** Vehicle coordinates -> prop-local frame (inverse of translate(origin) * rotX(pitch)); null when not a prop mesh. */
+export function localizeProp(m: MeshData): MeshData {
+  const a = m.prop;
+  if (!a) return m;
+  const c = Math.cos(a.pitch),
+    s = Math.sin(a.pitch);
+  const conv = (src: Float32Array, move: boolean): Float32Array => {
+    const out = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i += 3) {
+      const x = src[i] - (move ? a.origin[0] : 0),
+        y = src[i + 1] - (move ? a.origin[1] : 0),
+        z = src[i + 2] - (move ? a.origin[2] : 0);
+      out[i] = x;
+      out[i + 1] = y * c + z * s;
+      out[i + 2] = -y * s + z * c;
+    }
+    return out;
+  };
+  return { ...m, positions: conv(m.positions, true), normals: m.normals ? conv(m.normals, false) : undefined };
 }
 
 export function computeNormals(mesh: MeshData): Float32Array {

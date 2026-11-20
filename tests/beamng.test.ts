@@ -78,7 +78,7 @@ describe('beamng: default design through the real pipeline', () => {
     expect(lintVehicle(v).filter((i) => i.level === 'error')).toEqual([]);
   });
   it('maps every mesh to a flexbody and every engine variant to a part', () => {
-    for (const m of car.meshes) expect(v.flexbodies[m.name], m.name).toBeTruthy();
+    for (const m of car.meshes) if (!m.prop) expect(v.flexbodies[m.name], m.name).toBeTruthy(); // prop meshes are animated, not flexbodies
     const lv = loadVehicle(v.files, 'default.pc');
     for (const e of car.design.engines) expect(Object.keys(lv.allParts)).toContain(`${car.design.meta.vehicleId}_engine_${e.id}`);
   });
