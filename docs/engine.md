@@ -26,6 +26,57 @@ Induction is a single explicit choice: naturally aspirated, single/twin/twin-scr
 Roots/twin-screw/centrifugal supercharger, or twincharged. The shared boost control is gauge bar; compressor size,
 A/R, pulley ratio and intercooling controls appear only where relevant.
 
+### Turbo hardware and regulation
+
+All of these controls have help text and `visible()` rules for the seven turbo aspirations (including
+twincharge), never NA, supercharger-only or pure electric engines. Existing saved values for `ind.trim`,
+`ind.wastegateSpring` and `ind.controller` keep their IDs; these controls are now grouped with the basic turbo
+hardware. Defaults preserve existing preset/production calibration: trim 55, cast wheel, journal bearings,
+standard placement, controller on, spring 0.5 bar, no water-meth/e-assist/boost cut, atmospheric BOV.
+
+- **Compressor trim** (`ind.trim`) is `100*(inducer/exducer)^2`, typically 42–62 (hard range 35–75 retained for
+  existing designs). The existing `sqrt(trim/55)` flow factor also increases spool demand. **Billet** (`ind.billet`)
+  gives 4% more compressor choke capacity and a 4% reduction in response demand, with 0.15 kg less wheel mass
+  per reference-size turbo. The separate compressor ceiling still bounds boost from a large turbine.
+- **Turbine diameter** (`ind.turbineSize`, metres displayed in mm) is separate from the compressor inducer.
+  Default **0 = matched** follows the current compressor diameter, so old presets with different wheel sizes
+  remain unchanged. The turbine/compressor diameter ratio `r` is bounded to 0.35–3 for this coarse model.
+  Response demand scales as `r^1.25`, turbine flow as `r^1.5`, and turbine pumping loss as `r^-1.4`.
+  Larger wheels shift spool/torque later, retain high-rpm boost and add housing/wheel mass. Sequential and
+  compound sets retain their existing relative wheel sizing, with this ratio applied to each stage.
+- **Bearing** (`ind.bearing`): ball versus journal reduces response demand/shaft friction to 82% and slightly
+  reduces the turbine drive loss (97%). There is no guaranteed reliability bonus: cartridge cost, clean oil
+  and cooling requirements are noted in help/diagnostics.
+- **Placement** (`ind.placement`): close-coupled / standard / remote rear-mount response factors are
+  0.9 / 1 / 1.38. Under boost, close coupling adds up to 6 K charge heat and one point of thermal-exposure
+  reliability penalty; remote piping removes up to 6 K and adds `7+0.5*turboCount` kg. This is a transport-volume/
+  exhaust-energy proxy, not a transient fluid solver or a relocation of the procedural turbo mesh.
+- **Regulation**: `ind.boost` (Max boost) is the electronic target, shaped by existing low/high-rpm target
+  multipliers. `ind.wastegateSpring` is the mechanical floor. With `ind.controller` off, Max boost is ignored;
+  boost follows the spring, with up to 8% high-rpm creep for small internal gates, ramping only above 4500 rpm.
+  External gates have no creep. Targets remain limited by spool, turbine flow and compressor choke.
+- **Protection** (`ind.boostCut`): gauge-pressure limit at the compressor/combined twincharge outlet, before
+  intercooler pressure loss. Default 0 disables it for legacy compatibility. Above the limit the sampled point
+  has zero fuel, nitrous and delivered torque, no combustion knock, and compression-only peak pressure.
+  This is an algebraic protection envelope; cut/recovery oscillation and hysteresis are not time-simulated.
+- **Water-meth** (`ind.waterMeth`) progressively supplies up to 22 K evaporative cooling and 6 RON-equivalent
+  knock headroom under boost. The filled 3 L tank, pump and plumbing add 4.9 kg. More timing/boost can be used
+  before knock; an empty tank or failed pump on a dependent tune is a diagnostic note, not a depletion model.
+- **E-turbo motor** (`ind.eAssist`, kW) adds low-speed shaft energy (`kW/100` in normalized spool-flow units),
+  fading from 1800 to 4000 rpm as exhaust energy takes over. It adds no crank torque directly. Motor/inverter
+  mass is `2+0.18*kW` kg when fitted. A **48 V minimum supply** is required; a suitable standalone supply is
+  assumed if the hybrid system is absent/low-voltage. Battery depletion and electrical networking are not solved.
+- **BOV routing** (`ind.bovType`, shown when a BOV is fitted): atmospheric vent versus quieter recirculation.
+  This only changes exported sound; shift drivability is described in help, with identical steady WOT curves.
+
+`EngineSpec.turbo` retains the regulated `boostCurve` and adds `flowBoostCurve` (the model's available hardware
+envelope with target opened to the 5 bar parameter ceiling) for in-game target tuning. It also carries
+`turboInertia`, bearing `frictionCoef`, turbine `maxExhaustPower`, controller/target/cut settings and BOV routing.
+Relative shaft inertia includes the diameter-to-fifth wheel scaling. Optional scramble/timed overboost is not
+implemented: no native BeamNG mechanism is confirmed in the local format research.
+
+Trend and export coverage: `tests/engine-turbo-settings.test.ts` and `tests/beamng-turbo-settings.test.ts`.
+
 Fuel choices are four gasoline octanes plus race gasoline, diesel, LPG, CNG, E85 and methanol. `convertFuel(values,
 fuel)` preserves geometry while choosing sensible compression, injection, cam, induction and redline baselines; the
 special `gasoline` destination means 95-octane pump gasoline. LPG/CNG use their gaseous stoichiometric ratios and

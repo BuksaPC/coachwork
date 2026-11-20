@@ -172,41 +172,40 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
   };
   const variables: unknown[] = [['name', 'type', 'unit', 'category', 'default', 'min', 'max', 'title', 'description']];
   applyEcu(part, mainEngine, variables, spec);
+  if (spec.ecu?.antiLag) ctx.issues.push({ level: 'warning', where: `engine ${variant.id}`, message: 'Anti-lag response is baked into model curves; no confirmed native anti-lag field or tuning toggle. Verify in game.' });
   if (spec.turbo) {
     const t = spec.turbo;
-    const wg = Math.max(1, t.wastegateBar * PSI_PER_BAR);
-    const maxPsi = Math.max(wg, t.maxBoostBar * PSI_PER_BAR);
-    variables.push(['$wastegateStart', 'range', 'psi', 'Engine', r3(wg), 1, r3(Math.max(wg * 2, 30)), 'Turbo Boost Pressure', 'Pressure at which the wastegate begins to open', { stepDis: 0.5 }]);
-    const scale = maxPsi / 23;
+    if (t.boostCutBar) ctx.issues.push({ level: 'warning', where: `engine ${variant.id}`, message: 'Boost-cut torque is baked into the model curve; runtime overboost protection is not exported (no confirmed native field). Verify in game.' });
+    const flowCurve = t.flowBoostCurve ?? t.boostCurve;
+    const flowMax = Math.max(0, ...flowCurve.map(p => p[1]));
+    const wg = Math.max(0, t.wastegateBar * PSI_PER_BAR);
+    const controlled = t.controllerEnabled ?? false;
+    variables.push(['$wastegateStart', 'range', 'psi', 'Engine', r3(wg), 0, r3(Math.max(wg * 2, 45)), 'Wastegate Spring Pressure', 'Mechanical base boost; electronic target cannot be lower', { stepDis: 0.5 }]);
+    if (controlled) {
+      const target = (t.targetBoostBar ?? t.maxBoostBar) * PSI_PER_BAR;
+      variables.push(['$boostTarget', 'range', 'psi', 'Engine', r3(target), 0, r3(Math.max(target * 2, 60)), 'Boost Controller Target', 'Electronic target, bounded below by wastegate spring and above by turbo flow', { stepDis: 0.5 }]);
+    }
+    const gate = controlled ? 'max($wastegateStart,$boostTarget)' : '$wastegateStart';
     const tb: Props = {
       hissLoopEvent: 'event:>Vehicle>Forced_Induction>Turbo_07>turbo_hiss_race',
       whineLoopEvent: 'event:>Vehicle>Forced_Induction>Turbo_07>turbo_spin_race',
       hissVolumePerPSI: 0.04,
       whineVolumePer10kRPM: 0.01,
       whinePitchPer10kRPM: 0.05,
-      wastegateStart: '$wastegateStart',
-      wastegateLimit: '$=$wastegateStart+2',
-      maxExhaustPower: Math.round(4000 + 3000 * t.count),
+      wastegateStart: controlled ? `$=${gate}` : '$wastegateStart',
+      wastegateLimit: `$=${gate}+2`,
+      maxExhaustPower: Math.round(t.maxExhaustPower ?? (4000 + 3000 * t.count)),
       backPressureCoef: 0.00008,
-      frictionCoef: 60,
-      inertia: r3((1.5 + 8 * (1 - Math.min(1, Math.max(0, t.spoolFactor)))) / Math.sqrt(Math.max(1, t.count))),
+      frictionCoef: t.frictionCoef ?? 60,
+      inertia: r3(t.turboInertia ?? (1.5 + 8 * (1 - Math.min(1, Math.max(0, t.spoolFactor)))) / Math.sqrt(Math.max(1, t.count))),
       damageThresholdTemperature: 1400,
       pressureRatePSI: 50,
-      pressurePSI: [
-        [0, -3.5],
-        [30000, r3(-1.5 * scale)],
-        [60000, r3(12 * scale)],
-        [90000, r3(23 * scale)],
-        [150000, r3(37 * scale)],
-        [200000, r3(46 * scale)],
-        [250000, r3(51 * scale)],
-        [300000, r3(55 * scale)]
-      ],
-      engineDef: engineDefFrom(t.boostCurve, t.maxBoostBar, t.spoolFactor, spec.maxRPM)
+      pressurePSI: pressureMapFrom(flowCurve, flowMax),
+      engineDef: engineDefFrom(flowCurve, flowMax, t.spoolFactor, spec.maxRPM)
     };
     if (t.bovEnabled) {
       tb.bovSoundFileName = 'event:>Vehicle>Forced_Induction>Turbo_04>turbo_bov_race';
-      tb.bovSoundVolumeCoef = 1.0;
+      tb.bovSoundVolumeCoef = t.bovType === 'recirculating' ? 0.25 : 1.0;
       tb.bovSoundPressureCoef = 1.0;
     }
     part.data.turbocharger = tb;
@@ -316,6 +315,23 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
   };
   if (variables.length > 1) part.data.variables = variables;
   return { part, variantId: variant.id, group, massKg: m };
+}
+
+/**
+ * Native pressurePSI is SHAFT rpm, not engine rpm. Infer approximate shaft speed
+ * from compressor head (pressure ~ tip-speed²), using model-sampled pressures.
+ * engineDef separately carries the model's engine-rpm boost shape. This is a
+ * synthesized map, not a measured compressor map; verify in game.
+ */
+function pressureMapFrom(curve: [number, number][], maxBar: number): [number, number][] {
+  const rows = new Map<number, number>([[0, 0]]);
+  if (maxBar <= 0) return [[0, 0], [200000, 0]];
+  for (const [, bar] of curve) {
+    const pressure = Math.max(0, bar);
+    const shaftRpm = Math.round(200000 * Math.sqrt(pressure / maxBar));
+    rows.set(shaftRpm, r3(pressure * PSI_PER_BAR));
+  }
+  return [...rows.entries()].sort((a, b) => a[0] - b[0]);
 }
 
 function engineDefFrom(curve: [number, number][], maxBar: number, spool: number, maxRPM: number): unknown[] {
@@ -476,7 +492,7 @@ export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: 
 /**
  * ECU features. Rev limiter: soft = BeamNG's default fuel-fade limiter, time = "timeBased" with a 0.15 s cut, hard = "timeBased"
  * with a 0.03 s cut. Launch control = vanilla `twoStepLaunch` controller (rpmLimit). Power maps = one tuning variable scaling
- * `torqueModMult`. Anti-lag has no vanilla jbeam key we could confirm: only the (ignored by BeamNG) `antiLag` flag is written.
+ * `torqueModMult`. Anti-lag has no confirmed native key and is not emitted.
  */
 function applyEcu(part: Part, me: Props, variables: unknown[], spec: EngineSpec): void {
   const ecu = spec.ecu;
@@ -490,7 +506,6 @@ function applyEcu(part: Part, me: Props, variables: unknown[], spec: EngineSpec)
     const rpm = Math.round(Math.min(Math.max(ecu.launchControlRpm, spec.idleRPM + 500), spec.maxRPM));
     part.data.controller = [['fileName'], ['twoStepLaunch', { rpmLimit: rpm }]];
   }
-  if (ecu.antiLag) me.antiLag = true;
   const maps = ecu.maps ?? [];
   if (maps.length) {
     const scales = maps.map((m) => m.torqueScale);

@@ -123,9 +123,19 @@ export interface EngineSpec {
     maxBoostBar: number;
     /** [rpm, boost bar] at full throttle */
     boostCurve: [number, number][];
+    /** Available turbo flow envelope with regulation opened, for in-game target tuning. */
+    flowBoostCurve?: [number, number][];
     spoolFactor: number; // 0 slow .. 1 instant
     wastegateBar: number;
     bovEnabled: boolean;
+    /** Optional so older EngineSpec producers remain compatible. Inertia maps to native JBeam 'inertia'. */
+    turboInertia?: number;
+    frictionCoef?: number;
+    maxExhaustPower?: number;
+    controllerEnabled?: boolean;
+    targetBoostBar?: number;
+    boostCutBar?: number;
+    bovType?: 'atmosphere' | 'recirculating';
   };
   supercharger?: { type: 'roots' | 'twinscrew' | 'centrifugal'; maxBoostBar: number; boostCurve: [number, number][] };
   /** Thermal hints for BeamNG's engine thermal model. */
