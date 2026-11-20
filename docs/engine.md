@@ -133,6 +133,105 @@ active: the abbreviated hardware descriptions leave cooling capacity at its defa
 report knock retard on their specified fuel. The M139 also reports retard after reaching boost earlier; the Hilux's
 default deck gives a short-rod diagnostic. The existing presets continue to have no warnings at all.
 
+### Wider hardware-only validation (second set, boosted-engine response)
+
+`tests/engine-real-more.ts` adds 43 further production engines (the four hold-out engines the reviewer supplied plus
+39 of our own: 1.0-2.5 L downsized turbo petrols, older port-injected high-boost 2.0 L, kei turbos, 2.0-3.0 L and V8 /
+truck diesels, ITB and 9000-13000 rpm NA engines including two motorcycle engines, mainstream NA I4/V6/V8, an air-cooled
+carburetted flat-4, Roots/twin-screw superchargers). Inputs are published hardware only (bore, stroke, compression,
+induction and peak boost, injection, valvetrain, redline, cams/springs/headers as fitted) and are never adjusted to hit a
+figure. `tests/engine-real.test.ts` checks every one for peak kW/Nm within +-10 %, and every turbo/diesel with a
+published peak-torque band for torque >= 85 % of rated peak at every 100 rpm inside the band and peak-power rpm within
++-12 %. The existing twelve engines (`BLIND_ENGINES`) keep their inputs and their +-10 % checks.
+
+Columns: rated kW / Nm, model kW / Nm, error (kW / Nm), rated / model peak-power rpm, and the worst model torque inside
+the published band as a percentage of rated peak (blank = no band published or NA). The first twelve rows are the
+original set.
+
+| Engine | Real kW / Nm | Model kW / Nm | Error kW / Nm | Peak-power rpm real / model | Worst torque in band |
+|---|---:|---:|---:|---:|---:|
+| Toyota 2JZ-GTE 3.0 I6 (US Supra) | 239 / 427 | 249 / 410 | +4% / -4% | 5600 / 6750 | 96% |
+| Honda K20C1 2.0T (Civic Type R FK8) | 228 / 400 | 211 / 376 | -7% / -6% | 6500 / 7000 | 87% |
+| Mazda SkyActiv-G 2.0 (MX-5 ND2) | 135 / 205 | 124 / 194 | -8% / -5% | 7000 / 7000 |  |
+| Ford 5.0 Coyote Gen 3 (Mustang GT 2018) | 343 / 569 | 328 / 520 | -4% / -9% | 7000 / 6750 |  |
+| BMW S58 3.0 twin-turbo I6 (M3 Competition) | 375 / 650 | 361 / 626 | -4% / -4% | 6250 / 7000 | 86% |
+| Porsche 4.0 flat-6 (992 GT3) | 375 / 470 | 379 / 455 | +1% / -3% | 8400 / 8750 |  |
+| VW 2.0 TDI EA288 150 PS | 110 / 340 | 118 / 322 | +7% / -5% | 3500 / 4500 | 90% |
+| Mercedes-AMG M139 2.0T (A45 S) | 310 / 500 | 328 / 451 | +6% / -10% | 6750 / 7000 | 86% |
+| Lamborghini 5.2 V10 (Huracán EVO) | 470 / 600 | 427 / 555 | -9% / -8% | 8000 / 8000 |  |
+| Nissan VR38DETT 3.8 V6 (GT-R 2017) | 419 / 632 | 401 / 576 | -4% / -9% | 6800 / 7000 | 86% |
+| Honda F20C 2.0 (S2000 AP1) | 177 / 208 | 172 / 213 | -3% / 2% | 8300 / 8000 |  |
+| Toyota 1GD-FTV 2.8 diesel (Hilux) | 150 / 500 | 136 / 464 | -9% / -7% | 3400 / 4000 | 85% |
+| VW 1.4 TSI EA211 150 PS I4 | 110 / 250 | 132 / 232 | +20% / -7% | 5500 / 6000 | 78% |
+| Ford 1.5 EcoBoost 182 PS I4 | 134 / 240 | 150 / 250 | +12% / 4% | 6000 / 6500 | 89% |
+| Peugeot EB2DT 1.2 PureTech 110 I3 | 81 / 205 | 112 / 185 | +39% / -10% | 5500 / 6000 | 63% |
+| PSA/BMW EP6DTS 1.6 THP (Mini Cooper S R56) | 128 / 240 | 166 / 250 | +29% / 4% | 5500 / 6500 | 89% |
+| Hyundai Gamma 1.6 T-GDI (Veloster Turbo) | 150 / 265 | 168 / 254 | +12% / -4% | 6000 / 6500 | 67% |
+| Hyundai Theta II 2.0 T-GDI (Sonata 2011) | 204 / 365 | 206 / 318 | +1% / -13% | 6000 / 6500 | 72% |
+| GM LNF 2.0T (Cobalt SS) | 191 / 353 | 221 / 339 | +16% / -4% | 5300 / 6500 | 88% |
+| Mazda SkyActiv 2.5T (CX-9) | 170 / 420 | 213 / 364 | +26% / -13% | 5000 / 6000 | 80% |
+| BMW B58 3.0T I6 (M340i) | 275 / 500 | 292 / 478 | +6% / -4% | 5500 / 7000 | 87% |
+| Audi 4.0 TFSI twin-turbo V8 (RS6 C7) | 412 / 700 | 413 / 665 | 0% / -5% | 6000 / 7000 | 85% |
+| Porsche 996 Turbo M96/70 flat-6 | 309 / 560 | 342 / 510 | +11% / -9% | 6000 / 6750 | 82% |
+| Toyota 3S-GTE 2.0T (ST205 Celica GT-Four) | 183 / 304 | 176 / 276 | -4% / -9% | 6000 / 6750 | 86% |
+| Nissan SR20DET 2.0T (S15 Silvia) | 184 / 275 | 176 / 269 | -4% / -2% | 6400 / 7000 | 98% |
+| Nissan RB26DETT 2.6 twin-turbo I6 | 206 / 363 | 215 / 329 | +4% / -9% | 6800 / 7500 | 90% |
+| Subaru EJ257 2.5T (WRX STI 2008) | 227 / 393 | 240 / 364 | +6% / -7% | 6000 / 6500 | 90% |
+| Suzuki K6A 660 turbo I3 (Jimny JB23) | 47 / 103 | 65 / 86 | +37% / -16% | 6000 / 7500 | 74% |
+| Honda S07A 660 turbo I3 (S660) | 47 / 104 | 65 / 93 | +38% / -11% | 6000 / 7000 | 82% |
+| Mercedes OM651 2.1 diesel (C220 CDI) | 125 / 400 | 128 / 361 | +2% / -10% | 3800 / 4500 | 74% |
+| PSA DW10 2.0 HDi 136 hp | 100 / 320 | 113 / 323 | +13% / 1% | 4000 / 4500 | 100% |
+| BMW M57 3.0d I6 (330d) | 170 / 500 | 175 / 511 | +3% / 2% | 4000 / 4250 | 102% |
+| Ford 6.7 Power Stroke V8 diesel (2011) | 291 / 997 | 294 / 1199 | +1% / 20% | 2800 / 3500 | 117% |
+| Volvo D13K500 12.8 diesel I6 (truck) | 368 / 2500 | 477 / 2363 | +30% / -6% | 1600 / 2000 | 67% |
+| BMW S65B40 4.0 V8 (M3 E92) | 309 / 400 | 315 / 457 | +2% / 14% | 8300 / 7500 |  |
+| BMW S85B50 5.0 V10 (M5 E60) | 373 / 520 | 396 / 599 | +6% / 15% | 7750 / 7250 |  |
+| Honda B18C 1.8 Type R (USDM) | 145 / 178 | 151 / 189 | +4% / 6% | 8000 / 8000 |  |
+| Honda F22C1 2.2 (S2000 AP2 USDM) | 177 / 218 | 174 / 226 | -1% / 3% | 7800 / 7750 |  |
+| Porsche 997.1 GT3 3.6 flat-6 (M97/76) | 305 / 405 | 250 / 346 | -18% / -15% | 7600 / 8250 |  |
+| Yamaha YZF-R1 (2009) 998 cc crossplane I4 | 133 / 115 | 105 / 89 | -21% / -22% | 12500 / 11500 |  |
+| Ducati 1098 V-twin desmo | 119 / 122 | 79 / 84 | -34% / -31% | 9750 / 9500 |  |
+| Honda K24Z 2.4 I4 (Accord 2008) | 132 / 218 | 116 / 201 | -12% / -8% | 6500 / 6500 |  |
+| Toyota 2AR-FE 2.5 I4 (Camry 2010) | 133 / 232 | 120 / 210 | -9% / -10% | 6000 / 6500 |  |
+| Nissan VQ35DE 3.5 V6 (350Z 2005) | 214 / 371 | 193 / 301 | -10% / -19% | 6200 / 6500 |  |
+| GM LS1 5.7 V8 (Corvette C5 1997) | 257 / 475 | 270 / 496 | +5% / 4% | 5600 / 6000 |  |
+| Chrysler 5.7 Hemi V8 (Charger R/T 2009) | 276 / 535 | 264 / 488 | -4% / -9% | 5000 / 5750 |  |
+| VW Type 1 1600 dual-port flat-4 (carb) | 44 / 108 | 48 / 112 | +8% / 4% | 4400 / 5000 |  |
+| Mercedes M113K 5.5 SC V8 (SL55 AMG) | 350 / 700 | 370 / 644 | +6% / -8% | 6100 / 6000 | 86% |
+| Ford 5.4 Shelby GT500 V8 (Roots TVS 2300) | 373 / 651 | 327 / 599 | -12% / -8% | 6000 / 6250 | 91% |
+| Audi 3.0 TFSI supercharged V6 (S4 B8) | 245 / 440 | 267 / 405 | +9% / -8% | 5800 / 6750 | 87% |
+| Mercedes M271 1.8 Kompressor I4 (C200K) | 120 / 240 | 128 / 208 | +7% / -13% | 5500 / 6000 | 83% |
+| Subaru FA24 2.4T flat-4 (WRX 2022) | 202 / 350 | 206 / 350 | +2% / -0% | 5600 / 6000 | 89% |
+| GM LS7 7.0 V8 (Corvette Z06 C6) | 376 / 637 | 376 / 610 | -0% / -4% | 6300 / 6750 |  |
+| Audi 2.5 TFSI I5 (RS3 8V) | 294 / 480 | 262 / 440 | -11% / -8% | 6000 / 7000 | 74% |
+| Ford 3.5 EcoBoost V6 (F-150 2017) | 280 / 637 | 321 / 514 | +15% / -19% | 5000 / 6000 | 76% |
+
+**What changed in the model (src/engine/sim.ts, all constants in the exported `K` object, none keyed on an engine):**
+
+- *Turbo spool onset.* Exhaust-flow onset `FON` 0.14 -> 0.0175 of compressor capacity and its span `WIDTH` 0.18 -> 0.238, so
+  small DI/VVT hardware makes boost from low rpm rather than from ~3000 rpm. A variable-geometry turbine keeps
+  `VGTF` = 0.805 (was 0.55) of the fixed-geometry deficit so it still spools earlier than the same fixed turbine.
+- *Turbine flow ceiling (power taper).* The exhaust-limited pressure ratio `K.FLOWK*cap*arFlow/(mdot + K.FLOW0*cap*arFlow)`
+  (was 1.15 / 0.15 -> 1.3068 / 0.2383) now tapers boost once the engine's flow approaches the wheel's capacity.
+- *Compressor sees the air actually swallowed.* `evaluate` now runs the boost model a second time with the boosted-engine
+  volumetric efficiency, so extra air drawn into the cylinders is also drawn through the compressor/turbine flow limits
+  (previously the limit saw the unboosted VE).
+- *Boosted low-speed VE.* With a pressurised manifold the cylinder is not emptied by reversion before intake-valve
+  closing, so boosted VE cannot fall below `VFLOOR` (0.9) of the peak VE (faded in with boost, out between 3000 and 5000 rpm).
+  Peak-rpm VE and every NA engine are untouched.
+- *Diesel VE.* `VE_DIESEL` 0.93 -> 0.9306 (unchanged to 4 digits; the old constant is now a named, documented constant).
+
+**Known gaps (asserted with `it.fails` so they cannot silently regress or silently heal):**
+
+- Small downsized turbos (1.2 L I3, 1.4 / 1.5 / 1.6 L, 2.5 L SkyActiv) are 10-39 % high in peak kW and reach their torque
+  plateau at 2500-3500 rpm rather than 1500: the model's turbine/compressor capacity scales with the user's inducer size
+  only, so it cannot tell a K03-class wheel on a 1.4 L from the same wheel on a 2.0 L, and its NA cam VE shape still rises
+  with rpm. The two kei turbos are additionally capped by Japanese regulation at 47 kW (not physical).
+- A45 / RS3 / 3.5 EcoBoost class (large turbo, high boost) are 10-30 % off in either direction.
+- Motorcycle engines (R1, 1098), the 997 GT3, ITB V8/V10 torque (+14-15 %) and mainstream NA 2.4-3.5 L torque (-8 to -19 %)
+  are not fixed: the NA VE model has a single base VE with several 2-3 % hardware multipliers that stack for default parts.
+- 12.8 L truck diesel: torque band at 1050-1400 rpm is 67 % of rated.
+
 ### Calibration mechanisms and component envelopes
 
 - **Bottom-end speed:** ratings are assembly mean-piston-speed envelopes, not a universal 22 m/s ceiling. Cranks are

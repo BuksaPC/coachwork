@@ -24,6 +24,7 @@ export const PLATEAUS: [string, number][] = [
   ['Toyota 1GD-FTV 2.8 diesel (Hilux)', 1600],
 ];
 import { describe, expect, it } from 'vitest';
+import { MORE_ENGINES, type RealEngine } from './engine-real-more';
 // Real engines described only by their published hardware (bore, stroke, compression, aspiration, boost, injection, redline,
 // cams/springs/exhaust as fitted). Inputs must NOT be tuned to hit the figures: fix the model instead.
 describe('real engines from published hardware land within ±10 %', () => {
@@ -47,4 +48,80 @@ describe('modern turbo engines reach their torque plateau at the published rpm',
     const s = simulateEngine({ ...defaultsOf(engineParamDefs), 'bottom.sizing': 'boreStroke', ...v } as never);
     expect(torqueAt(s.torqueCurve, rpm + 250) / nm).toBeGreaterThan(0.85);
   });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A second, wider set of real production engines (tests/engine-real-more.ts): every induction class, diesels from
+// 2.0 L passenger cars to a 12.8 L truck, mainstream and high-rev NA, motorcycle-derived, a carburetted air-cooled
+// engine and positive-displacement superchargers. Inputs are published hardware only and are never adjusted to hit a figure.
+//
+// KNOWN_GAPS lists, per engine, the checks the model does NOT yet meet. Each is asserted with it.fails, so a gap that
+// gets closed fails the suite until it is removed from the list. Tolerances are never widened to hide a gap.
+//   kW / Nm : peak output outside +-10 %      band : torque below 85 % of rated peak somewhere in the published
+//   peak-torque band      rpm : peak-power rpm more than 12 % from published      mech : mechanical-limit warning
+const KNOWN_GAPS: Record<string, string[]> = {
+  "VW 1.4 TSI EA211 150 PS I4": ['kW', 'band'],
+  "Ford 1.5 EcoBoost 182 PS I4": ['kW'],
+  "Peugeot EB2DT 1.2 PureTech 110 I3": ['kW', 'band'],
+  "PSA/BMW EP6DTS 1.6 THP (Mini Cooper S R56)": ['kW', 'rpm'],
+  "Hyundai Gamma 1.6 T-GDI (Veloster Turbo)": ['kW', 'band'],
+  "Hyundai Theta II 2.0 T-GDI (Sonata 2011)": ['Nm', 'band'],
+  "GM LNF 2.0T (Cobalt SS)": ['kW', 'rpm'],
+  "Mazda SkyActiv 2.5T (CX-9)": ['kW', 'Nm', 'band', 'rpm'],
+  "BMW B58 3.0T I6 (M340i)": ['rpm'],
+  "Audi 4.0 TFSI twin-turbo V8 (RS6 C7)": ['band', 'rpm'],
+  "Porsche 996 Turbo M96/70 flat-6": ['kW', 'band', 'rpm'],
+  "Toyota 3S-GTE 2.0T (ST205 Celica GT-Four)": ['rpm'],
+  "Suzuki K6A 660 turbo I3 (Jimny JB23)": ['kW', 'Nm', 'band', 'rpm'],
+  "Honda S07A 660 turbo I3 (S660)": ['kW', 'Nm', 'band', 'rpm'],
+  "Mercedes OM651 2.1 diesel (C220 CDI)": ['band', 'rpm'],
+  "PSA DW10 2.0 HDi 136 hp": ['kW', 'rpm'],
+  "Ford 6.7 Power Stroke V8 diesel (2011)": ['Nm', 'rpm'],
+  "Volvo D13K500 12.8 diesel I6 (truck)": ['kW', 'band', 'rpm'],
+  "BMW S65B40 4.0 V8 (M3 E92)": ['Nm'],
+  "BMW S85B50 5.0 V10 (M5 E60)": ['Nm'],
+  "Porsche 997.1 GT3 3.6 flat-6 (M97/76)": ['kW', 'Nm'],
+  "Yamaha YZF-R1 (2009) 998 cc crossplane I4": ['kW', 'Nm', 'mech'],
+  "Ducati 1098 V-twin desmo": ['kW', 'Nm'],
+  "Honda K24Z 2.4 I4 (Accord 2008)": ['kW'],
+  "Nissan VQ35DE 3.5 V6 (350Z 2005)": ['Nm'],
+  "Ford 5.4 Shelby GT500 V8 (Roots TVS 2300)": ['kW'],
+  "Mercedes M271 1.8 Kompressor I4 (C200K)": ['Nm'],
+  "Audi 2.5 TFSI I5 (RS3 8V)": ['kW', 'band', 'rpm'],
+  "Ford 3.5 EcoBoost V6 (F-150 2017)": ['kW', 'Nm', 'band', 'rpm'],
+};
+const gap = (e: RealEngine, check: string) => (KNOWN_GAPS[e.name] ?? []).includes(check);
+const runEngine = (e: RealEngine) => simulateEngine({ ...defaultsOf(engineParamDefs), 'bottom.sizing': 'boreStroke', ...e.hw } as never);
+const shaped = (e: RealEngine) => e.band !== undefined && (e.hw['fuel.type'] === 'diesel' || e.hw['ind.aspiration'] !== undefined && !/roots|screw|centrifugal/.test(String(e.hw['ind.aspiration'])));
+
+describe('wider real-engine set: peak kW and Nm within +-10 %', () => {
+  for (const e of MORE_ENGINES) {
+    const kw = gap(e, 'kW') ? it.fails : it, nm = gap(e, 'Nm') ? it.fails : it, mech = gap(e, 'mech') ? it.fails : it;
+    kw(`${e.name}: power`, () => {
+      const r = runEngine(e).peakPower.kw / e.kw;
+      expect(r).toBeGreaterThan(0.9);
+      expect(r).toBeLessThan(1.1);
+    });
+    nm(`${e.name}: torque`, () => {
+      const r = runEngine(e).peakTorque.nm / e.nm;
+      expect(r).toBeGreaterThan(0.9);
+      expect(r).toBeLessThan(1.1);
+    });
+    mech(`${e.name}: no mechanical-limit warnings`, () => {
+      expect(runEngine(e).warnings.filter((w) => /mechanical limit|bottom end is only good|exceeds what this block/.test(w))).toEqual([]);
+    });
+  }
+});
+
+describe('wider real-engine set: turbo and diesel curve shape', () => {
+  for (const e of MORE_ENGINES.filter(shaped)) {
+    const band = gap(e, 'band') ? it.fails : it, rpm = gap(e, 'rpm') ? it.fails : it;
+    band(`${e.name}: torque >= 85 % of rated peak across ${e.band![0]}-${e.band![1]} rpm`, () => {
+      const s = runEngine(e);
+      for (let r = e.band![0]; r <= e.band![1]; r += 100) expect(torqueAt(s.torqueCurve, r) / e.nm, `${r} rpm`).toBeGreaterThan(0.85);
+    });
+    rpm(`${e.name}: peak power rpm within 12 % of ${e.pkRpm}`, () => {
+      expect(Math.abs(runEngine(e).peakPower.rpm / e.pkRpm - 1)).toBeLessThanOrEqual(0.12);
+    });
+  }
 });

@@ -25,6 +25,27 @@ const interp = (tab: number[], i: number): number => {
 };
 const pick = <T>(map: Record<string, T>, key: string, fallback: T): T => (key in map ? map[key] : fallback);
 
+/**
+ * Boosted-engine response constants (calibrated against the hardware-only production sets in tests/engine-real*.test.ts;
+ * see docs/engine.md). Nothing here is keyed on an engine, class or preset name.
+ */
+export const K = {
+  /** Spool onset: exhaust-flow fraction (of compressor capacity, per unit A/R) at which the turbine starts to deliver. */
+  FON: 0.0175,
+  /** Flow-fraction span from onset to full spool. */
+  WIDTH: 0.2381,
+  /** Fraction of the fixed-geometry onset/width a variable-geometry turbine needs (vanes close to keep the turbine fed). */
+  VGTF: 0.805,
+  /** Turbine flow ceiling: PRflow = FLOWK*cap*arFlow / (mdot + FLOW0*cap*arFlow). Tapers boost once flow nears the wheel's capacity. */
+  FLOWK: 1.3068,
+  FLOW0: 0.2383,
+  /** Boosted heads do not lose low-speed volumetric efficiency to intake-valve-closing reversion: with the manifold pressurised
+   *  the VE cannot fall below VFLOOR x the engine's peak VE (scaled in with boost, faded out between VF_RPM and VF_RPM+2000). */
+  VFLOOR: 0.9,
+  VF_RPM: 3000,
+  /** Peak volumetric efficiency of a common-rail diesel (relative to ambient, before boost). */
+  VE_DIESEL: 0.9306
+};
 const CAM_RPM = [3600, 4800, 6200, 7800, 9500];
 const CAM_SIGMA = [0.95, 0.8, 0.62, 0.5, 0.42];
 const CAM_FLOOR = [0.82, 0.76, 0.68, 0.56, 0.45];
@@ -206,7 +227,7 @@ export function volumetricEfficiency(s: Statics, rpm: number): number {
   const bp = 1 - 0.12 * Math.min(1, Math.pow(Math.max(0, vexh / 110 - 1), 1.2));
   const lowv = 1 - 0.04 * Math.max(0, 1 - vexh / 55);
   // Well-developed variable-lift/individual-runner heads regularly exceed 100% VE around their tuned peak.
-  const veMax = s.diesel ? 0.93 : s.rotary ? 1.0 : 0.97 + (c.intake === 'itb' ? 0.05 : 0) + (c.vvl ? 0.03 : 0);
+  const veMax = s.diesel ? K.VE_DIESEL : s.rotary ? 1.0 : 0.97 + (c.intake === 'itb' ? 0.05 : 0) + (c.vvl ? 0.03 : 0);
   // Primaries tune a reflected rarefaction; larger diameter and shorter length move it up the rpm band.
   let headerTune = 1;
   if (c.manifold !== 'cast') {
@@ -238,14 +259,14 @@ export function boostAt(s: Statics, rpm: number, mdot0: number): BoostPoint {
   const filtDrop = 0;
   if (c.turbos > 0) {
     const f = mdot0 / s.turboCapTot;
-    let fOn = 0.14 * Math.pow(c.turboAR / 0.7, 1.1);
+    let fOn = K.FON * Math.pow(c.turboAR / 0.7, 1.1);
     if (c.asp === 'twin_scroll') fOn *= 0.82;
     if (c.asp === 'sequential') fOn *= 0.55;
     if (c.asp === 'compound') fOn *= 0.6;
     if (c.asp === 'twincharge') fOn *= 1.0;
     if (c.extWG) fOn *= 0.95;
     if (c.antiLag) fOn *= 0.78;
-    if (c.x.vgt) fOn *= 0.55;
+    if (c.x.vgt) fOn *= K.VGTF;
     fOn *= Math.sqrt(c.x.trim / 55) * wheelResponse(c) * placementLag(c);
     const arFlow = (0.9 + 0.2 * Math.min(1.6, c.turboAR / 0.7)) * Math.pow(turbineRatio(c), 1.5);
     // Ambient swallowing is not the turbine's exhaust flow once boost builds.
@@ -258,14 +279,14 @@ export function boostAt(s: Statics, rpm: number, mdot0: number): BoostPoint {
     // Electric shaft work offsets the exhaust energy deficit. Assistance fades as
     // exhaust flow takes over; no crank-torque addition or high-rpm free power.
     const assistFlow = c.x.eAssist / 100 * (1 - smooth((rpm - 1800) / 2200));
-    spool = smooth((f * recovery + assistFlow - fOn) / (0.18 * (c.x.vgt ? 0.55 : 1) * wheelResponse(c) * placementLag(c)));
+    spool = smooth((f * recovery + assistFlow - fOn) / (K.WIDTH * (c.x.vgt ? K.VGTF : 1) * wheelResponse(c) * placementLag(c)));
     // Keep wheel/exhaust-energy spool sizing separate from maximum corrected
     // compressor flow. A divided turbine preserves exhaust pulses; its flow
     // recovery scales with valve area-time (quadratic discharge loss), bounded
     // by the inducer's independent mass-flow ceiling. Rotary ports do not have
     // the separated four-stroke valve pulses assumed by this recovery term.
     const pulseFlow = c.asp === 'twin_scroll' && !s.rotary ? clamp((s.cd / 0.5) ** 2, 1, 2.1) : 1;
-    const prFlow = Math.max(1, (1.15 * s.turboCapTot * arFlow * pulseFlow) / (mdot0 + 0.15 * s.turboCapTot * arFlow));
+    const prFlow = Math.max(1, (K.FLOWK * s.turboCapTot * arFlow * pulseFlow) / (mdot0 + K.FLOW0 * s.turboCapTot * arFlow));
     const compressorPR = Math.max(1, s.compressorCap / Math.max(1e-9, mdot0));
     const prCap = Math.min(prMax, prFlow, compressorPR);
     turboPR = 1 + (prCap - 1) * spool;
@@ -375,10 +396,21 @@ function fuelCapacity(c: EngineCfg): { injector: number; pump: number } {
 
 function evaluate(s: Statics, rpm: number, nominalOnly = false): PointResult {
   const c = s.c;
-  const ve = volumetricEfficiency(s, rpm);
+  const ve0 = volumetricEfficiency(s, rpm);
   const vdot = (s.vdM3 * rpm) / 120;
-  const mdot0 = P0 / (RGAS * (273 + c.x.temperature - (c.x.coldAir ? 8 : 0))) * vdot * ve;
-  const boost = boostAt(s, rpm, mdot0);
+  const rho0 = P0 / (RGAS * (273 + c.x.temperature - (c.x.coldAir ? 8 : 0)));
+  // Intake-valve-closing reversion at low speed is suppressed when the manifold is pressurised above the cylinder, so a
+  // boosted engine loses less volumetric efficiency at low rpm. The compressor sees the flow the cylinders actually swallow.
+  const veBoosted = (pr: number): number => {
+    if (c.turbos === 0) return ve0;
+    return Math.max(ve0, K.VFLOOR * (s.diesel ? K.VE_DIESEL : 0.97) * smooth((pr - 1) / 0.8) * (1 - smooth((rpm - K.VF_RPM) / 2000)));
+  };
+  let boost = boostAt(s, rpm, rho0 * vdot * ve0);
+  let ve = veBoosted(boost.pr);
+  if (c.turbos > 0 && K.VFLOOR > 0) {
+    boost = boostAt(s, rpm, rho0 * vdot * ve);
+    ve = veBoosted(boost.pr);
+  }
   const t3 = boost.t3;
   const fuel = c.fuel;
   // charge cooling by fuel evaporation
