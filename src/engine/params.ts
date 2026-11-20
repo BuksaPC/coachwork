@@ -176,3 +176,6 @@ for (const def of engineParamDefs) {
   def.visible = v => v.type !== 'electric' && (!visible || visible(v));
 }
 engineParamDefs.sort((a, b) => groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group));
+
+/** One-click presets per Engine-tab group for less experienced users (filled in by the detailed-inputs work). */
+export const engineGroupPresets: import('../core/params').GroupPreset[] = [];

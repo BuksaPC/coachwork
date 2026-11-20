@@ -179,6 +179,8 @@ export interface EngineSpec {
   /** Firing order (1-based cylinder numbers) and crank angle offsets for the sound preview. */
   firingOrder: number[];
   firingIntervalsDeg: number[];
+  /** Values the model derived for detailed inputs left on 'auto' (param id -> value in stored units), shown greyed in the UI. */
+  derived?: Record<string, number>;
   warnings: string[];
 }
 
