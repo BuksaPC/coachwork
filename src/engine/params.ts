@@ -2,6 +2,8 @@
 import type { ChoiceParam, NumberParam, ParamDef, ParamValue } from '../core/params';
 
 import { customizationDefs } from './custom';
+import { electricParamDefs } from './electric-params';
+import { electricPresetData } from './electric-presets';
 
 type V = Record<string, ParamValue>;
 const opt = (...pairs: string[]): { value: string; label: string }[] =>
@@ -23,6 +25,8 @@ const num = (p: Omit<NumberParam, 'kind'>): NumberParam => ({ kind: 'number', ..
 const choice = (p: Omit<ChoiceParam, 'kind'>): ChoiceParam => ({ kind: 'choice', ...p });
 
 export const engineParamDefs: ParamDef[] = [
+  choice({ id: 'type', label: 'Powertrain type', group: 'Powertrain', default: 'combustion', options: opt('combustion:Combustion / hybrid', 'electric:Pure electric') }),
+  ...electricParamDefs,
   // ------------------------------------------------------------------------------------------------- Layout
   choice({ id: 'layout.type', label: 'Layout', group: 'Layout', default: 'inline', help: 'Cylinder arrangement',
     options: opt('inline:Inline', 'v:V', 'flat:Flat (boxer)', 'w:W', 'vr:VR (narrow staggered V)', 'rotary:Rotary (Wankel)', 'single:Single cylinder') }),
@@ -136,11 +140,16 @@ export const engineParamDefs: ParamDef[] = [
       '4.5 naturally aspirated flat-plane V8', '6.5 naturally aspirated V12', '1.3 twin-rotor turbo', '8.0 W16 quad-turbo',
       '2.0 diesel I4', '3.0 diesel I6', '4.4 diesel V8', '6.7 truck diesel I6', '1.5 turbo I4 mild hybrid',
       '2.0 naturally aspirated I4 full hybrid', '2.0 turbo I4 plug-in hybrid', 'custom engine'
-    ].map((label) => ({ value: `Comparable to a ${label}`, label: `Comparable to a ${label}` })) }),
+    ].concat(electricPresetData.map(p => p.label)).map((label) => ({ value: `Comparable to a ${label}`, label: `Comparable to a ${label}` })) }),
   num({ id: 'reference.kw', label: 'Reference power', group: 'Calibration', min: 0, max: 5000, step: 1, default: 0, unit: 'kW', visible: () => false }),
   num({ id: 'reference.nm', label: 'Reference torque', group: 'Calibration', min: 0, max: 10000, step: 1, default: 0, unit: 'Nm', visible: () => false })
 ];
 
 // Stable section ordering; all controls for a subsystem appear together in generic parameter panels.
-const groupOrder = ['Layout', 'Bottom end', 'Top end', 'Cams', 'Intake', 'Induction', 'Fuel & ignition', 'Fuel system', 'Diesel', 'Ignition', 'Exhaust', 'Rotating assembly', 'Lubrication & cooling', 'ECU', 'Hybrid', 'Calibration'];
+const groupOrder = ['Powertrain', 'Electric drive', 'Traction battery', 'Layout', 'Bottom end', 'Top end', 'Cams', 'Intake', 'Induction', 'Fuel & ignition', 'Fuel system', 'Diesel', 'Ignition', 'Exhaust', 'Rotating assembly', 'Lubrication & cooling', 'ECU', 'Hybrid', 'Calibration'];
+for (const def of engineParamDefs) {
+  if (def.id === 'type' || def.id.startsWith('electric.') || def.id.startsWith('reference.')) continue;
+  const visible = def.visible;
+  def.visible = v => v.type !== 'electric' && (!visible || visible(v));
+}
 engineParamDefs.sort((a, b) => groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group));

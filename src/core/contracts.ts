@@ -153,6 +153,8 @@ export interface EngineSpec {
   fuelUse?: { cruise100: number; mixed: number };
   /** Electric assist, when the engine variant has a hybrid system. Combined figures include the motor. */
   hybrid?: HybridSpec;
+  /** Pure electric variant. massKg includes the floor battery; size describes one motor/reducer/inverter only. */
+  electric?: ElectricSpec;
   /**
    * Real-world counterpart this configuration is calibrated against (presets), e.g.
    * { label: 'Comparable to a 2.0 TFSI-class I4', kw: 180, nm: 370 }. The model must land within ±10 %.
@@ -162,6 +164,25 @@ export interface EngineSpec {
   firingOrder: number[];
   firingIntervalsDeg: number[];
   warnings: string[];
+}
+
+export interface ElectricSpec {
+  motorCount: 1 | 2;
+  placement: 'front' | 'rear' | 'both';
+  motorType: 'pmsm' | 'induction';
+  /** Ratings and curve are per motor; EngineSpec curves and peaks are the combined system. */
+  motorKw: number;
+  motorNm: number;
+  motorMaxRpm: number;
+  motorTorqueCurve: [number, number][];
+  motorMassKg: number;
+  batteryKWh: number;
+  batteryVoltage: number;
+  chemistry: 'nmc' | 'lfp';
+  batteryMassKg: number;
+  electricalEfficiency: number;
+  regen: number;
+  reductionRatio: number;
 }
 
 export interface HybridSpec {

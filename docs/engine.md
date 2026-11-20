@@ -265,3 +265,44 @@ allowances follow. Mass consumption is divided by liquid density for L/100 km; C
 these ordinary cycles and hybrid electricity is not treated as free fuel: these are ICE reference estimates, not complete
 charge-depleting hybrid vehicle consumption. An engine too weak to sustain the reference speed warns that consumption is
 an extrapolation. All attached hardware contributes to actual mesh bounds; `EngineSpec.size` comes from those bounds.
+
+## Pure electric variants
+
+`type` selects `combustion` (including hybrids, the backward-compatible default) or `electric`.
+`electric.*` parameters describe one or two motors, driven axle for a single motor (two means front + rear AWD),
+per-motor kW/Nm, maximum rpm, PMSM/induction technology, single-speed reduction, regeneration, battery kWh,
+pack voltage and NMC/LFP chemistry. Combustion, hybrid, nitrous, fuel and ECU controls are hidden and ignored for
+pure EVs. The drivetrain's combustion gearbox, final drive and centre coupling controls are also hidden/ignored;
+the EV reduction is the **total** motor-to-wheel ratio. Front/rear differential choices still apply.
+
+`EngineSpec.electric` is additive and optional. Its motor curve and ratings are per motor; the ordinary torque,
+power and peak fields are the combined system at motor-shaft speed, so the existing dyno works without an ICE.
+The model holds constant torque up to `P / torque`, then constant power to maximum rpm and zero above it. A
+requested base speed above the speed limit produces a warning and genuinely lower peak power. EVs have zero
+displacement, idle, firing events and BSFC, and no combustion fuel-use estimate. PMSM/induction efficiencies are
+estimated as 95%/92%; this is a simple envelope model, not an electromagnetic, battery thermal or voltage-sag model.
+
+Pack mass uses estimated **pack-level** specific energy of 180 Wh/kg for NMC and 140 Wh/kg for LFP, including
+housing/cooling. Drive-unit mass per motor is `42 + 0.23*kW` kg (PMSM), or `42 + 0.27*kW` kg (induction).
+`EngineSpec.massKg` includes all drive units and the pack, but `size` bounds **one compact drive unit only**.
+The mesh is a cylindrical motor, offset reducer, finned inverter and HV cables, not a combustion block. Each
+unit is installed at its driven axle with the existing body/wheel/hood fit solver. Exported motor nodes follow
+those placed mesh bounds; eight separate low cabin-floor pack nodes carry exactly the battery mass (apart from
+milligram node rounding). The pack is deliberately excluded from the bay fit check. Sound preview uses a quiet
+rotor/inverter whine without firing pulses or exhaust.
+
+### EV preset references
+
+All five presets reproduce their stated peak kW and Nm within ±10% (tested, including saved-design round trips).
+They are comparable classes, not digital twins. Battery voltage, motor maximum rpm, mass and reduction are
+packaging estimates unless stated in the source; equal front/rear motor ratings approximate unequal factory
+machines. In particular, the Taycan's rear two-speed transmission is approximated by one fixed reduction and its
+launch-control peak is the reference, not its continuous rating.
+
+| Preset | Combined kW / Nm | Motors / drive | Battery kWh | Reference |
+|---|---|---|---|---|
+| 2018 Nissan Leaf class | 110 / 320 | 1 / FWD | 40 | [Nissan launch specifications](https://europe.nissannews.com/en-GB/releases/the-new-nissan-leaf-launched-for-europe-raising-the-bar-for-mass-market-electric-vehicles); [8.193:1 reducer](https://usa.nissannews.com/en-US/releases/2018-nissan-leaf-specifications) |
+| 2021 Hyundai Ioniq 5 RWD class | 160 / 350 | 1 / RWD | 72.6 | [Hyundai launch press kit](https://www.hyundai.news/eu/models/electrified/ioniq-5/press-kit/the-new-hyundai-ioniq-5.html) |
+| 2021 Hyundai Ioniq 5 AWD class | 225 / 605 | 2 / AWD | 72.6 | [Hyundai launch press kit](https://www.hyundai.news/eu/models/electrified/ioniq-5/press-kit/the-new-hyundai-ioniq-5.html) |
+| 2020 Porsche Taycan 4S class | 390 / 640 | 2 / AWD | 79.2 | [Porsche technical data](https://newsroom.porsche.com/dam/jcr%3A9b80e8a3-bf73-4ed0-aa69-3afddcb361e8/PAG-Taycan_4S_Digital_NR.pdf) |
+| 2021 Ford Mustang Mach-E SR RWD class | 198 / 430 | 1 / RWD | 68 usable | [Ford German-market 2021 specifications](https://media.ford.com/content/dam/fordmedia/Europe/de/Produkte/PKW/Mach-E/Ford_Mustang_Mach-E_2021_DE.pdf) |

@@ -361,3 +361,42 @@ bolt-on panels have mounts, and glass maps to the body or to its panel. Full pro
 `EngineSpec.ecu` maps to rev limiter type/cut time, a `twoStepLaunch` controller (launch control), a `$powermap` variable (power maps) and an
 `antiLag` flag (no confirmed BeamNG mechanism). `EngineSpec.nitrous` becomes the removable `<vid>_n2o` slot (injection + `n2oTank` bottle).
 `EngineSpec.inertia` is written to `mainEngine.inertia`. Details and unverified points: `docs/beamng-format.md`, "Verify in game" items 23-25.
+
+## Pure EV and driver aids
+
+New implementation lives in `electric.ts`, `variant-accessories.ts`, `driver-aids.ts` and `lint-electric.ts`;
+`powertrain.ts` only dispatches electric variants. An EV engine-slot part owns its entire propulsion system:
+
+- One `electricMotor` root per driven axle (`motor_F` / `motor_R`), each with the per-motor torque table,
+  efficiency, storage link, reaction nodes, `electricsThrottleFactorName: "throttleFactor"` and regen limits.
+- Each motor feeds a differential with the **complete single-speed reduction** as `gearRatio`, then the two
+  vanilla wheel shafts. This direct reduction avoids fictitious gearbox device types, clutches and ICE shift logic.
+- `vehicleController.shiftLogicName: "electricMotor"`, `motorNames` and PRND select direction and regen. The
+  stock controller's `defaultRegen` and `brakeRegenCoef` use `$ev_regen`.
+- `electricBattery` / `mainBattery` has `batteryCapacity` and `startingCapacity` in **kWh**, as in the researched
+  electric battery parts. Pack mass is on eight floor nodes, drive-unit mass on eight nodes per axle motor.
+- `$battery_charge`, `$ev_reduction` and `$ev_regen` tune initial energy, fixed ratio and regeneration.
+  `ElectricMotor_02` supplies motor sound; no engine exhaust sound or liquid tank is generated.
+
+Combustion transmission and fuel tank slots now belong to combustion engine parts. Pure EV designs export no
+such parts, and mixed ICE/diesel/EV configs select only the appropriate accessories. Changing the engine-slot
+part also removes ICE child slots for an EV. Chassis wheel torque-reaction interfaces cover the union of driven
+axles across variants. Existing hybrid export remains a separate, unchanged path.
+
+`esc.enabled` / `tcs.enabled` default to true. Their strength and yaw/slip thresholds are chassis parameters.
+The vanilla legacy `esc` controller **already implements traction control**, so a second invented `tcs` or
+`tractionControl` controller is not added. The generated `esc.configurations` follow the researched Gallardo and
+legocar parts: `actionedWheels`, `escEnabled`, `escThreshold`, `escThrottleReduceCoef`, yaw PI gains, and TCS
+`slipThreshold`, `minThrottleFactor`, `maxBrakingFactor` and PI gains. Four native configurations support both
+aids, either one alone, or both off, selectable with the game's ESC mode control.
+
+Tuning variables `$esc_enabled` and `$tcs_enabled` (integer 0/1) select the initial configuration with
+`defaultConfig = 1 + $tcs_enabled + 2*$esc_enabled`. This keeps `escEnabled` a real boolean: Lua would interpret
+numeric zero as true. `$esc_strength`, `$esc_threshold`, `$tcs_strength` and `$tcs_slip` tune the interventions.
+TCS off has minimum throttle factor 1 and maximum braking factor 0; its integral gain stays positive to avoid a
+vanilla anti-windup division by zero. Strength zero likewise neutralises the corresponding intervention.
+
+Regression tests cover EV curve calibration, mutually exclusive controls, geometry/fit bounds, capacity-derived
+floor mass, FWD/RWD/AWD graphs, regeneration tuning, mixed-fuel variants, linter corruption cases, whole-pipeline
+export, settle/drop tests and independent ESC/TCS toggles. The local simulator tests physical structure, not the
+BeamNG electrical/controller runtime; runtime checks remain in the format document's Verify in game list.

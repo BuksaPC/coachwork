@@ -110,7 +110,7 @@ export function EngineTab() {
         </label>
       )}
 
-      <Installation variantName={variant.name} />
+      <Installation variantName={variant.name} electric={spec?.electric} />
 
       {spec ? (
         <>
@@ -138,7 +138,7 @@ export function EngineTab() {
           </div>
           <Stats spec={spec} unit={unit} />
           <Reference spec={spec} />
-          <FuelConversion variantId={variant.id} values={variant.values} />
+          {!spec.electric && <FuelConversion variantId={variant.id} values={variant.values} />}
           {spec.warnings.length > 0 && (
             <ul class="warnings" data-testid="engine-warnings">
               {spec.warnings.map((w, i) => (<li key={i}>{w}</li>))}
@@ -163,7 +163,7 @@ export function EngineTab() {
 function Stats({ spec, unit }: { spec: EngineSpec; unit: 'kW' | 'hp' }) {
   const k = unit === 'hp' ? 1.34102 : 1;
   const boost = spec.turbo ? `${spec.turbo.maxBoostBar.toFixed(2)} bar turbo` : spec.supercharger ? `${spec.supercharger.maxBoostBar.toFixed(2)} bar ${spec.supercharger.type}` : 'none';
-  const cards: [string, string, string?][] = [
+  let cards: [string, string, string?][] = [
     ['Displacement', `${spec.displacementL.toFixed(2)} L`, `${spec.cylinders} cyl`],
     ['Peak power', `${(spec.peakPower.kw * k).toFixed(0)} ${unit}`, `at ${Math.round(spec.peakPower.rpm)} rpm`],
     ['Peak torque', `${spec.peakTorque.nm.toFixed(0)} Nm`, `at ${Math.round(spec.peakTorque.rpm)} rpm`],
@@ -173,13 +173,27 @@ function Stats({ spec, unit }: { spec: EngineSpec; unit: 'kW' | 'hp' }) {
     ['Efficiency', `${Math.round(spec.bsfcMin)} g/kWh`, `${spec.fuel}, best BSFC`],
     ['Boost', boost]
   ];
+  if (spec.electric) {
+    const e = spec.electric;
+    cards = [
+      ['Peak power', `${(spec.peakPower.kw * k).toFixed(0)} ${unit}`, 'Combined motor output'],
+      ['Peak torque', `${spec.peakTorque.nm.toFixed(0)} Nm`, 'Combined motor-shaft torque'],
+      ['Motors', `${e.motorCount} × ${e.motorType.toUpperCase()}`, e.placement === 'both' ? 'AWD' : `${e.placement} axle`],
+      ['Maximum speed', `${e.motorMaxRpm} rpm`],
+      ['Battery', `${e.batteryKWh.toFixed(1)} kWh`, `${e.batteryVoltage} V ${e.chemistry.toUpperCase()}`],
+      ['Battery mass', `${Math.round(e.batteryMassKg)} kg`, 'Distributed under the cabin'],
+      ['Drive unit mass', `${Math.round(e.motorMassKg * e.motorCount)} kg`, 'Motor, inverter and reduction'],
+      ['Efficiency', `${Math.round(e.electricalEfficiency * 100)} %`, 'Motor and inverter estimate'],
+      ['Reduction', `${e.reductionRatio.toFixed(2)}:1`]
+    ];
+  }
   if (spec.fuelUse) {
     const u = spec.fuel === 'cng' ? 'kg/100 km' : 'L/100 km';
     cards.push(['Fuel use', `${spec.fuelUse.cruise100.toFixed(1)} ${u}`, `100 km/h cruise, mixed ${spec.fuelUse.mixed.toFixed(1)}`]);
   }
   if (spec.nitrous) cards.push(['Nitrous', `+${spec.nitrous.shotKw.toFixed(0)} kW`, `${spec.nitrous.kind.replace('_', ' ')}, ${spec.nitrous.bottleKg.toFixed(1)} kg bottle`]);
   if (spec.ecu) cards.push(['ECU', `${spec.ecu.revLimiter} limiter`, [spec.ecu.launchControlRpm > 0 ? `launch ${Math.round(spec.ecu.launchControlRpm)} rpm` : 'no launch control', spec.ecu.antiLag ? 'anti-lag' : ''].filter(Boolean).join(', ')]);
-  if (spec.inertia > 0) cards.push(['Flywheel inertia', `${spec.inertia.toFixed(3)} kg·m²`]);
+  if (spec.inertia > 0) cards.push([spec.electric ? 'Rotor inertia' : 'Flywheel inertia', `${spec.inertia.toFixed(3)} kg·m²`]);
   if (spec.hybrid) cards.push(
     ['Motor power', `${spec.hybrid.motorKw.toFixed(0)} kW`],
     ['Motor torque', `${spec.hybrid.motorNm.toFixed(0)} Nm`],
@@ -201,7 +215,7 @@ function Stats({ spec, unit }: { spec: EngineSpec; unit: 'kW' | 'hp' }) {
   );
 }
 
-function Installation({ variantName }: { variantName: string }) {
+function Installation({ variantName, electric }: { variantName: string; electric?: EngineSpec['electric'] }) {
   const design = useStore(designStore.state, (s) => s.design);
   const car = useStore(buildStore, (s) => s.car);
   const fit = car?.warnings.find((w) => w.startsWith(`Engine "${variantName}" doesn't fit`));
@@ -218,10 +232,10 @@ function Installation({ variantName }: { variantName: string }) {
   return (
     <div class="selected-box" data-testid="engine-installation">
       <h3 class="sub">Installation</h3>
-      <div class="two">
+      {electric ? <p>Compact drive unit on the {electric.placement === 'both' ? 'front and rear axles (AWD)' : `${electric.placement} axle`}. Battery mass is carried under the cabin. Motor placement is set in Electric drive.</p> : <div class="two">
         <label class="field"><span>Placement</span><select aria-label="Engine placement" value={String(design.body.values['layout.enginePlacement'])} onChange={(e) => setBody('layout.enginePlacement', (e.target as HTMLSelectElement).value)}>{placementDef?.kind === 'choice' && placementDef.options.map((o) => <option value={o.value} key={o.value}>{o.label}</option>)}</select></label>
         <label class="field"><span>Orientation</span><select aria-label="Engine orientation" value={String(design.drivetrain['engine.orientation'])} onChange={(e) => designStore.update((d) => withValue(d, { kind: 'drivetrain' }, 'engine.orientation', (e.target as HTMLSelectElement).value))}>{orientationDef?.kind === 'choice' && orientationDef.options.map((o) => <option value={o.value} key={o.value}>{o.label}</option>)}</select></label>
-      </div>
+      </div>}
       <div class={`fit-status ${fit ? 'bad' : 'ok'}`}><span class={`badge ${fit ? 'warn' : 'ok'}`}>{fit ? 'Does not fit' : 'Fits'}</span><span>{fit ?? 'The engine clears the current bay, body and wheel envelopes.'}</span></div>
       {fit && <div class="row-actions wrap" data-testid="engine-fit">
         {cm > 0 && typeof design.body.values['nose.hoodBulge'] === 'number' && <button class="btn small" onClick={() => bump([/hood.*bulge/i], (cm + 1) / 100)}>Raise hood bulge to fit</button>}

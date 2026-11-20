@@ -4,6 +4,7 @@ import { GearChart } from '../components/charts';
 import { ValuesPanel } from '../components/ValuesPanel';
 import { buildStore, designStore } from '../state/app';
 import { useStore } from '../state/store';
+import { simulateEngine } from '../../engine';
 
 /** Finds gear ratios among numeric drivetrain params by id/label (ids belong to the beamng module, so match loosely). */
 export function findGears(values: Values): { gears: { label: string; ratio: number }[]; finalDrive: number } {
@@ -27,14 +28,16 @@ export function findGears(values: Values): { gears: { label: string; ratio: numb
 export function DrivetrainTab() {
   const design = useStore(designStore.state, (s) => s.design);
   const car = useStore(buildStore, (s) => s.car);
-  const { gears, finalDrive } = findGears(design.drivetrain);
+  const variant = design.engines.find(e => e.id === design.activeEngine) ?? design.engines[0];
+  const electric = variant.values.type === 'electric' ? simulateEngine(variant.values).electric : undefined;
+  const { gears, finalDrive } = electric ? { gears: [{ label: 'D', ratio: electric.reductionRatio }], finalDrive: 1 } : findGears(design.drivetrain);
   const spec = car?.engine;
-  const radius = car?.wheels.rear.radius;
+  const radius = electric?.placement === 'front' ? car?.wheels.front.radius : car?.wheels.rear.radius;
   return (
     <div class="stack" data-testid="drivetrain-tab">
       {gears.length > 0 && spec && radius ? (
         <div class="chart-wrap">
-          <h3 class="sub">Speed per gear</h3>
+          <h3 class="sub">{electric ? 'Single-speed electric drive' : 'Speed per gear'}</h3>
           <GearChart gears={gears} maxRpm={spec.maxRPM} idle={spec.idleRPM} redline={spec.redlineRPM} tyreRadius={radius} finalDrive={finalDrive} />
           <p class="muted">Shaded band: idle to redline. Final drive {finalDrive.toFixed(2)}:1, tyre radius {(radius * 1000).toFixed(0)} mm.</p>
         </div>

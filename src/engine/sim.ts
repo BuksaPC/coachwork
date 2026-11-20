@@ -5,6 +5,9 @@ import type { EngineSpec } from '../core/contracts';
 import type { Values } from '../core/design';
 import { resolveCfg, firingPattern, type EngineCfg } from './config';
 import { getGeometry } from './build';
+import { resolveParams } from '../core/params';
+import { engineParamDefs } from './params';
+import { electricSpec } from './electric';
 
 const P0 = 101325;
 const RGAS = 287;
@@ -476,6 +479,7 @@ export function turboSizes(c: EngineCfg): number[] {
 const limiterRpm = (c: EngineCfg): number => Math.round((c.redline + Math.max(150, c.redline * 0.03)) / 50) * 50;
 
 export function simulateEngine(values: Values): EngineSpec {
+  if (values.type === 'electric') return electricSpec(resolveParams(engineParamDefs, values));
   const c = resolveCfg(values);
   const s = statics(c);
   const warnings: string[] = [...c.notes];

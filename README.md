@@ -25,7 +25,9 @@ Design a car in 3D, its body, engine, chassis and drivetrain, then export it as 
   with one-click fixes: raise the hood bulge, lengthen the hood, move the cabin back or widen the track. Six
   engine-bay sliders make room for bigger engines. Each new car starts with an engine that fits.
 - **Wheels:** 9 rim styles, 5 tyre types and compounds, brakes with drilled or slotted discs and calipers.
-- **Engines:** the presets are calibrated against about 20 real production engines, each within ±10 % of its peak
+- **Pure EVs:** single-motor FWD/RWD or dual-motor AWD, PMSM/induction motors, NMC/LFP floor batteries,
+  fixed reduction and regenerative braking. Five production-class presets, electric dyno curves and drive-unit meshes.
+- **Engines:** the combustion presets are calibrated against about 20 real production engines, each within ±10 % of its peak
   kW and Nm, and every engine shows its real-world reference. Engines can have a hybrid system (mild 48 V, full or
   plug-in), with the motor on the crank or on its own front or rear axle, battery capacity and voltage, chemistry
   and regenerative braking. Fuels are petrol (by octane), diesel, LPG, CNG, E85 and methanol, with one-click
@@ -38,7 +40,7 @@ Design a car in 3D, its body, engine, chassis and drivetrain, then export it as 
   becomes a selectable engine part in BeamNG.
 - **Chassis:** monocoque, ladder, spaceframe or tub construction in several materials. Suspension per axle:
   MacPherson, double wishbone, multilink, torsion beam, solid axle with coils or leaves, or pushrod, with springs,
-  dampers, anti-roll bars and alignment. Brakes, ABS, steering.
+  dampers, anti-roll bars and alignment. Brakes, ABS, steering, and independent ESC/traction control with in-game tuning.
 - **Drivetrain:** FWD, RWD or AWD. Manual, sequential, DCT, automatic or CVT gearboxes with up to 10 gears.
   Open, limited-slip, viscous or locked differentials.
 - **Export:** a mod zip, or written straight into BeamNG's mods folder. It contains the jbeam physics structure,

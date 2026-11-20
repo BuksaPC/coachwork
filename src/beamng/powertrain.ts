@@ -12,6 +12,7 @@ import { meshBounds, type MeshData, type Vec3 } from '../core/mesh';
 import { addNode, anchors, v3, type BuildCtx } from './ctx';
 import { FLT_MAX, Part, type Props } from './jbeam';
 import type { DiffType, DriveType, GearboxType } from './params';
+import { buildElectricEngine } from './electric';
 
 const PSI_PER_BAR = 14.5038;
 
@@ -66,6 +67,7 @@ export interface EngineBuild {
 }
 
 export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineSpec, index: number, meshes: MeshData[] = []): EngineBuild {
+  if (spec.electric) return buildElectricEngine(ctx, variant, spec, meshes);
   const { vid } = ctx;
   const group = `${vid}_engine`;
   const part = new Part(`${vid}_engine_${variant.id}`, `${vid}_engine`, { name: variant.name || `Engine ${index + 1}`, authors: ctx.design.meta.author || 'Coachwork', value: 5000 });

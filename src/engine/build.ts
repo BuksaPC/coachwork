@@ -9,6 +9,10 @@ import { meshBounds } from '../core/mesh';
 import type { MaterialId } from '../core/mesh';
 import { resolveCfg, type EngineCfg, type Row } from './config';
 import { Kit, add, bezier, cross, lerp, mul, norm, smoothPath, sub, type V3 } from './geo';
+import { electricMotorMeshes } from './electric-geometry';
+import { electricSpec } from './electric';
+import { resolveParams } from '../core/params';
+import { engineParamDefs } from './params';
 
 export interface Geometry {
   meshes: MeshData[];
@@ -100,6 +104,7 @@ export function getGeometry(c: EngineCfg): Geometry {
 }
 
 export function buildEngineMeshes(values: Values, _spec?: EngineSpec): MeshData[] {
+  if (values.type === 'electric') return electricMotorMeshes(_spec ?? electricSpec(resolveParams(engineParamDefs, values)));
   const g = getGeometry(resolveCfg(values));
   return g.meshes.map((m) => ({ ...m }));
 }

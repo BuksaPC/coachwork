@@ -4,6 +4,7 @@
  */
 import type { ParamDef } from '../core/params';
 import type { Values } from '../core/design';
+import { driverAidParamDefs } from './driver-aids';
 
 export const SUSPENSION_TYPES = ['macpherson', 'double_wishbone', 'multilink', 'torsion_beam', 'solid_axle_coil', 'solid_axle_leaf', 'pushrod'] as const;
 export type SuspensionType = (typeof SUSPENSION_TYPES)[number];
@@ -53,6 +54,7 @@ function axleDefs(axle: 'front' | 'rear'): ParamDef[] {
 }
 
 export const chassisParamDefs: ParamDef[] = [
+  ...driverAidParamDefs,
   {
     kind: 'choice',
     id: 'structure.type',
@@ -185,6 +187,14 @@ export const drivetrainParamDefs: ParamDef[] = [
   }),
   { kind: 'number', id: 'awd.rearSplit', label: 'AWD torque to rear', group: 'Differentials', min: 0, max: 1, step: 0.01, default: 0.6, unit: '', visible: (v) => v.drive === 'AWD', displayScale: 100 }
 ];
+
+// Panels supply the active engine type in their visibility context (not persisted in drivetrain values).
+for (const def of drivetrainParamDefs) {
+  if (!def.id.startsWith('gearbox.') && def.id !== 'drive' && def.id !== 'engine.orientation' && !def.id.startsWith('diff.centre.') && def.id !== 'awd.rearSplit') continue;
+  const visible = def.visible;
+  def.visible = v => v['engine.type'] !== 'electric' && (!visible || visible(v));
+}
+chassisParamDefs.find(d => d.id === 'fuel.tankLitres')!.visible = v => v['engine.type'] !== 'electric';
 
 /** Typed view of the chassis/drivetrain values (after resolveParams). */
 export function axleValues(v: Values, axle: 'front' | 'rear') {

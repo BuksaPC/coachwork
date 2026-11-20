@@ -5,6 +5,7 @@ import type { BeamNGVehicle, Issue } from '../core/contracts';
 import type { Vec3 } from '../core/mesh';
 import { DT, stabilityIndex, v3 } from './ctx';
 import { generatedWheelMass, loadVehicle, type LoadedVehicle } from './jbeam';
+import { lintElectric } from './lint-electric';
 
 const DEVICE_TYPES = new Set([
   'combustionEngine',
@@ -129,6 +130,7 @@ export function lintVehicle(vehicle: BeamNGVehicle): Issue[] {
 type Report = (where: string, message: string) => void;
 
 function lintLoaded(lv: LoadedVehicle, tag: string, err: Report, warn: Report, full: boolean): void {
+  lintElectric(lv, err);
   for (const e of lv.errors) err(`${tag}: ${e.where}`, e.message);
   const has = (id: unknown) => typeof id === 'string' && lv.nodes.has(id);
 

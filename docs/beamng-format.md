@@ -393,3 +393,38 @@ Assumptions that could not be confirmed without BeamNG:
     (dry/wet/direct_port) has no BeamNG equivalent (ignored), that the part-level `mainEngine.energyStorage` override replaces rather than merges
     (as in the Gallardo), and that a bottle with no mesh is fine.
 25. **Inertia / friction**: `spec.inertia` -> `mainEngine.inertia` (flywheel included); the torque table is gross (net + friction + dynamicFriction*omega).
+
+### Pure EV conventions and driver aids (gap items 4 and 3)
+
+Pure EV output uses the researched `legocar_electric_motor.jbeam` / `legocar_electric_battery_M.jbeam`
+named-section convention, with native **`batteryCapacity` / `startingCapacity` in kWh**, not the legacy joule
+fields shown in the earlier hybrid example. Each `electricMotor` root drives a differential carrying the complete
+fixed `gearRatio`, followed by two wheel shafts. There is no fictitious generic `gearbox` device or combustion
+transmission in this path.
+
+The controller uses the official [electric motor shift logic](https://documentation.beamng.com/modding/vehicle/vehicle_system/controller/main/vehiclecontroller/shiftlogic-electricmotor/):
+`vehicleController {shiftLogicName:"electricMotor", motorNames:[...], automaticModes:"PRND", defaultRegen, brakeRegenCoef}`.
+Motor sections include `electricsThrottleName:"throttle"`, `electricsThrottleFactorName:"throttleFactor"`,
+`maximumWantedRegenTorque` (seen in the research motor), plus `maxRegenTorque` / `regenTorque` compatibility
+hints. Motor sound references `ElectricMotor_02`, with no `soundConfigExhaust`.
+
+ESC/TCS uses the combined vanilla legacy `esc` controller and its named `esc.configurations`, not speculative
+vehicleController TCS fields. Configuration field names and baseline gains come from `gallardo_esc.jbeam` and
+`legocar_esc.jbeam` in the research set. Four configurations retain actual boolean `escEnabled` values; numeric
+0/1 tuning variables select their sorted initial index. This also avoids treating numeric zero as false in Lua.
+
+#### Additional Verify in game checks
+
+26. **Pure EV controls and regen**: spawn single-front, single-rear and dual-axle variants; check PRND, reverse,
+    torque reaction, rpm limiting, coasting/brake regeneration, zero regen, battery depletion/full-pack regen
+    limiting and actual recharge. Confirm `maximumWantedRegenTorque` and `electricsThrottleFactorName` with the
+    installed game's motor device; `maxRegenTorque` / `regenTorque` may be runtime/internal or ignored keys.
+    Pack voltage is exported metadata, not a simulated voltage-dependent electrical network. Check the legacy
+    hybrid joule storage fields independently; pure EVs use the native kWh fields.
+27. **EV sound and multiple motors**: confirm stock `ElectricMotor_02` availability and mixing gain for two roots.
+    Check that axle motor flexbodies deform locally despite sharing the engine group; there is no visual pack mesh.
+28. **ESC/TCS runtime**: confirm sorted configuration indices and variable-driven `defaultConfig` on the installed
+    version. Test all four modes and independent Tuning toggles, ESC strength/yaw threshold, TCS strength/slip
+    threshold, zero-strength interventions and off-mode warning lamps, on both ICE and dual-motor EV designs.
+    Verify `throttleFactor` reaches every EV root and the baseline yaw calibration suits each wheelbase/tyre setup.
+    The local settle/drop simulator does not exercise these Lua controllers.

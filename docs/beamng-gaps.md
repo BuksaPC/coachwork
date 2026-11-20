@@ -24,12 +24,12 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | Selectable high/low range transfer case | `rangeBox` (6 files) | missing (listed in lint only) | M | med |
 | Switchable / driver-adjustable diff lock | `differential` with `diffLock` electrics, `torsionReactor` | missing | M | med |
 | Real hybrid torque-summing (P1/P2 motor) | `torsionReactor` (2 files) joining motor and engine | partial (motor curve added to engine table, no regen) | M | med |
-| Pure EV (no combustion engine) | `electricMotor` + `electricBattery` energyStorage, single-speed gearbox | partial (hybrid e-axle only) | M | high |
+| Pure EV (no combustion engine) | `electricMotor` + `electricBattery` energyStorage, fixed reduction | done (1/2 motors, floor pack, regen, five calibrated presets; runtime verification pending) | - | - |
 | Multi-motor EV torque vectoring | several `electricMotor` roots, `torqueVectoring` controller (docs) | missing | L | low |
 | Engine thermals: radiator fan, oil/coolant | `radiator` (7), `thermals`, `radiatorFanLoopEvent` | partial (radiator group and thermal fields, no fan model) | S | low |
 | Engine damage: piston rings, head gasket, oil starvation | `mainEngine` `*DamageThreshold`, `deformGroups_*` | partial (thresholds scaled by reliability) | S | low |
 | Turbo damage / overboost | `deformGroups_turbo`, `damageThresholdTemperature` (5 files) | partial | S | low |
-| Fuel types incl. electric/hydrogen | `energyStorage` `fuelTank`, `electricBattery`, `n2oTank` | partial (alt fuels as scaled gasoline) | S | low |
+| Fuel types incl. electric/hydrogen | `energyStorage` `fuelTank`, `electricBattery`, `n2oTank` | partial (native EV kWh storage done; alt fuels scaled, hydrogen missing) | S | low |
 | Manual-gearbox gear grinding / sequential shift model | gearbox `gearGrindingSFX`, `shiftLogic` (docs) | missing | S | low |
 | Launch control, two-step, rev limiter | `twoStepLaunch` controller, `revLimiter*` | done | - | - |
 
@@ -53,8 +53,8 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | feature | what BeamNG uses | status | effort | value |
 |---|---|---|---|---|
 | ABS | `vehicleController` (18 files; `absSlipRatioTarget` in 14), `enableABS` on brakes | done (brakes.abs flag) | - | - |
-| ESC | `esc` controller, `escEnabled`, `escThreshold`, `escThrottleReduceCoef` (7 files) | missing | M | high |
-| Traction control | `tcs` controller (1 file), `vehicleController` tcs params | missing | M | high |
+| ESC | `esc` controller, `escEnabled`, `escThreshold`, `escThrottleReduceCoef` (7 files) | done (four native configurations, tuning toggles/strength/threshold; runtime verification pending) | - | - |
+| Traction control | combined vanilla `esc` controller TCS parameters | done (independent toggle/strength/slip threshold; runtime verification pending) | - | - |
 | Drive modes (eco/sport/etc.) | `driveModes` controller (2 files) | missing | M | med |
 | Cruise control | `cruiseControl` in `vehicleController` (docs) | missing | S | low |
 | Launch/shift assist, rev-match | `revMatchThrottle` (8 files) gearbox flag | missing | S | low |
@@ -136,8 +136,8 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 
 1. Real light sources: `SPOTLIGHT` props and flares for head/tail/reverse/indicators, and separate L/R indicator glowMaps (M, high).
 2. Steering wheel rotation by exporting the mesh with origin at the hub and writing the vanilla `steering` prop (M, high).
-3. ESC and TCS controllers in `vehicleController` (`escThreshold`, `tcs`), exposed as config options (M, high).
-4. Pure EV powertrain (`electricMotor` + battery, single-speed box, regen) as a first-class option (M, high).
+3. **Done:** ESC and TCS via the combined vanilla `esc` controller, independent modes and tuning options (in-game verification pending).
+4. **Done:** first-class pure EV (`electricMotor` + kWh battery, fixed reduction, regen), including floor mass and calibrated presets (in-game verification pending).
 5. Dashboard gauges via `speedo`, `tacho`, `fuel`, `temp` props (M, high).
 6. Tyre tuning variables (`$treadCoef`, `$softnessCoef`, `$noLoadCoef`, `$fullLoadCoef`, `$trackoffset`) (S, med).
 7. MacPherson with `rails` + `slidenodes`, replacing the approximation (M, med).

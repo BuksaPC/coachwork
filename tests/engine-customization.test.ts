@@ -234,7 +234,7 @@ describe('custom engine hardware physics', () => {
   });
 
   it('reports BSFC-derived reference consumption in volume or CNG mass without hybrid/nitrous double counting', () => {
-    for (const p of ENGINE_PRESETS) {
+    for (const p of ENGINE_PRESETS.filter(p => p.values.type !== 'electric')) {
       const s = simulateEngine(p.values);
       expect(s.warnings, p.id).toEqual([]);
       expect(s.fuelUse!.cruise100, p.id).toBeGreaterThan(2);
