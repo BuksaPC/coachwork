@@ -51,3 +51,11 @@ The Engine tab owns an Installation block for body-side placement and drivetrain
 pipeline fit result and exposes contextual hood-length, cabin-position and track-width fixes. Hybrid simulations add
 motor, battery, EV-range and combined-output cards. Preset reference figures are shown with percentage deltas, while
 fuel conversion buttons appear only when the engine module exports `convertFuel`.
+
+### Engine sound preview
+
+The existing Play/Stop, rpm and throttle controls drive a crank-angle gas-flow renderer. Combustion previews
+prefer a separately bundled AudioWorklet, with ScriptProcessor fallback; EV previews retain the electric whine.
+The controller remains synchronous while the worklet loads, preserving the latest controls and cancelling pending
+startup on stop/tab unmount. Hardware changes recreate the preview through the existing `spec` effect. See
+[engine sound implementation and offline checks](engine.md#in-app-combustion-sound).

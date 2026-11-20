@@ -479,3 +479,72 @@ launch-control peak is the reference, not its continuous rating.
 | 2021 Hyundai Ioniq 5 AWD class | 225 / 605 | 2 / AWD | 72.6 | [Hyundai launch press kit](https://www.hyundai.news/eu/models/electrified/ioniq-5/press-kit/the-new-hyundai-ioniq-5.html) |
 | 2020 Porsche Taycan 4S class | 390 / 640 | 2 / AWD | 79.2 | [Porsche technical data](https://newsroom.porsche.com/dam/jcr%3A9b80e8a3-bf73-4ed0-aa69-3afddcb361e8/PAG-Taycan_4S_Digital_NR.pdf) |
 | 2021 Ford Mustang Mach-E SR RWD class | 198 / 430 | 1 / RWD | 68 usable | [Ford German-market 2021 specifications](https://media.ford.com/content/dam/fordmedia/Europe/de/Produkte/PKW/Mach-E/Ford_Mustang_Mach-E_2021_DE.pdf) |
+
+## In-app combustion sound
+
+`createEngineSound` and `EngineSoundController` retain their synchronous UI API. Combustion audio now uses
+an engine-sim-derived gas-flow approximation, not a PeriodicWave oscillator. Electric previews still use
+`electric-sound.ts`. Attribution and the complete MIT licence are in `THIRD_PARTY_NOTICES.md` and each ported source.
+
+- `sound-model.ts` compiles resolved configuration into serializable 4096-step, 720° tables. Bore, stroke,
+  connecting-rod ratio and compression give slider-crank chamber volume. Named cams approximate matched lobes;
+  custom duration, lift and LSA directly determine valve curtain area/events. A normalized Wiebe heat-release
+  curve supplies a finite combustion pressure rise, with fuel-specific energy, timing and diesel burn duration.
+  `EngineSpec.firingOrder` and `firingIntervalsDeg` phase individual chambers; cylinder IDs map to actual config rows.
+  Rotary uses virtual ported chambers (two events per rotor per 720°), with smooth volume and port timing rather
+  than pretending to have a connecting rod. This is a sound surrogate, not a Wankel geometry/thermodynamics solver.
+- `sound-core.ts` owns per-cylinder mass, internal energy and prior volume. At up to 12 kHz it applies adiabatic
+  piston work, heat release, pressure-driven intake/exhaust orifice flow with a sonic cap, and wall heat loss.
+  Mass/energy flow is bounded for numerical stability. Exhaust-valve outflow is the acoustic source; noise is
+  a small modulation of that flow, not the firing note. Smoothed rpm/throttle drive the solver continuously.
+- Every primary has a fractional time delay using length / 520 m/s (hot gas). Cast, short, long and equal-length
+  headers use different routing lengths; opposed unequal headers include the sump crossing. Primaries merge
+  into bank collectors with their own delay/loading, optional bank crossover and microphone mixing. Pipe area
+  changes pressure-wave amplitude. Bank-dependent radiation and collector loading preserve the cross-plane
+  V8's half-orders; alternating flat-plane bank firings do not acquire that pattern. Intake flow has its own
+  runner delay and throttle-dependent roar. Collector variants are reduced to effective lengths, not full
+  multi-junction wave networks. Muffler, catalyst substrate/count and diesel DPF are low-pass losses.
+- Turbo boost curves/spool response drive compressor whine and boost-dependent lift-off BOV or surge flutter.
+  Blower pulley/type set mechanical whine order (also present on twincharged engines). The ECU limiter gates
+  heat release at the specified limit. These auxiliary sounds use the audio sample rate.
+- The output stage adapts engine-sim's jittered sampling, DC removal, air-noise modulation, low-pass, convolution
+  and bounded peak-leveling approach. The sparse 12 ms impulse response is generated procedurally; no engine-sim
+  wav assets are shipped. A limited-gain leveler plus rpm/load gain preserves increasing loudness, followed by a
+  bounded soft limiter. Linear interpolation and a 4.8 kHz maximum exhaust cutoff match the reduced physics rate.
+
+`AudioWorklet` is preferred. Vite emits `sound-worklet.ts?worker&url` as a separate self-contained bundle;
+`audioWorklet.addModule` is cached per context. Controls sent while loading are retained, stop during loading
+prevents late playback, and a worklet load/processor failure switches to a 1024-frame ScriptProcessor fallback.
+Both backends execute **the same** core. Stop fades the master, then disconnects nodes and closes the worklet port;
+the existing Engine tab owns/tears down the context. No dev server is needed for offline tests.
+
+### Offline rendering and checks
+
+```ts
+import { createSoundModel } from './sound-model';
+import { EngineSoundCore, renderEngineSound } from './sound-core';
+
+const model = createSoundModel(spec, values);
+const samples = renderEngineSound(model, { rpm: 3000, throttle: 0.7 }, 48000);
+// Streaming / automation: retain one core and reuse caller-owned output arrays.
+const core = new EngineSoundCore(model, 48000, { rpm: 900, throttle: 0.1 });
+core.setControls({ rpm: 4000, throttle: 1 });
+core.render(block);
+```
+
+`renderEngineSound` is device-free; its seed defaults to a fixed value. `noise`, `jitter`, `seed` and
+`smoothControls` options permit reproducible measurements. Render some warm-up samples before measuring a
+steady spectrum. `buildFiringWaveform` remains a compatibility diagnostic: it Fourier-transforms one settled
+cycle at 3000 rpm, with noise/jitter/forced-induction tones disabled, and returns unit-peak-normalized coefficients.
+Its pulse metadata reports nominal ignition plus primary transport delay at that diagnostic rpm, not live valve
+opening time. Actual live pulse timing comes from the gas/valve solver.
+
+`tests/engine-sound-offline.test.ts` checks FFT firing peaks for I4/I5/V10/V12/single/rotary, cross-plane half-orders,
+boxer rumble and odd-fire V6, loudness, hardware changes, finite bounded output, deterministic block rendering,
+induction/lift-off sounds, worklet/core parity, and the warmed 16-cylinder 48 kHz render budget (<150 ms per second
+of audio, or 15% of one core). The benchmark excludes compilation/construction and takes the best of three passes
+to avoid unrelated scheduler stalls. This is a comparative browser preview, not an acoustic measurement or a
+replacement for engine-sim's full gas/flame-front solver.
+
+Run `npx tsc --noEmit && npx vitest run`. If shared read-only node_modules prevents Vite's temporary config bundle,
+use `npx vitest run --configLoader runner` (same config and test suite, no temporary config write).
