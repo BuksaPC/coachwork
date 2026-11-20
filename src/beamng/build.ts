@@ -12,16 +12,14 @@ import { buildPanels, isPanelPart, type PanelBuild } from './panels';
 import { buildFixtures, groupOfFixtureMesh } from './fixtures';
 import { buildEngine, buildFuelTank, buildNitrous, buildTransmission, energyType, type EngineBuild } from './powertrain';
 import { buildBodyStructure } from './structure';
+import { buildProps } from './props';
 import type { VehicleBuildInput } from './index';
+import { buildLightGlowMap, lightElectrics } from './lights';
+import { buildLicensePlates } from './licenseplates';
+import { isPlateFixtureMesh } from '../parts/light-meshes';
 import { lintVehicle, vehicleMass } from './lint';
 
 const G = 9.81;
-const LIGHTS: Record<string, Props> = {
-  light_head: { simpleFunction: { lowbeam: 0.49, highbeam: 1 } },
-  light_tail: { simpleFunction: { lowhighbeam: 0.49, brake: 0.49 } },
-  light_indicator: { simpleFunction: { signal_L: 0.49, signal_R: 0.49 } },
-  light_reverse: { simpleFunction: { reverse: 0.49 } }
-};
 const GLASS = new Set(['glass', 'glass_tinted']);
 
 export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
@@ -29,7 +27,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   const removedPanels = new Set(design.body.removedPanels ?? []);
   // Be defensive at this module boundary: older/synthetic body producers may still hand us meshes for a removed
   // panel. A removed panel must never acquire a part, nodes, slot, or flexbody in the exported vehicle.
-  const meshes = input.meshes.filter((m) => !removedPanels.has(m.part));
+  const meshes = input.meshes.filter((m) => !removedPanels.has(m.part) && !isPlateFixtureMesh(design.fixtures, m));
   const layout = body.surface.layout;
   const ctx = makeCtx(design, layout, { front: input.wheels.front, rear: input.wheels.rear }, input.engines);
   const { vid } = ctx;
@@ -53,6 +51,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   ctx.parts.push(...panels.map((p) => p.part));
   const fixtureParts = buildFixtures(ctx, meshes);
   ctx.parts.push(...fixtureParts.map((f) => f.part));
+  const plates = buildLicensePlates(ctx, input.meshes.filter((m) => !removedPanels.has(m.part)), panels, bodyS.group);
 
   const drive = ctx.drivetrain.drive as string;
   const axles: Record<'F' | 'R', AxleBuild> = {
@@ -112,6 +111,10 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   slots.push([`${vid}_fueltank`, tank.part.name, 'Fuel Tank']);
   const n2oFor = (i: number) => n2o?.parts.find((p) => p.index === i)?.part.name ?? '';
   if (n2o) slots.push([n2o.slot, n2oFor(activeIdx), 'Nitrous Oxide System']);
+  for (const side of ['F', 'R'])
+    if (!panels.some((p) => p.partName === `bumper_${side}`))
+      slots.push([`${vid}_licenseplate_${side}`, `${vid}_licenseplate_${side}`, `${side === 'F' ? 'Front' : 'Rear'} Licence Plate`]);
+  slots.push(['licenseplate_design_2_1', '', 'Licence Plate Design']);
   slots.push(['paint_design', '', 'Paint Design']);
   main.data.slots = slots;
   main.data.controller = [['fileName'], ['vehicleController', {}]];
@@ -123,11 +126,9 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
     ['$brakestrength', 'range', '', 'Brakes', 1, 0.6, 1.4, 'Brake Force Multiplier', 'Scales the braking torque', { minDis: 60, maxDis: 140 }]
   ];
   main.data.scaledragCoef = 1;
-  const glow: Record<string, Props> = {};
-  const usedMats = new Set(meshes.map((m) => m.material as string));
-  for (const [m, def] of Object.entries(LIGHTS))
-    if (usedMats.has(m)) glow[`${vid}_${m}`] = { ...def, off: `${vid}_${m}`, on: `${vid}_${m}_on`, on_intense: `${vid}_${m}_on` };
+  const glow = buildLightGlowMap(vid, meshes, ctx.chassis['lights.wigwag'] === true);
   if (Object.keys(glow).length) main.data.glowMap = glow;
+  main.data.electrics = lightElectrics();
   main.data.cameraExternal = { distance: round(layout.length + 1.6), distanceMin: 2.5, offset: { x: 0, y: 0, z: round(layout.height * 0.5) }, fov: 65 };
   main.data.cameraChase = { distance: round(layout.length + 1.6), distanceMin: 2.5, defaultRotation: { x: 0, y: -12, z: 0 }, offset: { x: 0, y: 0, z: round(layout.height * 0.75) }, fov: 65 };
 
@@ -167,6 +168,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   const engineMeshNames = new Set(input.engineMeshes.flat().map((m) => m.name));
   const corners = new Set([...axles.F.wheelNames, ...axles.R.wheelNames]);
   for (const mesh of meshes) {
+    if (mesh.prop) continue; // animated props (steering wheel, gauge needles) are written by buildProps
     if (mesh.part === 'engine' && engineMeshNames.has(mesh.name)) continue; // written by its variant part
     const fx = fixtureParts.find((f) => f.meshes.has(mesh.name));
     if (fx) {
@@ -262,6 +264,14 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
 
   writePreload();
 
+  // ---- animated props: steering wheel and gauge needles (own meshes, `props` rows on the body part) ----
+  const propRows = buildProps(ctx, meshes, {
+    steeringWheelLock: Math.round((ctx.chassis['steering.ratio'] as number) * (ctx.chassis['steering.lock'] as number)),
+    topSpeedMs: performance(ctx, activeSpec, totalKg, trans.drive, frontFrac).topSpeed,
+    engine: activeSpec
+  });
+  if (propRows) bodyS.part.data.props = propRows;
+
   // ---- 2000 Hz stability budget (active configuration, then each inactive engine against it) ----
   applyStabilityBudget(ctx);
   engineBuilds.forEach((eb, i) => {
@@ -283,6 +293,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   files[`${vid}_body.jbeam`] = writeJbeam([bodyS.part]);
   if (panels.length) files[`${vid}_panels.jbeam`] = writeJbeam(panels.map((p) => p.part));
   if (fixtureParts.length) files[`${vid}_fixtures.jbeam`] = writeJbeam(fixtureParts.map((f) => f.part));
+  files[`${vid}_licenseplates.jbeam`] = writeJbeam(plates);
   files[`${vid}_suspension.jbeam`] = writeJbeam([axles.F.part, axles.R.part]);
   files[`${vid}_engine.jbeam`] = writeJbeam(engineBuilds.map((e) => e.part));
   files[`${vid}_drivetrain.jbeam`] = writeJbeam([trans.part, ...tankFor.values(), ...(n2o?.parts.map((p) => p.part) ?? [])]);

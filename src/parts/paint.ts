@@ -103,6 +103,7 @@ function paintLook(color: [number, number, number], finish: string): MaterialLoo
 
 export function materialLook(id: MaterialId, paint: Values): MaterialLook {
   const body = hexToRgb(paint['paint.color'], [0.6, 0.1, 0.1]);
+  if (/_[LR]$/.test(id)) return materialLook(id.replace(/_[LR]$/, '') as MaterialId, paint);
   switch (id) {
     case 'paint':
       return paintLook(body, s(paint, 'paint.finish', 'metallic'));
@@ -132,11 +133,13 @@ export function materialLook(id: MaterialId, paint: Values): MaterialLook {
       if (id === 'glass_tinted') return { color: [c[0] * 0.5, c[1] * 0.5, c[2] * 0.5], metalness: 0, roughness: 0.04, opacity: Math.min(0.85, a + 0.3) };
       return { color: c, metalness: 0, roughness: 0.04, opacity: a, clearcoat: 1 };
     }
+    case 'light_fog':
     case 'light_head': {
       const l = s(paint, 'paint.headLens', 'clear');
       const c: [number, number, number] = l === 'blue' ? [0.8, 0.9, 1] : l === 'yellow' ? [1, 0.85, 0.35] : [0.96, 0.97, 1];
       return { color: c, metalness: 0, roughness: 0.05, opacity: 0.85, clearcoat: 1, emissive: [c[0] * 0.9, c[1] * 0.9, c[2] * 0.9] };
     }
+    case 'light_brake':
     case 'light_tail': {
       const l = s(paint, 'paint.tailLens', 'red');
       if (l === 'smoked') return { color: [0.25, 0.04, 0.04], metalness: 0, roughness: 0.06, opacity: 0.92, clearcoat: 1, emissive: [0.7, 0.03, 0.03] };

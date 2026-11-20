@@ -5,11 +5,14 @@
  * box with breakable mounts so they can be knocked off; other fixtures (lights, badges, grilles, ...) flex with the
  * body and only move their flexbody rows into the fixture part.
  */
+import { addFixtureLights } from './lights';
+import { instanceOfMesh } from '../parts/light-meshes';
 import type { FixtureInstance } from '../core/design';
 import type { MeshData, Vec3 } from '../core/mesh';
 import { meshBounds } from '../core/mesh';
 import { fixtureCategoryOf } from '../parts/catalog';
 import { MATERIALS, addNode, anchors, v3, type BuildCtx, type MaterialKey } from './ctx';
+import { activeModeOf, addActiveWing } from './activeaero';
 import { FLT_MAX, Part, type Props } from './jbeam';
 
 export interface FixtureBuild {
@@ -29,7 +32,7 @@ export const safeId = (s: string) => s.toLowerCase().replace(/[^a-z0-9_]/g, '_')
 
 /** Instance owning a fixture mesh (fx_<instanceId>_...), longest id first so prefixes can't collide. */
 export function fixtureOfMesh(fixtures: FixtureInstance[], meshName: string): FixtureInstance | undefined {
-  return [...fixtures].sort((a, b) => b.id.length - a.id.length).find((f) => meshName.startsWith(`fx_${f.id}_`));
+  return instanceOfMesh(fixtures, meshName);
 }
 
 export function buildFixtures(ctx: BuildCtx, meshes: MeshData[]): FixtureBuild[] {
@@ -53,13 +56,15 @@ export function buildFixtures(ctx: BuildCtx, meshes: MeshData[]): FixtureBuild[]
     for (const { inst, meshes: ms } of list) {
       for (const m of ms) fb.meshes.add(m.name);
       const breakable = ms.some((m) => m.part === 'aero') || BREAKABLE.test(inst.type) || BREAKABLE.test(cat);
+      addFixtureLights(ctx, part, ms);
       if (!breakable) continue;
       // one node box per mirrored half: split meshes by side of the centreline when the instance is mirrored
       const halves = inst.mirror ? [ms.filter((m) => !m.name.startsWith(`fx_${inst.id}_m_`)), ms.filter((m) => m.name.startsWith(`fx_${inst.id}_m_`))] : [ms];
       halves.forEach((h, hi) => {
         if (!h.length) return;
         const group = `${slot}_${safeId(inst.id)}${hi ? '_m' : ''}`;
-        aeroBox(ctx, part, group, h, mat.strength * crash, mat.panel);
+        const boxIds = aeroBox(ctx, part, group, h, mat.strength * crash, mat.panel);
+        if (/spoiler|wing/.test(inst.type)) addActiveWing(ctx, part, safeId(inst.id), activeModeOf(inst.values.active), group, boxIds);
         for (const m of h) fb.aeroMeshes.add(m.name);
         fb.group = fb.group ?? group;
         (fb as FixtureBuild & { groupOf?: Map<string, string> }).groupOf ??= new Map();
@@ -76,7 +81,7 @@ export function groupOfFixtureMesh(fb: FixtureBuild, mesh: string): string | nul
 }
 
 /** Eight nodes on the (slightly shrunk) bounds of the piece, braced into a rigid box, mounted with breakable beams. */
-function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], strength: number, density: number): void {
+function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], strength: number, density: number): string[] {
   const b = meshBounds(ms);
   const min: Vec3 = [...b.min],
     max: Vec3 = [...b.max];
@@ -110,6 +115,7 @@ function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], stren
   const [p0, p1, p2, p3] = [top[0], top[1], top[3], top[2]];
   part.tri(p0, p2, p1, { group, dragCoef: 10, groundModel: 'metal' });
   part.tri(p0, p3, p2, { group, dragCoef: 10, groundModel: 'metal' });
+  return ids;
 }
 
 function distToBody(ctx: BuildCtx, id: string): number {

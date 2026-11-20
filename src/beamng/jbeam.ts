@@ -297,6 +297,8 @@ export interface LBeam {
   /** hydros */
   factor?: number;
   steeringWheelLock?: number;
+  /** Synthesised from a coupler node pair (couplerTag). */
+  coupler?: boolean;
 }
 
 export interface LTriangle {
@@ -576,6 +578,25 @@ export function loadVehicle(files: Record<string, string>, configPath?: string):
   };
   for (const r of tagged('beams')) beams.push(beamOf(r, 'beams'));
   for (const r of tagged('hydros')) beams.push(beamOf(r, 'hydros'));
+  // coupler node pairs (same couplerTag) act as one strong breakable beam while latched (the simulator starts closed)
+  const coupled = new Map<string, { id: string; part: string; props: Props }[]>();
+  for (const r of tagged('nodes')) {
+    if (typeof r.props.couplerTag !== 'string') continue;
+    const list = coupled.get(r.props.couplerTag) ?? [];
+    list.push({ id: String(r.cols.id), part: r.part, props: r.props });
+    coupled.set(r.props.couplerTag, list);
+  }
+  for (const [tag, list] of coupled) {
+    if (list.length !== 2) {
+      errors.push({ where: 'nodes', message: `couplerTag ${tag} is on ${list.length} nodes (expected a pair)` });
+      continue;
+    }
+    const s = num(list[0].props.couplerStrength, FLT_MAX);
+    const bg = list[0].props.breakGroup;
+    const cb = beamOf({ part: list[0].part, cols: { id1: list[0].id, id2: list[1].id }, props: { beamSpring: 1501000, beamDamp: 600, beamDeform: s >= FLT_MAX ? FLT_MAX : s * 0.43, beamStrength: s, ...(bg ? { breakGroup: bg } : {}) } }, 'beams');
+    cb.coupler = true;
+    beams.push(cb);
+  }
 
   const triangles: LTriangle[] = tagged('triangles').map((r) => ({
     a: String(r.cols.id1),

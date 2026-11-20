@@ -9,6 +9,7 @@ import type { MeshData, Vec3 } from '../core/mesh';
 import { meshBounds } from '../core/mesh';
 import { MATERIALS, addNode, anchors, nearest, v3, type BuildCtx, type MaterialKey } from './ctx';
 import { FLT_MAX, Part, type Props } from './jbeam';
+import { addLatches, type LatchBuild } from './latches';
 
 export interface PanelBuild {
   part: Part;
@@ -18,6 +19,8 @@ export interface PanelBuild {
   massKg: number;
   /** deform group of the panel's own beams, for door glass */
   deformGroup: string;
+  /** Coupler latch and open/close controller (hinged panels only). */
+  latch?: LatchBuild;
 }
 
 const FIXED_PARTS = new Set(['body', 'glass', 'engine', 'interior', 'steer', 'aero']);
@@ -182,6 +185,7 @@ function buildPanel(ctx: BuildCtx, surface: BodySurface, id: string, kind: strin
   const pin = (nid: string, count: number, p: Props) => {
     for (const t of anchors(body, ctx.nodes.get(nid)!.pos, count)) part.beam(nid, t.id, p);
   };
+  let latch: LatchBuild | undefined;
   const hingeProps = (g: string): Props => ({ beamSpring: 2001000, beamDamp: 600, beamDeform: Math.round(25000 * strength), beamStrength: Math.round(60000 * strength), breakGroup: g });
   if (hinge !== 'none') {
     let axisPts: [Vec3, Vec3];
@@ -211,8 +215,17 @@ function buildPanel(ctx: BuildCtx, surface: BodySurface, id: string, kind: strin
     const dMax = lineDist(sorted[0]);
     // the whole far edge latches (≥ 2 nodes): long panels held at two points flap after impacts
     const far = sorted.filter((id, i) => i < 2 || lineDist(id) > 0.85 * dMax).slice(0, n + 1);
-    for (const l of far)
-      pin(l, 3, { beamSpring: 1501000, beamDamp: 600, beamDeform: Math.round(18000 * strength), beamStrength: Math.round(42000 * strength), breakGroup: `${group}_latch` });
+    latch = addLatches(ctx, part, {
+      id,
+      kind,
+      hinge,
+      group,
+      pfx,
+      strength: Math.round(42000 * strength),
+      normal,
+      latchNodes: far,
+      byDistance: sorted
+    });
     // damped brackets from the inner layer to the body: a hinged lid on a heavy powertrain otherwise keeps ringing after impacts
     for (const ci of inners) pin(ci, 2, { beamSpring: 401000, beamDamp: 800, beamDeform: Math.round(12000 * strength), beamStrength: Math.round(25000 * strength), breakGroup: `${group}_mount` });
   } else {
@@ -230,7 +243,7 @@ function buildPanel(ctx: BuildCtx, surface: BodySurface, id: string, kind: strin
     const t = nearest(body, ctx.nodes.get(g)!.pos, 1, 0.03)[0];
     if (t && !linked.has([g, t.id].sort().join('|'))) part.beam(g, t.id, { beamType: '|SUPPORT', beamLongBound: 20, beamSpring: 301000, beamDamp: 150, beamDeform: Math.round(20000 * strength), beamStrength: FLT_MAX, beamPrecompression: 1, optional: true });
   }
-  return { part, partName: id, group, slot: `${vid}_${id}`, massKg, deformGroup };
+  return { part, partName: id, group, slot: `${vid}_${id}`, massKg, deformGroup, latch };
 }
 
 /** Two points on the hinge edge of the panel box. */
