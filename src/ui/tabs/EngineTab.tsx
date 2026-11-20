@@ -6,7 +6,7 @@ import { drivetrainParamDefs } from '../../beamng';
 import { bodyParamDefs } from '../../body';
 import { createEngineSound, type EngineSoundController } from '../../engine/sound';
 import { defaultsOf } from '../../core/params';
-import { EngineChart } from '../components/charts';
+import { EngineChart, engineBoostCurve, hybridCombinedCurve } from '../components/charts';
 import { ValuesPanel } from '../components/ValuesPanel';
 import { buildStore, designStore, ui } from '../state/app';
 import { uniqueId } from '../state/design-ops';
@@ -20,6 +20,8 @@ export function EngineTab() {
   const editId0 = useStore(ui, (s) => s.engineEditId);
   const engineView = useStore(ui, (s) => s.engineView);
   const [unit, setUnit] = useState<'kW' | 'hp'>('kW');
+  const [showBoost, setShowBoost] = useState(true);
+  const [showHybrid, setShowHybrid] = useState(true);
   const editId = design.engines.some((e) => e.id === editId0) ? (editId0 as string) : design.activeEngine;
   const variant = design.engines.find((e) => e.id === editId) ?? design.engines[0];
   // Simulated right here (a few ms) so the chart follows the edited variant without waiting for the full car build.
@@ -121,8 +123,18 @@ export function EngineTab() {
                 ))}
               </div>
             </div>
-            <EngineChart spec={spec} unit={unit} />
-            <div class="legend"><span class="lg torque">Torque (Nm)</span><span class="lg power">Power ({unit})</span></div>
+            {(engineBoostCurve(spec) || hybridCombinedCurve(spec)) && (
+              <div class="chips chart-chips" role="group" aria-label="Chart overlays">
+                {engineBoostCurve(spec) && <button class="chip" aria-pressed={showBoost} onClick={() => setShowBoost(!showBoost)}>Boost (bar)</button>}
+                {hybridCombinedCurve(spec) && <button class="chip" aria-pressed={showHybrid} onClick={() => setShowHybrid(!showHybrid)}>Hybrid torque</button>}
+              </div>
+            )}
+            <EngineChart spec={spec} unit={unit} showBoost={showBoost} showHybrid={showHybrid} />
+            <div class="legend">
+              <span class="lg torque">Torque (Nm)</span><span class="lg power">Power ({unit})</span>
+              {showBoost && engineBoostCurve(spec) && <span class="lg boost">Boost (0 to {Math.max(...engineBoostCurve(spec)!.map((p) => p[1])).toFixed(2)} bar, own scale)</span>}
+              {showHybrid && hybridCombinedCurve(spec) && <span class="lg hybrid">Engine + motor torque</span>}
+            </div>
           </div>
           <Stats spec={spec} unit={unit} />
           <Reference spec={spec} />
@@ -143,7 +155,7 @@ export function EngineTab() {
         </button>
       </div>
       {spec && <SoundPreview spec={spec} values={variant.values} />}
-      <ValuesPanel defs={engineParamDefs} target={{ kind: 'engine', id: variant.id }} id="engine-params" />
+      <ValuesPanel defs={engineParamDefs} target={{ kind: 'engine', id: variant.id }} id="engine-params" openFirst={2} />
     </div>
   );
 }
@@ -158,9 +170,16 @@ function Stats({ spec, unit }: { spec: EngineSpec; unit: 'kW' | 'hp' }) {
     ['Redline', `${Math.round(spec.redlineRPM)} rpm`, `limiter ${Math.round(spec.maxRPM)}`],
     ['Mass', `${Math.round(spec.massKg)} kg`],
     ['Reliability', `${Math.round(spec.reliability)} / 100`],
-    ['Fuel use', `${Math.round(spec.bsfcMin)} g/kWh`, `${spec.fuel}, best BSFC`],
+    ['Efficiency', `${Math.round(spec.bsfcMin)} g/kWh`, `${spec.fuel}, best BSFC`],
     ['Boost', boost]
   ];
+  if (spec.fuelUse) {
+    const u = spec.fuel === 'cng' ? 'kg/100 km' : 'L/100 km';
+    cards.push(['Fuel use', `${spec.fuelUse.cruise100.toFixed(1)} ${u}`, `100 km/h cruise, mixed ${spec.fuelUse.mixed.toFixed(1)}`]);
+  }
+  if (spec.nitrous) cards.push(['Nitrous', `+${spec.nitrous.shotKw.toFixed(0)} kW`, `${spec.nitrous.kind.replace('_', ' ')}, ${spec.nitrous.bottleKg.toFixed(1)} kg bottle`]);
+  if (spec.ecu) cards.push(['ECU', `${spec.ecu.revLimiter} limiter`, [spec.ecu.launchControlRpm > 0 ? `launch ${Math.round(spec.ecu.launchControlRpm)} rpm` : 'no launch control', spec.ecu.antiLag ? 'anti-lag' : ''].filter(Boolean).join(', ')]);
+  if (spec.inertia > 0) cards.push(['Flywheel inertia', `${spec.inertia.toFixed(3)} kg·m²`]);
   if (spec.hybrid) cards.push(
     ['Motor power', `${spec.hybrid.motorKw.toFixed(0)} kW`],
     ['Motor torque', `${spec.hybrid.motorNm.toFixed(0)} Nm`],
