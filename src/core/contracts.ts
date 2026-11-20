@@ -93,6 +93,15 @@ export interface BodyResult {
 // Engine (src/engine)
 
 export interface EngineSpec {
+  /** Layout mechanics. NVH 0=smooth, 100=rough; raw RMS loads at 3000 rpm before balance shafts.
+   * Loads scale with rpm squared. Cost index is relative hardware operations, not currency.
+   */
+  nvh?: {
+    score: number; unbalancedScore: number;
+    primaryForceN: number; secondaryForceN: number; primaryCoupleNm: number; secondaryCoupleNm: number;
+    firingUnevenness: number; crankLengthM: number; torsionalCriticalRPM: number;
+    recommendedInertia: number; hardwareCostIndex: number; warnings: string[];
+  };
   /** Steady WOT physical state at the torque-table rpm samples (SI units except bar). */
   debug?: {
     rpm: number; ve: number; boostBar: number; afr: number; sparkRetardDeg: number;

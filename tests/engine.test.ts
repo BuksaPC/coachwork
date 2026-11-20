@@ -122,12 +122,12 @@ describe('presets', () => {
     expect(sim({ 'layout.type': 'single' }).cylinders).toBe(1);
   });
 
-  it('snaps cylinder counts to what a layout allows', () => {
-    expect(sim({ 'layout.type': 'v', 'layout.cylinders': 7 }).cylinders).toBe(8);
-    expect(sim({ 'layout.type': 'w', 'layout.cylinders': 10 }).cylinders).toBe(8);
-    expect(sim({ 'layout.type': 'w', 'layout.cylinders': 15 }).cylinders).toBe(16);
-    expect(sim({ 'layout.type': 'flat', 'layout.cylinders': 16 }).cylinders).toBe(12);
-    expect(sim({ 'layout.type': 'vr', 'layout.cylinders': 3 }).cylinders).toBe(5);
+  it('retains unusual cylinder counts without snapping', () => {
+    expect(sim({ 'layout.type': 'v', 'layout.cylinders': 7 }).cylinders).toBe(7);
+    expect(sim({ 'layout.type': 'w', 'layout.cylinders': 10 }).cylinders).toBe(10);
+    expect(sim({ 'layout.type': 'w', 'layout.cylinders': 15 }).cylinders).toBe(15);
+    expect(sim({ 'layout.type': 'flat', 'layout.cylinders': 16 }).cylinders).toBe(16);
+    expect(sim({ 'layout.type': 'vr', 'layout.cylinders': 3 }).cylinders).toBe(3);
     expect(sim({ 'layout.type': 'v', 'layout.cylinders': 16 }).cylinders).toBe(16);
   });
 });

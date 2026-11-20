@@ -15,9 +15,10 @@ const cases = [
   ...ENGINE_PRESETS.map(p => ({ name: p.id, values: p.values })),
   ...MORE_ENGINES.map(e => ({ name: e.name, values: { 'bottom.sizing': 'boreStroke', ...e.hw } }))
 ];
+// The new optional NVH diagnostics have no pre-change hash; all historical fields stay in the capture.
 describe('detailed inputs retain exact pre-change auto output', () => {
   it.each(cases)('$name', c => {
-    const { derived: _, ...spec } = simulateEngine(c.values as never);
+    const { derived: _, nvh: _layoutDiagnostics, ...spec } = simulateEngine(c.values as never);
     expect(createHash('sha256').update(JSON.stringify(spec)).digest('hex')).toBe(baseline.find(b => b.name === c.name)!.sha256);
   });
 });
@@ -29,7 +30,7 @@ const forced: V = { ...base, 'ind.aspiration': 'turbo', 'ind.boost': 2, 'ind.tur
 const point = (v: V, rpm = 6000) => evaluate(statics(resolveCfg(v)), rpm);
 const profile = (v: V, rpm = 6000) => valveProfile(statics(resolveCfg(v)), rpm);
 const hash = (values: V) => {
-  const { derived: _, ...spec } = simulateEngine(values);
+  const { derived: _, nvh: _layoutDiagnostics, ...spec } = simulateEngine(values);
   return createHash('sha256').update(JSON.stringify(spec)).digest('hex');
 };
 

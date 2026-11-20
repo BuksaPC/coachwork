@@ -10,8 +10,8 @@ Files: `params.ts` (sliders, with `visible()` rules), `config.ts` (typed config,
 ## Conventions
 
 Lengths stored in metres (shown in mm), volumes in litres. Hard `min`/`max` are wide; `softMin`/`softMax` and the
-`warnings` array flag unrealistic designs. Cylinder count is snapped per layout (V even 2-16, flat even 2-12, W 8/12/16/18,
-VR 5-8, inline 2-8); a warning says so. Rotary reports rotors as `cylinders`; `displacementL` is the nominal chamber volume.
+`warnings` array flag unrealistic designs. Reciprocating cylinder counts are integers up to 24, including odd/unequal banks. Only
+degenerate multi-bank singletons are raised to two, with a warning; the single-cylinder alias stays at one. Rotary reports rotors as `cylinders`; `displacementL` is the nominal chamber volume.
 The torque curve is **net brake torque** (what a dyno shows), 0 rpm to above `maxRPM` in 250 rpm steps. The friction
 fields describe coasting / engine braking only.
 
@@ -842,3 +842,100 @@ Ducati 42 mm is from the [Ducati MY2007 workshop manual, C1.1](https://eucurtomo
 Scope: these overrides feed the normal fast WOT curve and its exported torque/boost data. The opt-in cycle dyno and
 sound preview retain their own inferred cam/port geometry for the new independent valve keys; existing shared hardware
 keys (runner, header, fuel supply, etc.) still feed those paths. Re-run any saved detailed dyno after changing inputs.
+
+
+## Unusual layouts and their drawbacks
+
+Cylinder count is no longer rounded to a catalogue of production configurations. Inline 1–24, V/flat/W 2–24,
+and VR 1–24 are represented directly. `single` remains an alias for one cylinder; rotary still uses its separate
+1–4 rotor control. V7 has **4+3** real cylinder records, integer cylinder IDs, a longer and a shorter bank,
+and longitudinally aligned journals plus the existing rod offsets. W uses two staggered rows (four effective
+sub-banks, with any remainder allocated to the longer row); VR uses one staggered row/shared head. The Engine
+parameter panel displays the resolved cylinder count even for a rejected multi-bank singleton; the original
+request is retained for the explanatory warning, not silently lost.
+
+`model/layout.ts` calculates the following from those same cylinder positions and crank events:
+
+- **Free forces and rocking couples:** the slider-crank expansion is
+  `Fi = mi*r*omega²*[cos(theta-ti) + (r/l)*cos(2*(theta-ti))]`, directed along each bore.
+  `ti` is that cylinder's compression TDC from the firing pattern, `r=stroke/2`, `l=rod length`.
+  Physical staggered bore axes are the row angle ±7.5°. Reciprocating mass is piston mass plus one-third rod
+  mass, scaled by bore, rod length and material. Sum vector forces and `position × force` about the crank
+  centre. For each harmonic, RMS vector magnitude is `sqrt(sum(cosCoefficients²+sinCoefficients²)/2)`.
+  This retains I3/I5 rocking couples, I4 secondary shake, odd-bank residual forces/couples, and cancellation
+  in I6/V12/flat-6. The method follows the slider-crank force decomposition described by
+  [EPI's reciprocating-component analysis](https://www.epi-eng.com/piston_engine_technology/forces_on_recip_components.htm).
+- **NVH:** let `u=(F1+F2+2*(C1+C2)/L)/(N*mi*r*omega²)`, where `L` is crank length. The reported
+  roughness score is `100*(1-exp(-3*u))` (0 smooth, 100 rough). Shafts leave 35% of primary forces,
+  15% of secondary forces and 50% of couples in this coarse model; they do not cancel combustion torque.
+  Vibration-related reliability cost additionally scales with reciprocating load per projected bearing area
+  (`mi*r*rpm²/bore²`, relative to a reference 86 mm cylinder), capped at three times reference load.
+  These cancellation fractions and the score conversion are engineering proxies, not measured mount responses.
+  `EngineSpec.nvh` includes raw RMS forces (N) and couples (Nm) at **3000 rpm**, pre/post-shaft scores,
+  firing unevenness, crank length, torsional critical speed, inertia advice, relative hardware cost index and
+  plain-language warnings. Raw loads scale with rpm squared. The Engine tab shows the score and deduplicated
+  layout warnings; original top-level warnings remain available.
+- **Actual firing events:** established orders are retained. For a newly supported V/W count, start with the
+  longer bank's inline crank sequence and add each common-journal partner at `360-bankAngle` degrees;
+  omit the missing shorter-bank cylinders. Boxer partners use opposed throws, reach TDC together and fire
+  one revolution apart. Sort the compression-TDC events and difference adjacent angles, including the wrap
+  to 720°. Coincident events have zero intervals, rather than being spread artificially. V8 bank-angle changes
+  move the second bank's events relative to its 90° crank; odd-fire V6/V10 also follow bank angle instead of
+  fixed 150/90 or 90/54 lists. Existing even-fire V6/V10 and staggered VR use **split pins**, retaining even
+  firing. Existing W packages retain their inferred even-fire split-pin construction. Even long inlines use
+  mirrored crank phases; odd long inlines use the documented sequential fallback. This is one explicit,
+  buildable crank choice, not a claim that every count/angle has a unique or optimal crank design.
+- **Pulse shock:** firing unevenness is the coefficient of variation of the intervals. Recommended rotating
+  inertia is `0.035*displacementL*(1+CV)*maxInterval/180` kg·m². Low actual flywheel inertia raises the
+  CV-based drivetrain/bearing reliability penalty; it does not silently fit a larger flywheel or change mean
+  indicated torque. Sound-model voices consume the exact order, intervals and unequal-bank IDs.
+- **Long crank torsion:** use `k=0.08*G*J/L`, `J=pi*d⁴/32`, `d=0.55*bore+0.012 m`, with shear moduli
+  45/80/82 GPa for cast/forged/billet. The 0.08 factor approximates flexible crank webs. Modal inertia comes
+  from the crank stations and reciprocating masses; `criticalRPM=sqrt(k/I)*30/pi/2` is a second-order
+  excitation estimate, rounded to 50 rpm. Above six effective longitudinal stations, report a sustained-rpm
+  ceiling of 85% of critical. New long layouts include a `0.8+0.12*stations` kg damper, its disk inertia,
+  friction and visible mesh. This damper reduces practical resonance severity, not the calculated natural
+  frequency. The mechanical-limit/reliability calculation uses the advisory ceiling; the user's selected
+  rev limiter remains unchanged. A real crank needs modal analysis and a tuned damper, not reliance on this
+  two-lump estimate alone.
+- **Small cylinders / large cylinders:** existing combustion already models chamber surface/volume heat loss,
+  bore-dependent flame-travel completion and knock demand, and existing parts mass scales with cylinder
+  count/geometry. New layouts additionally incur ring-perimeter/volume friction proportional to
+  `max(0,86mm/bore-1)`, shaft/damper drag and a series-component failure burden
+  `1-exp(-0.003*max(0,N-12))`. V24 at 1 L therefore has higher friction share, wall loss and parts complexity
+  than V6 at 1 L. The relative **hardware cost index** is `N*(4+valves)+8*meshRows`; it counts machining/parts
+  complexity, not currency or a production quotation. Huge singles retain slow combustion, knock and
+  piston-speed limits and have high calculated shaking loads.
+- **Cooling/oil distribution:** long rows add a burden above six stations; crowded W/VR adds one above eight
+  cylinders, and flat engines above six cylinders account for longer galleries/returns. These small,
+  geometry-dependent allowances raise cooling load and lower reliability, with explicit middle-cylinder
+  cooling/oil-return warnings. They are not a CFD or oil-pressure network solver.
+
+### Compatibility and export
+
+The original calibrated count envelopes keep their **existing numerical outputs and top-level warnings**;
+new NVH diagnostics are additive. New friction, pulse-shock, torsional ceiling and cooling/reliability costs
+apply incrementally to newly enabled counts (and non-90° V8s), avoiding double-counting losses already in the
+production calibration. Thus I3/I5/I4 and long I7/I8 gain diagnostic warnings in `nvh.warnings`/the Engine tab
+without moving their established dyno, mass or reliability results. The flat-four retains its 1-3-2-4 order but now
+assigns cylinders 1/3 and 2/4 to their correct opposing banks, preventing an artificial primary imbalance in
+NVH and making preview bank routing agree with the crank events. Its unequal-header preview also includes
+the near/far primary under-sump return span (`2*deck+stroke+0.1 m`); equal-length headers omit this detour. Balance-shaft mass and base friction
+already apply to all supported piston layouts. This compatibility boundary is deliberate, not a claim that
+ordinary engines have no vibration. Historical SHA-256 regression tests exclude only the two additive metadata
+fields (`derived`, `nvh`); all original fields and reference hashes are unchanged.
+
+Mesh generation iterates the actual integer row records (including odd tubular-collector remainders), and
+assembly bounds feed the existing engine-bay fit check. BeamNG's engine part uses the resulting torque,
+friction, inertia, mass, thermals and durability; its native sampled-sound cylinder-frequency count is the
+actual count, with no 16-cylinder cap or even-count assumption. Native BeamNG sample playback does **not**
+accept Coachwork's arbitrary crank-event waveform: the exact uneven cadence is heard in the Coachwork preview,
+while exported native audio remains the existing V6/V8 sample approximation. No speculative JBeam firing-order
+keys are emitted. Newly enabled layouts invalidate pre-change saved detailed sweeps; ordinary designs retain
+their existing detailed-dyno keys.
+
+`tests/engine-unusual.test.ts` covers all seven layout selectors × cylinder inputs 1–24 (rotary checks its
+separate rotor range), finite simulation/geometry/sound, odd collectors, bank-angle events, NVH ordering,
+shaft and flywheel trade-offs, I12 torsional advice/material stiffness/packaging/damper, V24 1 L friction and
+heat-loss trends, a huge single, and lint-clean sample BeamNG exports. Existing real-engine, preset, detailed,
+sensitivity and turbo suites remain the compatibility checks.

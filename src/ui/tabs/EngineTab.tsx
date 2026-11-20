@@ -145,9 +145,9 @@ export function EngineTab() {
           <Stats spec={spec} unit={unit} />
           <Reference spec={spec} />
           {!spec.electric && <FuelConversion variantId={variant.id} values={variant.values} />}
-          {spec.warnings.length > 0 && (
+          {(spec.warnings.length > 0 || !!spec.nvh?.warnings.length) && (
             <ul class="warnings" data-testid="engine-warnings">
-              {spec.warnings.map((w, i) => (<li key={i}>{w}</li>))}
+              {[...new Set([...spec.warnings, ...(spec.nvh?.warnings ?? [])])].map((w, i) => (<li key={i}>{w}</li>))}
             </ul>
           )}
         </>
@@ -179,6 +179,7 @@ function Stats({ spec, unit }: { spec: EngineSpec; unit: 'kW' | 'hp' }) {
     ['Efficiency', `${Math.round(spec.bsfcMin)} g/kWh`, `${spec.fuel}, best BSFC`],
     ['Boost', boost]
   ];
+  if (spec.nvh) cards.push(['Vibration (NVH)', `${spec.nvh.score.toFixed(1)} / 100`, 'Lower is smoother']);
   if (spec.electric) {
     const e = spec.electric;
     cards = [

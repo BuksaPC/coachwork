@@ -102,6 +102,10 @@ export function createSoundModel(spec: EngineSpec, values: Values): SoundModel {
     const base = c.manifold === 'cast' ? 0.18 : c.x.primaryL * (c.manifold === 'short' ? 0.6 : c.manifold === 'long' ? 1.5 : 1);
     // Opposed-bank routing around the sump gives the familiar unequal-header flat-four note.
     const routing = equal ? 0 : c.layout === 'flat' ? (bank === 0 ? 1.1 : 0)
+      // Boxer-four near/far primaries have an additional under-sump return span.
+      // Its odd/even bank numbering places consecutive firings in the same bank;
+      // a bank-only delay would miss this within-bank unequal-header beat.
+      + (c.cyl === 4 && position % 2 ? 2 * c.deck + c.stroke + .1 : 0)
       : Math.abs(row?.phi ?? 0) * 0.12 * bank;
     const length = base + routing + (equal || c.layout !== 'flat' ? 0 : position * c.spacing * 0.55);
     const voice = { phase, cylinder, bank, length };
