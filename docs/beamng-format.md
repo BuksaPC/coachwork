@@ -357,8 +357,15 @@ Assumptions that could not be confirmed without BeamNG:
 12. **Light functions**: glowMap `simpleFunction` weights. Indicators share one material, so both sides blink with
     either signal. No SPOTLIGHT props are written, so lights glow but cast no light.
 13. **Locked diff `lockTorque`** and viscous `viscousTorque` scaling.
-14. **Panels open only by breaking**: latches are breakable beams, not couplers, so doors and hood can't be opened
-    by the player.
+14. **Openable panels** (src/beamng/latches.ts): latch coupler nodes carry `couplerTag` / `couplerStrength` /
+    `couplerRadius` / `couplerLock` / `breakGroup` as node properties, with a partner node of the same `couplerTag`
+    on the body side. Check that: this pairing convention couples (vs. a `tag` on the partner), the per-panel
+    `advancedCouplerControl` parameters (`couplerNodes`, `groupType`, force magnitudes, `electricsName`), the
+    `triggers` row props (`triggerEventId`, `triggerSize`) and the `triggerEventLinks` columns, and that clicking
+    toggles the panel. Our simulator reads each pair as one strong breakable beam (always closed).
+14b. **Active wing** (src/beamng/activeaero.ts): hydros use `inputSource` `wheelspeed` (speed-raise, `inputFactor`
+    0.025) or `brake` (airbrake) read from electrics, `factor` `$=$wingtravel_<id>*k`. Check that `wheelspeed` is a
+    valid hydro input, the sign (trailing edge rises), and that the travel is sensible on the mount-beam lengths.
 15. **Steering wheel does not turn**: `steer` meshes are static flexbodies because props rotate about the mesh
     origin and our meshes are exported in vehicle coordinates. The alternative is `torsionHydros`
     (https://documentation.beamng.com/modding/vehicle/sections/torsionhydros/): `["id1:","id2:","id3:","id4:"]`,

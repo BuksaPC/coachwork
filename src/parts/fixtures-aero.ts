@@ -25,7 +25,8 @@ export const spoiler = defFixture({
     bParam('endplates', 'End plates', 'Wing', true),
     mm('endplateHeight', 'End plate height', 'Wing', 0.02, 0.3, 0.1, 0.005),
     bParam('gurney', 'Gurney flap', 'Wing', true),
-    cParam('material', 'Material', 'Wing', 'carbon', WING_MAT)
+    cParam('material', 'Material', 'Wing', 'carbon', WING_MAT),
+    { ...cParam('active', 'Active aero (BeamNG)', 'Wing', 'none', [['none', 'Fixed'], ['speed-raise', 'Raises with speed'], ['airbrake', 'Airbrake (tilts under braking)']]), visible: (v) => v.style === 'pedestal' || v.style === 'swan' || v.style === 'biplane' }
   ],
   make(k, v) {
     const mat = wingMat(s(v, 'material'));

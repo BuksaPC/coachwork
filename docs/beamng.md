@@ -349,7 +349,11 @@ bolt-on panels have mounts, and glass maps to the body or to its panel. Full pro
   origin at the hub and the column along a local axis (src/parts + src/export). The BeamNG side then writes the
   vanilla prop `["steering", "<mesh>", idRef, idX, idY, baseRotation, {"x":0,"y":0,"z":1}, …, {"baseTranslationGlobal": hub}]`.
 - **Lights**: glow but cast no light (no SPOTLIGHT props); one indicator material for both sides.
-- **Panels**: open only when latches break (no couplers).
+- **Panels**: hinged panels (doors, hood, trunk) are held by coupler node pairs with an `advancedCouplerControl`
+  controller (`doorFLCoupler`, `hoodCoupler`, ...) and a clickable `triggers` quad, so they open in play; bolt-on and
+  removed panels get none. Format details unverified in game (see Verify in game 14).
+- **Active wing**: spoiler/wing fixtures have an `active` param (none, speed-raise, airbrake) that turns the trailing
+  mount beams into hydros driven by electrics, with a `$wingtravel_<id>` tuning variable.
 - **MacPherson**: approximated without rails.
 - **Leaf springs**: approximated by links + coil-rate spring + roll torsionbar.
 - **Simulator**: no differential (constant per-wheel torque) and a simplified tyre, so drive tests are qualitative.
