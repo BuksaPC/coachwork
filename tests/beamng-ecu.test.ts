@@ -16,12 +16,13 @@ describe('beamng ECU, nitrous and inertia', () => {
       if (t !== 'soft') expect(me.revLimiterCutTime).toBe(t === 'hard' ? 0.03 : 0.15);
     }
   });
-  it('adds launch control, anti-lag and a power map, and still settles and drives', () => {
+  it('adds launch control and a power map, reports unsupported anti-lag, and still settles and drives', () => {
     const v = buildVehicle(mockInput({ engines: [mockEngine({ ecu: { revLimiter: 'time', launchControlRpm: 4000, antiLag: true, maps: [{ name: 'sport', torqueScale: 1 }, { name: 'eco', torqueScale: 0.8 }] } })] }));
     expect(errs(v)).toEqual([]);
     const lv = loadVehicle(v.files, 'default.pc');
     expect(lv.controllers).toContain('twoStepLaunch');
-    expect(lv.sections.mainEngine.antiLag).toBe(true);
+    expect(lv.sections.mainEngine.antiLag).toBeUndefined();
+    expect(v.issues.some(i => /no confirmed native anti-lag/.test(i.message))).toBe(true);
     expect(Object.keys(lv.variables)).toContain('$powermap');
     expect(settleTest(v, 2).stable).toBe(true);
     expect(driveTest(v, 3).displacement[1]).toBeLessThan(-2);
