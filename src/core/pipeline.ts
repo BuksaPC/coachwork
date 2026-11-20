@@ -28,7 +28,17 @@ const STARTERS: Record<string, { engines: string[]; orientation: 'longitudinal' 
   suv: { engines: ['i6_twinturbo_3_0', 'i6_diesel_3_0', 'v6_na_3_5'], orientation: 'longitudinal', drive: 'AWD' },
   supercar: { engines: ['v8_flat_tt_4_0', 'v8_flat_na_4_5', 'v6_twinturbo_3_0'], orientation: 'longitudinal', drive: 'RWD' },
   prototype: { engines: ['v8_flat_tt_4_0', 'v6_twinturbo_3_0', 'flat4_turbo_2_5'], orientation: 'longitudinal', drive: 'RWD' },
-  kei: { engines: ['i3_turbo_1_0'], orientation: 'transverse', drive: 'FWD' }
+  kei: { engines: ['i3_turbo_1_0'], orientation: 'transverse', drive: 'FWD' },
+  minibus: { engines: ['i4_diesel_2_0', 'i4_turbo_2_0', 'i4_na_1_6'], orientation: 'transverse', drive: 'FWD' },
+  cabover_truck: { engines: ['i4_diesel_2_0', 'i6_diesel_3_0', 'i4_na_1_6'], orientation: 'longitudinal', drive: 'RWD' },
+  muscle: { engines: ['v8_pushrod_6_2', 'v8_cross_5_0', 'i6_twinturbo_3_0'], orientation: 'longitudinal', drive: 'RWD' },
+  roadster: { engines: ['i4_na_highrev_2_0', 'i4_turbo_2_0', 'i4_na_1_6'], orientation: 'longitudinal', drive: 'RWD' },
+  shooting_brake: { engines: ['i6_twinturbo_3_0', 'v8_cross_5_0', 'i4_turbo_2_0'], orientation: 'longitudinal', drive: 'RWD' },
+  offroader: { engines: ['i6_diesel_3_0', 'v6_na_3_5', 'i4_diesel_2_0'], orientation: 'longitudinal', drive: 'AWD' },
+  limousine: { engines: ['v8_cross_5_0', 'i6_twinturbo_3_0', 'v6_na_3_5'], orientation: 'longitudinal', drive: 'RWD' },
+  microcar: { engines: ['i3_turbo_1_0'], orientation: 'transverse', drive: 'FWD' },
+  hot_hatch: { engines: ['i4_turbo_2_0', 'i4_na_highrev_2_0', 'i3_turbo_1_0'], orientation: 'transverse', drive: 'FWD' },
+  coupe_utility: { engines: ['v8_pushrod_6_2', 'v6_na_3_5', 'i6_diesel_3_0'], orientation: 'longitudinal', drive: 'RWD' }
 };
 
 export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): CarDesign {
