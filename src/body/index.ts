@@ -22,6 +22,9 @@ import { movePillar, pillarHandles, type PillarHandle } from './pillars';
 export { BODY_TYPES, bodyParamDefs, bodyPreset, TAIL_TYPES } from './params';
 export type { BrushKind, BrushStroke } from './sculpt';
 export { TOPOLOGY as SCULPT_TOPOLOGY } from './build';
+export { FEATURES, editSelection, selectionDomain, selectionRing, smartSelect, softWeights, transformSelection, visibleVertex } from './select-morph';
+export type { Feature, FalloffCurve, MorphTransform, SelectionTool } from './select-morph';
+export { combineSculpt, saveMorph } from './sculpt-layers';
 export { holeOutline, movePillar, pillarHandles };
 export type { PillarHandle };
 
@@ -40,7 +43,7 @@ function probeFor(sb: ShapeBuild): Probe {
 
 /** Default panel cut lines of the design (doors, hood, trunk/hatch/tailgate, bumpers, front fenders). */
 export function defaultCuts(design: CarDesign): PanelCut[] {
-  const sb = buildShape({ ...design, body: { ...design.body, sculpt: { topology: '', offsets: {} } } }, SCULPT_LEVEL);
+  const sb = buildShape({ ...design, body: { ...design.body, sculpt: { topology: '', offsets: {} }, morphs: [] } }, SCULPT_LEVEL);
   return computeLayout2D(probeFor(sb), null).cuts;
 }
 
@@ -79,7 +82,6 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
   const surface = makeSurface(sb.grid, null as unknown as CarLayout);
   surface.layout = computeLayout(sb.cage.info, sb.grid, surface);
   const panels = panelInfos(cuts, meshes, surface.pointAt);
-  if (sb.pushed > 0 && sb.sculptApplied) warnings.push(`Sculpt pushed ${sb.pushed} points out of the wheel clearance`);
   const result: BodyResult = { meshes, surface, panels, cage: cageOut(sb), warnings };
   if (level === SCULPT_LEVEL) cache.set(result, sb);
   return result;

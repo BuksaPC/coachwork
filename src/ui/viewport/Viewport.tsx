@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { editSelection } from '../../body/select-morph';
 import type { BrushStroke } from '../../body';
 import type { Vec3 } from '../../core/mesh';
 import { builder, buildStore, designStore, notify, projectPoint, requestView, service, ui } from '../state/app';
@@ -20,6 +21,7 @@ export function Viewport() {
   const [glError, setGlError] = useState<string | null>(null);
   const car = useStore(buildStore, (s) => s.car);
   const st = useStore(ui);
+  const design = useStore(designStore.state, (s) => s.design);
 
   useEffect(() => {
     if (!host.current) return;
@@ -91,6 +93,10 @@ export function Viewport() {
   }, [st.tab, st.selection, car, designStore.design.body.holes]);
 
   useEffect(() => {
+    sc.current?.morph.setState(design, st.morph, st.axis, st.brush.symmetric, st.tab === 'sculpt' && st.sculptMode === 'morph');
+  }, [design, st.morph, st.axis, st.brush.symmetric, st.tab, st.sculptMode]);
+
+  useEffect(() => {
     sc.current?.setSculptNavigation(st.tab === 'sculpt');
   }, [st.tab]);
 
@@ -120,6 +126,7 @@ export function Viewport() {
       {st.tab === 'sculpt' && st.sculptMode === 'cage' && (
         <div class="vp-hint">Click or shift-click points, drag a box on empty space to select. Drag a point to move it in the view plane; press X, Y or Z to lock an axis{st.axis ? ` (locked: ${st.axis.toUpperCase()})` : ''}. Right-drag orbits.</div>
       )}
+      {st.tab === 'sculpt' && st.sculptMode === 'morph' && <div class="vp-hint">Paint, box or lasso the visible shell. Shift adds · Ctrl/⌘ subtracts · Drag gizmo handles to morph · X/Y/Z lock axes · Right-drag orbits.</div>}
       {st.tab === 'sculpt' && st.sculptMode === 'pillars' && <div class="vp-hint">Drag a pillar handle in the view plane; press X, Y or Z to lock an axis{st.axis ? ` (locked: ${st.axis.toUpperCase()})` : ''}. Right-drag orbits.</div>}
       {st.tab === 'fixtures' && st.placeMode && <div class="vp-hint">Place mode: click or drag on the body to move the selected fixture.</div>}
       {st.tab === 'panels' && st.holePlace && <div class="vp-hint">Click the body to place a {st.holePlace} hole.</div>}
@@ -139,7 +146,7 @@ function Toggle({ k, label }: { k: 'wireframe' | 'cage' | 'xray' | 'wheels' | 'g
 
 function attachInteractions(scene: SceneController): () => void {
   const el = scene.renderer.domElement;
-  type Mode = 'select' | 'brush' | 'place' | 'cage-drag' | 'cage-box' | 'pillar-drag' | 'hole-drag' | 'hole-place';
+  type Mode = 'select' | 'brush' | 'place' | 'cage-drag' | 'cage-box' | 'pillar-drag' | 'hole-drag' | 'hole-place' | 'morph-select';
   let down: { x: number; y: number; mode: Mode; shift: boolean } | null = null;
   let moved = false;
   let last = { x: 0, y: 0 };
@@ -153,6 +160,27 @@ function attachInteractions(scene: SceneController): () => void {
   let strokeBase: ReturnType<typeof designStore.state.get>['design'] | null = null;
   let placeBusy = false;
   let lastAlt = false;
+  let morphSelect: { ids: number[]; hits: Set<number>; path: [number, number][]; tool: 'paint' | 'box' | 'lasso'; coarse: boolean; op: 'replace' | 'add' | 'subtract' } | null = null;
+  const lasso = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  lasso.classList.add('morph-lasso');
+  lasso.style.display = 'none';
+  const outline = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+  outline.setAttribute('fill', 'rgba(127,214,201,0.12)'); outline.setAttribute('stroke', '#7fd6c9');
+  const paintCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  paintCircle.setAttribute('fill', 'none'); paintCircle.setAttribute('stroke', '#7fd6c9');
+  lasso.append(outline, paintCircle); el.parentElement?.appendChild(lasso);
+  function showPaintCursor(x: number, y: number) {
+    const s = ui.get(), r = el.getBoundingClientRect();
+    if (s.tab !== 'sculpt' || s.sculptMode !== 'morph' || s.morph.tool !== 'paint' || scene.morph.handlesPointer() || scene.morph.dragging || x < r.left || x > r.right || y < r.top || y > r.bottom) return;
+    const parent = el.parentElement!.getBoundingClientRect();
+    lasso.style.display = 'block'; outline.style.display = 'none'; paintCircle.style.display = '';
+    paintCircle.setAttribute('cx', String(x - parent.left)); paintCircle.setAttribute('cy', String(y - parent.top)); paintCircle.setAttribute('r', String(s.morph.radius));
+  }
+  function paintMorph(x: number, y: number) {
+    if (!morphSelect) return;
+    for (const i of scene.morph.pickPaint(x, y)) morphSelect.hits.add(i);
+    ui.patch({ morph: { ...ui.get().morph, ids: editSelection(morphSelect.ids, [...morphSelect.hits], morphSelect.op) } });
+  }
   const rubber = document.createElement('div');
   rubber.className = 'rubber';
   rubber.hidden = true;
@@ -276,11 +304,15 @@ function attachInteractions(scene: SceneController): () => void {
     if (e.type !== 'keydown') return;
     const s = ui.get();
     const t = e.target as HTMLElement;
-    if (t instanceof HTMLInputElement && t.type === 'text') return;
-    if (s.tab === 'sculpt' && (s.sculptMode === 'cage' || s.sculptMode === 'pillars') && !e.ctrlKey && !e.metaKey) {
+    if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || t.isContentEditable) return;
+    if (s.tab === 'sculpt' && (s.sculptMode === 'cage' || s.sculptMode === 'pillars' || s.sculptMode === 'morph') && !e.ctrlKey && !e.metaKey) {
       const k = e.key.toLowerCase();
       if (k === 'x' || k === 'y' || k === 'z') ui.patch({ axis: s.axis === k ? null : k });
-      else if (e.key === 'Escape') ui.patch({ cageSel: [], axis: null });
+      else if (e.key === 'Escape') {
+        scene.morph.cancelDrag();
+        morphSelect = null; down = null; rubber.hidden = true; lasso.style.display = 'none'; scene.controls.enabled = true;
+        ui.patch({ cageSel: [], axis: null, morph: { ...s.morph, ids: [] } });
+      }
       else if (k === 'a') ui.patch({ cageSel: [] });
     }
   };
@@ -293,7 +325,12 @@ function attachInteractions(scene: SceneController): () => void {
     moved = false;
     const s = ui.get();
     let mode: Mode = 'select';
-    if (e.button === 0 && s.tab === 'sculpt' && s.sculptMode === 'brush') {
+    if (e.button === 0 && s.tab === 'sculpt' && s.sculptMode === 'morph') {
+      if (scene.morph.handlesPointer() || scene.morph.dragging) return;
+      mode = 'morph-select';
+      morphSelect = { ids: [...s.morph.ids], hits: new Set(), path: [[e.clientX, e.clientY]], tool: s.morph.tool, coarse: s.morph.coarse, op: e.ctrlKey || e.metaKey ? 'subtract' : e.shiftKey ? 'add' : 'replace' };
+      if (s.morph.tool === 'paint') { paintMorph(e.clientX, e.clientY); showPaintCursor(e.clientX, e.clientY); }
+    } else if (e.button === 0 && s.tab === 'sculpt' && s.sculptMode === 'brush') {
       const hit = scene.pickShell(e.clientX, e.clientY);
       if (hit) {
         mode = 'brush';
@@ -375,6 +412,10 @@ function attachInteractions(scene: SceneController): () => void {
     last = { x: e.clientX, y: e.clientY };
     lastAlt = e.altKey;
     const s = ui.get();
+    if (s.tab === 'sculpt' && s.sculptMode === 'morph' && s.morph.tool === 'paint') {
+      lasso.style.display = 'none';
+      showPaintCursor(e.clientX, e.clientY);
+    }
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) moved = true;
     if (down?.mode === 'place') void place(e.clientX, e.clientY);
     if (down?.mode === 'hole-drag') void runHoleDrag(e.clientX, e.clientY);
@@ -389,7 +430,24 @@ function attachInteractions(scene: SceneController): () => void {
         }
       }
     }
-    if (down?.mode === 'cage-box') {
+    if (down?.mode === 'morph-select' && morphSelect) {
+      if (morphSelect.tool === 'paint') {
+        const path = morphSelect.path, prev = path[path.length - 1];
+        const distance = Math.hypot(e.clientX - prev[0], e.clientY - prev[1]);
+        if (distance >= 4) {
+          const samples = Math.min(20, Math.ceil(distance / Math.max(4, s.morph.radius / 2)));
+          for (let i = 1; i <= samples; i++) paintMorph(prev[0] + (e.clientX - prev[0]) * i / samples, prev[1] + (e.clientY - prev[1]) * i / samples);
+          path.push([e.clientX, e.clientY]);
+        }
+      } else if (morphSelect.tool === 'lasso') {
+        const path = morphSelect.path, p = path[path.length - 1];
+        if (Math.hypot(e.clientX - p[0], e.clientY - p[1]) >= 3) path.push([e.clientX, e.clientY]);
+        const r = el.parentElement!.getBoundingClientRect();
+        lasso.style.display = 'block'; outline.style.display = ''; paintCircle.style.display = 'none';
+        outline.setAttribute('points', path.map(([x, y]) => `${x - r.left},${y - r.top}`).join(' '));
+      }
+    }
+    if (down?.mode === 'cage-box' || down?.mode === 'morph-select' && morphSelect?.tool === 'box') {
       const r = el.parentElement!.getBoundingClientRect();
       rubber.hidden = false;
       rubber.style.left = `${Math.min(down.x, e.clientX) - r.left}px`;
@@ -405,6 +463,17 @@ function attachInteractions(scene: SceneController): () => void {
 
   const onUp = (e: PointerEvent) => {
     const d = down;
+    if (d?.mode === 'morph-select' && morphSelect) {
+      const ms = morphSelect;
+      if (ms.tool === 'paint') paintMorph(e.clientX, e.clientY);
+      else {
+        const polygon: [number, number][] = ms.tool === 'box' ? [[d.x, d.y], [e.clientX, d.y], [e.clientX, e.clientY], [d.x, e.clientY]] : [...ms.path, [e.clientX, e.clientY]];
+        const ids = moved ? scene.morph.pickPolygon(polygon) : scene.morph.pickPaint(e.clientX, e.clientY);
+        ui.patch({ morph: { ...ui.get().morph, ids: editSelection(ms.ids, ids, ms.op) } });
+      }
+      morphSelect = null;
+    }
+    lasso.style.display = 'none';
     down = null;
     scene.controls.enabled = true;
     rubber.hidden = true;
@@ -429,8 +498,20 @@ function attachInteractions(scene: SceneController): () => void {
       select(scene.pickAny(e.clientX, e.clientY));
     }
   };
+  const onCancel = () => {
+    const previous = morphSelect;
+    morphSelect = null; down = null; rubber.hidden = true; lasso.style.display = 'none';
+    if (previous) ui.patch({ morph: { ...ui.get().morph, ids: previous.coarse === ui.get().morph.coarse ? previous.ids : [] } });
+    scene.morph.cancelDrag(); scene.controls.enabled = true;
+  };
+  const stopUiWatch = ui.subscribe(() => {
+    const s = ui.get();
+    if (s.tab !== 'sculpt' || s.sculptMode !== 'morph') lasso.style.display = 'none';
+    if (morphSelect && (s.tab !== 'sculpt' || s.sculptMode !== 'morph' || s.morph.tool !== morphSelect.tool || s.morph.coarse !== morphSelect.coarse)) onCancel();
+  });
+  const stopDesignWatch = designStore.state.subscribe(() => { if (morphSelect) onCancel(); });
   const onLeave = () => {
-    if (!down) scene.showCursor(null, null, 0);
+    if (!down) { scene.showCursor(null, null, 0); lasso.style.display = 'none'; }
   };
   const noMenu = (e: Event) => e.preventDefault();
   el.addEventListener('pointerdown', onDown);
@@ -438,9 +519,13 @@ function attachInteractions(scene: SceneController): () => void {
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
   el.addEventListener('pointerleave', onLeave);
+  el.addEventListener('pointercancel', onCancel);
   return () => {
     cancelAnimationFrame(raf);
     rubber.remove();
+    lasso.remove();
+    stopUiWatch(); stopDesignWatch();
+    el.removeEventListener('pointercancel', onCancel);
     el.removeEventListener('pointerdown', onDown);
     el.removeEventListener('contextmenu', noMenu);
     window.removeEventListener('pointermove', onMove);

@@ -1,3 +1,4 @@
+import { SelectMorph } from './SelectMorph';
 import { bodyParamDefs, type BrushKind } from '../../body';
 import { ValuesPanel } from '../components/ValuesPanel';
 import { designStore, ui } from '../state/app';
@@ -20,14 +21,15 @@ export function SculptTab() {
   const sculptCount = useStore(designStore.state, (s) => Object.keys(s.design.body.sculpt.offsets).length);
   const set = (p: Partial<typeof b>) => ui.patch({ brush: { ...b, ...p } });
   return (
-    <div class="stack" data-testid="sculpt-tab">
-      <div class="seg" role="radiogroup" aria-label="Sculpt mode">
-        {(['brush', 'cage', 'pillars'] as const).map((m) => (
+    <div class="stack sculpt-tools" data-testid="sculpt-tab">
+      <div class="seg sculpt-modes" role="radiogroup" aria-label="Sculpt mode">
+        {(['brush', 'cage', 'pillars', 'morph'] as const).map((m) => (
           <button key={m} role="radio" aria-checked={mode === m} class={mode === m ? 'on' : ''} onClick={() => ui.patch({ sculptMode: m, axis: null })}>
-            {m === 'brush' ? 'Brush' : m === 'cage' ? 'Cage points' : 'Pillars'}
+            {m === 'brush' ? 'Brush' : m === 'cage' ? 'Cage points' : m === 'pillars' ? 'Pillars' : 'Select & Morph'}
           </button>
         ))}
       </div>
+      {mode === 'morph' && <SelectMorph />}
       {mode === 'cage' && (
         <div class="selected-box" data-testid="cage-tools">
           <span class="muted">{cageSel.length} point{cageSel.length === 1 ? '' : 's'} selected. Moves are applied as sculpt offsets.</span>
@@ -58,14 +60,14 @@ export function SculptTab() {
           </div>
         </div>
       )}
-      <div class="brushes" role="radiogroup" aria-label="Brush" hidden={mode === 'cage'}>
+      <div class="brushes" role="radiogroup" aria-label="Brush" hidden={mode !== 'brush'}>
         {BRUSHES.map((x) => (
           <button key={x.id} role="radio" aria-checked={b.kind === x.id} class={b.kind === x.id ? 'on' : ''} title={x.help} onClick={() => set({ kind: x.id })}>
             {x.label}
           </button>
         ))}
       </div>
-      <div class="param" hidden={mode === 'pillars'}>
+      <div class="param" hidden={mode === 'pillars' || mode === 'morph'}>
         <div class="param-head"><label class="param-label" for="br-r">Radius</label></div>
         <div class="num">
           <input id="br-r" class="slider" type="range" min={0.04} max={1.2} step={0.01} value={b.radius} onInput={(e) => set({ radius: +(e.target as HTMLInputElement).value })} />
@@ -81,7 +83,7 @@ export function SculptTab() {
       </div>
       <label class="check"><input type="checkbox" checked={b.symmetric} onChange={(e) => set({ symmetric: (e.target as HTMLInputElement).checked })} /> Symmetry (mirror left and right)</label>
       {mode === 'brush' && <label class="check"><input type="checkbox" checked={b.invert} onChange={(e) => set({ invert: (e.target as HTMLInputElement).checked })} /> Invert (or hold Alt)</label>}
-      <div class="row-actions" hidden={mode === 'pillars'}>
+      <div class="row-actions" hidden={mode === 'pillars' || mode === 'morph'}>
         <button class="btn" disabled={sculptCount === 0} onClick={() => designStore.update((d) => ({ ...d, body: { ...d.body, sculpt: { topology: d.body.sculpt.topology, offsets: {} } } }))}>
           Clear sculpt
         </button>
