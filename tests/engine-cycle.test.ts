@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLIND_ENGINES } from './engine-real.test';
+import { BLIND_ENGINES } from './engine-real-fixtures';
 import { simulateCycle, cylinderVolume, camAt, cycleInputKey } from '../src/engine/cycle';
 import { solvePoint } from '../src/engine/cycle/solver';
 import { currentDyno, detailedExportSpec } from '../src/engine/cycle/stored';
@@ -7,7 +7,7 @@ import { Gas, Pipe, valveFlow, massFlow, transfer, R, CV } from '../src/engine/c
 import { engineParamDefs } from '../src/engine/params';
 import { engineDetails, simulateEngine } from '../src/engine/sim';
 import { resolveCfg } from '../src/engine/config';
-import { defaultsOf } from '../src/core/params';
+import { defaultsOf, resolveParams } from '../src/core/params';
 import type { Values, EngineVariant } from '../src/core/design';
 import { createDefaultDesign, normalizeDesign, buildCar } from '../src/core/pipeline';
 import { loadVehicle } from '../src/beamng';
@@ -165,6 +165,9 @@ describe('worker, persistence and deterministic export', () => {
     expect(cycleInputKey({ ...v.values })).toBe(cycleInputKey(v.values));
     expect(cycleInputKey(Object.fromEntries(Object.entries(v.values).reverse()))).toBe(cycleInputKey(v.values));
     expect(currentDyno({ ...v, detailedDyno: {} } as EngineVariant)).toBeUndefined();
+    const legacy = structuredClone(v), params = resolveParams(engineParamDefs, v.values);
+    legacy.detailedDyno!.inputKey = JSON.stringify(Object.keys(params).sort().map(k => [k, params[k]]));
+    expect(currentDyno(legacy)).toBeUndefined(); // Pre-rework model keys must not reuse old combustion traces.
     const staleDesign = structuredClone(design); staleDesign.engines[0] = stale;
     expect(normalizeDesign(staleDesign).engines[0].detailedDyno).toBeUndefined();
     const corruptDesign = structuredClone(design); corruptDesign.engines[0] = corrupt;
