@@ -82,6 +82,8 @@ add('front_lights', 'hl_popup', 'Pop-up', 'Retractable round lamps raised on a h
 add('front_lights', 'hl_slot', 'Hidden slot', 'A dark panel with a razor-thin light slit.', 'headlight', { style: 'slot' }, FL, { mirror: true, fit: { width: 0.17, height: 0.055 } });
 add('front_lights', 'hl_wedge', 'Angular wedge', 'Sharp, faceted wedge-shaped lamp.', 'headlight', { style: 'wedge' }, FL, { mirror: true, fit: { width: 0.17, height: 0.06 } });
 
+add('front_lights', 'hl_projector_indicator', 'Projectors with indicators', 'Projector cluster with a separate amber turn strip.', 'headlight', { style: 'projector', indicator: true }, FL, { mirror: true, fit: { width: 0.18, height: 0.065 } });
+
 // Rear lights
 const RL = 'rear:0.72:0.62';
 add('rear_lights', 'tl_round', 'Round single', 'One round lamp per side with a reverse lamp centre.', 'taillight', { style: 'round' }, RL, { mirror: true, fit: { width: 0.07, height: 0.07 } });

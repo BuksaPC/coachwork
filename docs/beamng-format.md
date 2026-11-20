@@ -18,6 +18,9 @@ Official documentation (documentation.beamng.com; the old wiki.beamng.com pages 
 - Variables: https://documentation.beamng.com/modding/vehicle/sections/variables/
 - Flexbodies: https://documentation.beamng.com/modding/vehicle/sections/flexbodies/
 - Props: https://documentation.beamng.com/modding/vehicle/sections/props/
+- Light electrics: https://documentation.beamng.com/modding/vehicle/vehicle_system/electrics/
+- Custom electrics: https://documentation.beamng.com/modding/vehicle/sections/electrics/
+- Licence plates: https://documentation.beamng.com/modding/vehicle/sections/licenseplates/
 - Configs and info files: https://documentation.beamng.com/modding/vehicle/tutorials/configs/
 
 Powertrain devices (engine, gearboxes, differentials, forced induction) have no current documentation page, so their
@@ -354,8 +357,21 @@ Assumptions that could not be confirmed without BeamNG:
 9. **Engine sound samples** `V6` / `V8_cross_engine` exist in the vanilla common folder.
 10. **info files**: `paints` + `defaultPaintName1..3`, and `Power` in hp.
 11. **`invis` material** for shattered glass (used by vanilla glowMaps as "off").
-12. **Light functions**: glowMap `simpleFunction` weights. Indicators share one material, so both sides blink with
-    either signal. No SPOTLIGHT props are written, so lights glow but cast no light.
+12. **Generated lighting and plates** (implemented, not yet tested in BeamNG):
+    - Confirm SPOTLIGHT `baseTranslationGlobal` / `baseRotationGlobal` bind the initial world-space lens pose to
+      the three nearest non-collinear body nodes, including deformation. Headlight/fog aim is −Y, reverse/tail +Y;
+      check the negative X tilt on low/fog beams points down, and tune brightness, ranges, cookies and flare scales.
+    - Check glowMap weights choose the dim `_on` / bright `_on_intense` correctly. Verify fog independently of
+      headlights, position lamps on low/high beam, ABS-aware `brakelight` alias from `brakelights`, and the
+      `parkinglights` alias from `lowhighbeam`. Third brake light should remain dark on position lights alone.
+    - Verify both turn signals/hazards blink in sync under hazards but independently otherwise, including
+      integrated and centreline-clipped full-width lamps. Native `signal_L/R` already include hazard flashing.
+    - `lights.wigwag` selects native `highbeam_wigwag_L/R`, activated by BeamNG's police lightbar mode; confirm
+      normal high beams work with lightbar off, and that lightbar-mode switching is available on the generated car.
+    - Front/rear plate slots use common `licenseplate-52-11` / `licenseplate` meshes, `licenseplateFormat`,
+      position/rotation/scale flexbody modifiers and the common `licenseplate` material. Check player text, empty
+      `licenseplate_design_2_1` default, design selection, None/empty choices, bumper-group deformation and JP scaling.
+      Plate fixtures currently contribute position/size; arbitrary fixture rotation is not reproduced on common plates.
 13. **Locked diff `lockTorque`** and viscous `viscousTorque` scaling.
 14. **Panels open only by breaking**: latches are breakable beams, not couplers, so doors and hood can't be opened
     by the player.

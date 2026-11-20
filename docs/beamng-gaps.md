@@ -81,9 +81,9 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | feature | what BeamNG uses | status | effort | value |
 |---|---|---|---|---|
 | Emissive lights via material swap | `glowMap` (4 files) with `simpleFunction` | done | - | - |
-| Real light cones and flares | `props` mesh `SPOTLIGHT`, `flares` (fixtures only mention) | missing (lights glow but do not illuminate) | M | high |
-| Separate L/R indicator materials | `signal_L` / `signal_R` glowMaps | partial (one indicator material) | S | med |
-| Hazard, wigwag highbeam, fog, parking lights | electrics `highbeam_wigwag_L/R` (42), `lowbeam` (80), `hazard`, `fog` | partial (low/high/tail/reverse/indicator) | S | med |
+| Real light cones and flares | `props` mesh `SPOTLIGHT`, light/flare properties | done (per installed bulb, untested in game) | - | - |
+| Separate L/R indicator materials | `signal_L` / `signal_R` glowMaps | done (including integrated lamps and full-width lenses) | - | - |
+| Hazard, wigwag highbeam, fog, parking lights | native signals/hazards, `highbeam_wigwag_L/R`, `fog`, position-light electrics | done (optional wigwag, default off; untested in game) | - | - |
 | Light bars, beacons, sirens, underglow | slots `legocar_lightbar_R` (7), `beaconlight_*_bulb` (20+), `underglow_*` (9) | missing | M | low |
 | Horn | `horn` electrics + sound event (docs) | missing | S | low |
 | Engine sound config | `soundConfig`, `soundscape` (3), `events`, `sounds` (63), `whineLoopEvent` (14) | partial (vanilla sample names only) | M | med |
@@ -120,7 +120,7 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | Global `$strength` / `$drag` / `$weight` variables | `variables` on main part | partial (check) | S | low |
 | Multiple factory trims, parts-library variants | several `.pc` per model | partial | S | med |
 | Skins (alternate liveries) | `skin` slots and `skins` materials (docs) | missing | M | med |
-| License plate slot and text | `licenseplate` (9), slots `licenseplate_F/R_*` | missing | S | med |
+| License plate slot and text | common plate meshes/material, `licenseplate_design_2_1`, front/rear slots | done (EU/US/JP size, none choices; untested in game) | - | - |
 | UI thumbnails / preview images | `ui` assets | partial | S | low |
 
 ## Misc
@@ -132,15 +132,15 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | Jato / rocket thrusters | `jato` (3 files) | missing | S | low |
 | Bot / AI tuning (traffic roles) | `info.json` `Type`, AI params | missing | S | low |
 
-## Recommended next 10
+## Original next 10 (items 1 and 8 implemented)
 
-1. Real light sources: `SPOTLIGHT` props and flares for head/tail/reverse/indicators, and separate L/R indicator glowMaps (M, high).
+1. **Implemented:** Real light sources: `SPOTLIGHT` props and flares for head/tail/reverse/indicators, and separate L/R indicator glowMaps (M, high).
 2. Steering wheel rotation by exporting the mesh with origin at the hub and writing the vanilla `steering` prop (M, high).
 3. ESC and TCS controllers in `vehicleController` (`escThreshold`, `tcs`), exposed as config options (M, high).
 4. Pure EV powertrain (`electricMotor` + battery, single-speed box, regen) as a first-class option (M, high).
 5. Dashboard gauges via `speedo`, `tacho`, `fuel`, `temp` props (M, high).
 6. Tyre tuning variables (`$treadCoef`, `$softnessCoef`, `$noLoadCoef`, `$fullLoadCoef`, `$trackoffset`) (S, med).
 7. MacPherson with `rails` + `slidenodes`, replacing the approximation (M, med).
-8. Hazard, fog, wigwag and parking light electrics, plus license plate slots and text (S, med).
+8. **Implemented:** Hazard, fog, wigwag and parking light electrics, plus license plate slots and text (S, med).
 9. Latches via `couplers`/`triggers` so doors, hood and trunk open in play (M, med).
 10. `rangeBox` selectable transfer case, plus adaptive dampers / active wing via `hydros` (M, med).

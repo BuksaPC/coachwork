@@ -2,6 +2,7 @@
  * Export module: BuiltCar -> Collada, main.materials.json, preview PNGs, zip / unpacked folder, OBJ.
  * See docs/export.md for the researched BeamNG requirements.
  */
+import { isPlateFixtureMesh } from '../parts/light-meshes';
 import JSZip from 'jszip';
 import type { BuiltCar } from '../core/contracts';
 import type { MeshData } from '../core/mesh';
@@ -19,8 +20,8 @@ export { materialName } from './names';
 
 /** All meshes that go into the .dae: visible meshes plus the meshes of inactive engine variants. */
 export function exportMeshes(built: BuiltCar): MeshData[] {
-  const seen = new Set(built.meshes.map((m) => m.name));
-  const out = [...built.meshes];
+  const out = built.meshes.filter((m) => !isPlateFixtureMesh(built.design.fixtures, m));
+  const seen = new Set(out.map((m) => m.name));
   for (const v of built.engineVariants)
     for (const m of v.meshes)
       if (!seen.has(m.name)) {
