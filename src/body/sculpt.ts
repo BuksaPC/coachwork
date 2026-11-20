@@ -38,7 +38,7 @@ export function denseOffsets(layer: SculptLayer | undefined, count: number): Flo
   return out;
 }
 
-function toLayer(off: Float64Array): SculptLayer {
+export function toLayer(off: Float64Array): SculptLayer {
   const offsets: Record<string, [number, number, number]> = {};
   for (let i = 0; i < off.length / 3; i++) {
     const a = off[i * 3],
@@ -49,10 +49,10 @@ function toLayer(off: Float64Array): SculptLayer {
   }
   return { topology: TOPOLOGY, offsets };
 }
-const round = (x: number) => Math.round(x * 1e6) / 1e6;
+const round = (x: number) => Math.round(x * 1e6) / 1e6 || 0; // canonical JSON zero (not -0)
 
 /** Adds world-space displacements (sparse) to the offsets, converted into the local frames. */
-function addWorld(off: Float64Array, frames: Float64Array, idx: number[], disp: Float64Array) {
+export function addWorld(off: Float64Array, frames: Float64Array, idx: number[], disp: Float64Array) {
   for (let k = 0; k < idx.length; k++) {
     const i = idx[k];
     const dx = disp[k * 3],

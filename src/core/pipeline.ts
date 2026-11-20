@@ -2,6 +2,7 @@
  * Builds everything from a CarDesign: body, engines, wheels, fixtures, interior, BeamNG structure.
  * Pure and synchronous so it can run in a Web Worker or a Node test.
  */
+import { normalizeMorphs, normalizeSelections } from '../body/sculpt-layers';
 import { currentDyno, detailedExportSpec } from '../engine/cycle/stored';
 import { BODY_TYPES, bodyParamDefs, bodyPreset, buildBody } from '../body';
 import { chassisParamDefs, drivetrainParamDefs, buildVehicle } from '../beamng';
@@ -103,7 +104,9 @@ export function normalizeDesign(input: unknown): CarDesign {
       sculpt: d.body?.sculpt ?? base.body.sculpt,
       cuts: Array.isArray(d.body?.cuts) ? d.body.cuts : [],
       removedPanels: Array.isArray(d.body?.removedPanels) ? d.body.removedPanels.filter((x): x is string => typeof x === 'string') : [],
-      holes: Array.isArray(d.body?.holes) ? d.body.holes : []
+      holes: Array.isArray(d.body?.holes) ? d.body.holes : [],
+      ...(d.body?.selections !== undefined ? { selections: normalizeSelections(d.body.selections) } : {}),
+      ...(d.body?.morphs !== undefined ? { morphs: normalizeMorphs(d.body.morphs) } : {})
     },
     fixtures: Array.isArray(d.fixtures) ? d.fixtures : [],
     wheels: resolveParams(wheelParamDefs, d.wheels),

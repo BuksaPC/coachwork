@@ -13,6 +13,8 @@ Preact + three.js front end in `src/ui`. Everything generic is driven by `ParamD
 | `src/ui/build/*` | `host.ts` runs `buildCar` and answers queries (brush, cage move, project, package, settle, preview) about the last build; `worker.ts` hosts it in a module Web Worker; `service.ts` talks to it and falls back to the main thread. The BodySurface cannot cross the worker boundary, so queries that need it are RPCs. Mesh buffers are transferred. |
 | `src/ui/viewport/scene.ts` | three.js scene (Z-up, PMREM room environment, orbit controls, in-place geometry updates, selection overlay, cage lines and points, brush cursor). |
 | `src/ui/viewport/Viewport.tsx` | Overlay buttons and pointer interaction: select, brush strokes, cage point drag, fixture placement. |
+| `src/ui/viewport/morph-editor.ts` | Visible fine/coarse selection, depth-aware falloff dots, TransformControls gizmo and transient shaded shell preview. |
+| `src/ui/state/morph-ops.ts` | Shared one-commit numeric/gizmo path, no-op and stale-design guards, latest-transform capture. |
 | `src/ui/components/ParamPanel.tsx` | Generic slider panel (groups, search, advanced, `visible()`, soft-range badge, reset, numeric entry). `ValuesPanel` binds it to a design value set. |
 | `src/ui/tabs/*` | One component per tool tab. |
 | `e2e/`, `playwright.config.ts` | Browser tests (`npm run test:browser`, dev server on 5180). |
@@ -37,6 +39,25 @@ Preact + three.js front end in `src/ui`. Everything generic is driven by `ParamD
 - Sculpt (pillars): shows A/B/C/(D) handles from optional `pillarHandles`. Drags are worker RPCs to optional
   `movePillar`, use view-plane movement and X/Y/Z locks, and coalesce to one undo step. Older body modules get
   surface-derived handles and conservative pillar-param edits. Pillar-related body sliders remain available below.
+- Sculpt (**Select & Morph**): paint, box or lasso the visible level-2 shell; the coarse toggle samples cage
+  parameters. A point under the pointer never starts a transform: only a gizmo handle does. Paint has a pixel-radius
+  cursor. Shift adds and Ctrl/Command subtracts; unmodified gestures replace. Right-drag orbits. Grow/Shrink,
+  Invert and Clear operate on topology; named feature selection supports L/R/both and the same add/subtract modifiers.
+  Pointer selection always tests the underlying shell, even in wireframe/X-ray; deliberate smart/grow/invert
+  selections may include the hidden side. Gold dots mark the core, dim teal the geodesic soft falloff.
+  Choose translate/rotate/scale/Normal, lock X/Y/Z with buttons or keys, or Apply a signed numeric amount (mm,
+  degrees, percent; Z is the default). Normal inflates/deflates along each affected vertex normal. Mirror L/R
+  defaults on through the shared Symmetry checkbox. A drag uses a shaded uncut-shell proxy, frame-throttled on the
+  main thread; panel details return on release and the regular build worker rebuilds the car. Each release/Apply
+  creates one undo step, not one per preview frame. Escape, pointer cancellation, tool changes or stale-design
+  replies discard unfinished gizmo edits. Keyboard axis shortcuts do not intercept text/numeric fields.
+- In Select & Morph, enter a name and **Save selection** to persist topology-bound ids. Click a saved name to
+  reselect (Shift/Ctrl modifiers also work); × deletes it. **Save latest transform as slider** extracts only the last
+  committed transform delta, restores its base and creates a −1…1 slider at 1, preserving the visible result.
+  Zero disables that delta; the other sliders remain independent. Slider changes coalesce for undo. Saved
+  selections/sliders are optional design fields, included in JSON/autosave; morph geometry participates in normal
+  preview/export builds. Wheel-clearance corrections (maximum mm) and possible severe-fold warnings appear in the
+  tool. See [body.md](body.md#select--morph) for storage and the conservative warning heuristic.
 - Panels can be removed into `body.removedPanels` and restored later. Delete removes the selected viewport panel.
 - Holes are placed and dragged through worker-side surface projection. Their optional `holeOutline` is displayed in
   the viewport; a surface-following circle/rectangle/slot outline is used until that body export is present.

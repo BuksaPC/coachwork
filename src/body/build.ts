@@ -2,16 +2,14 @@
  * Shape pipeline: sliders -> cage -> Catmull-Clark -> sculpt offsets -> wheel clearance -> final grid.
  */
 import type { CarDesign, SculptLayer } from '../core/design';
+import { combineSculpt } from './sculpt-layers';
 import { buildCage, KH, NS, RING, type Cage } from './cage';
 import { bodyPreset } from './params';
 import { subdivide } from './subdiv';
 import { gridFrames, gridNormals, pushClear, type SurfaceGrid } from './grid';
+import { SCULPT_LEVEL, TOPOLOGY, gridSize } from './sculpt-topology';
 
-/** Subdivision level the sculpt layer is stored at. */
-export const SCULPT_LEVEL = 2;
-export const TOPOLOGY = `cw-body-1:${NS}x${RING}:L${SCULPT_LEVEL}`;
-
-export const gridSize = (level: number) => ({ U: (NS - 1) * (1 << level) + 1, V: RING * (1 << level) });
+export { SCULPT_LEVEL, TOPOLOGY, gridSize } from './sculpt-topology';
 
 // Fixed u per station and v per ring index (part of the topology: panel cuts and fixtures refer to them).
 // Computed once from the reference coupe to follow the conventions of the contract (and the mock surface the
@@ -134,7 +132,11 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
   const frames = gridFrames(base, baseN, U, V);
   const pos = new Float64Array(base);
   let sculptApplied = false;
-  const layer = design.body.sculpt;
+  const sourceLayers = [design.body.sculpt, ...(design.body.morphs ?? []).map((m) => m.layer)];
+  for (const l of sourceLayers) {
+    if (l && Object.keys(l.offsets ?? {}).length && l.topology !== TOPOLOGY) warnings.push(`Sculpt/morph topology "${l.topology}" does not match "${TOPOLOGY}"; layer ignored`);
+  }
+  const layer = combineSculpt(design.body, TOPOLOGY);
   if (layer && layer.offsets && Object.keys(layer.offsets).length) {
     if (layer.topology !== TOPOLOGY) warnings.push(`Sculpt layer topology "${layer.topology}" does not match "${TOPOLOGY}"; sculpt ignored`);
     else {
@@ -154,7 +156,32 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
       }
     }
   }
+  // Local orientation reversals are a conservative fold / self-intersection warning, not a solid validator.
+  if (sculptApplied) {
+    let folds = 0;
+    for (let i = 0; i < U - 1; i++) for (let j = 0; j < V; j++) {
+      const a = (i * V + j) * 3, b = ((i + 1) * V + j) * 3, c = (i * V + (j + 1) % V) * 3;
+      const cross = (p: Float64Array) => {
+        const x = p[b] - p[a], y = p[b + 1] - p[a + 1], z = p[b + 2] - p[a + 2];
+        const u = p[c] - p[a], v = p[c + 1] - p[a + 1], w = p[c + 2] - p[a + 2];
+        return [y * w - z * v, z * u - x * w, x * v - y * u];
+      };
+      const n = cross(base), m = cross(pos);
+      if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < -1e-10) folds++;
+    }
+    if (folds > 8) warnings.push(`Morph folds ${folds} surface cells; possible severe self-intersection. Reduce the transform or slider.`);
+  }
+  const beforeClear = sculptApplied ? new Float64Array(pos) : null;
   const pushed = pushClear(pos, cage.info.arches);
+  if (pushed && beforeClear) {
+    let max = 0, count = 0;
+    for (let i = 0; i < pos.length; i += 3) {
+      const distance = Math.hypot(pos[i] - beforeClear[i], pos[i + 1] - beforeClear[i + 1], pos[i + 2] - beforeClear[i + 2]);
+      max = Math.max(max, distance);
+      if (distance > 1e-8) count++;
+    }
+    warnings.push(`Sculpt wheel clearance: pushed ${count} vertices, maximum ${(max * 1000).toFixed(1)} mm.`);
+  }
   const nrm = sculptApplied || pushed ? gridNormals(pos, U, V) : baseN;
   const { us, vs } = lineParams(level);
   return { cage, level, base, frames, grid: { U, V, pos, nrm, us, vs }, sculptApplied, pushed, warnings };

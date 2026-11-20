@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MorphEditor } from './morph-editor';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { MaterialLook } from '../../core/contracts';
@@ -40,6 +41,8 @@ export class SceneController {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(32, 1, 0.05, 200);
   readonly controls: OrbitControls;
+  readonly morph: MorphEditor;
+  private morphPreview = false;
   private root = new THREE.Group();
   private meshes = new Map<string, THREE.Mesh>();
   private mats = new Map<string, THREE.MeshPhysicalMaterial>();
@@ -132,6 +135,10 @@ export class SceneController {
     this.controls.maxDistance = 30;
     this.controls.target.set(0, 0, 0.6);
     this.controls.addEventListener('change', () => (this.dirty = true));
+    this.morph = new MorphEditor(this.scene, this.camera, this.renderer.domElement, this.controls, () => { this.dirty = true; }, (active) => {
+      this.morphPreview = active;
+      this.refreshMaterials();
+    });
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -163,6 +170,7 @@ export class SceneController {
   dispose() {
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
+    this.morph.dispose();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -264,6 +272,7 @@ export class SceneController {
   }
 
   private isVisible(part: string): boolean {
+    if (this.morphPreview && /^(body|hood|trunk|roof|glass|door_|bumper_|fender_)/.test(part)) return false;
     if (this.opts.engineView) return part === 'engine';
     if (!this.opts.wheels && /^(wheel_|hub_)/.test(part)) return false;
     return true;

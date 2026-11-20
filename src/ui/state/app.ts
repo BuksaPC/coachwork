@@ -1,5 +1,7 @@
 /** App-wide singletons: design store, UI state, build state and the build controller. */
 import type { SurfacePoint } from '../../core/contracts';
+import type { FalloffCurve, MorphTransform, SelectionTool } from '../../body/select-morph';
+import type { SculptLayer } from '../../core/design';
 import type { CarDesign } from '../../core/design';
 import type { BrushKind } from '../../body';
 import { normalizeDesign } from '../../core/pipeline';
@@ -38,7 +40,9 @@ export interface UiState {
   placeMode: boolean;
   hoverFixture: string | null;
   fixtureCategory: string | null;
-  sculptMode: 'brush' | 'cage' | 'pillars';
+  sculptMode: 'brush' | 'cage' | 'pillars' | 'morph';
+  morph: { ids: number[]; coarse: boolean; tool: SelectionTool; radius: number; falloff: number; curve: FalloffCurve; transform: MorphTransform['kind'] };
+  lastMorph: { before: SculptLayer; after: SculptLayer } | null;
   cageSel: number[];
   axis: 'x' | 'y' | 'z' | null;
   holePlace: 'circle' | 'rect' | 'slot' | null;
@@ -62,6 +66,8 @@ export const ui = new Store<UiState>({
   fixtureCategory: null,
   sculptMode: 'brush',
   cageSel: [],
+  morph: { ids: [], coarse: false, tool: 'paint', radius: 32, falloff: 0.25, curve: 'smooth', transform: 'translate' },
+  lastMorph: null,
   axis: null,
   holePlace: null,
   engineEditId: null,

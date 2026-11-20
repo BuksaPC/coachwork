@@ -28,6 +28,10 @@ export interface CarDesign {
     template: string;
     values: Values; // src/body bodyParamDefs
     sculpt: SculptLayer;
+    /** Topology-bound fine surface selections, independent of body dimensions. */
+    selections?: SavedBodySelection[];
+    /** Additive local-frame morphs; the sculpt field above remains the base layer. */
+    morphs?: BodyMorph[];
     /** Panel cut lines; empty = the template's default panels. */
     cuts: PanelCut[];
     /** Ids of panels (PanelInfo.id / PanelCut.id, e.g. 'hood', 'door_FL') removed completely: no mesh, no BeamNG part. */
@@ -124,4 +128,18 @@ export interface FixtureInstance {
   scale: Vec3;
   /** Also place a mirrored copy on the other side. */
   mirror: boolean;
+}
+
+export interface SavedBodySelection {
+  id: string;
+  name: string;
+  topology: string;
+  indices: number[];
+}
+
+export interface BodyMorph {
+  id: string;
+  name: string;
+  value: number; // -1..1
+  layer: SculptLayer;
 }

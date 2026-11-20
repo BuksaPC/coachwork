@@ -24,6 +24,11 @@ values ──► cage.ts (42 x 26 control cage + crease sharpness)
 | `buildBody(design, opts?)` | `opts.quality: 'preview' \| 'export'` (export = one more subdivision level, ~4x triangles) |
 | `applyBrush(design, body, stroke)` | returns a new `SculptLayer` |
 | `moveCagePoints(design, body, indices, delta, symmetric)` | drags control-cage points (indices into `body.cage.positions / 3`), returns a `SculptLayer` |
+| `smartSelect(grid, feature, side?, coarse?, bPillar?)` | level-2 ids derived from cage row/station roles; `FEATURES` lists the named regions |
+| `selectionDomain`, `editSelection`, `selectionRing`, `visibleVertex` | pure sampling, set operations, grow/shrink and camera-facing/nearest-shell occlusion helpers |
+| `softWeights(grid, ids, radius, curve)` | multi-source surface-edge Dijkstra falloff, radius in metres |
+| `transformSelection(design, shape, ids, radius, curve, transform)` | cumulative translate/rotate/scale/normal transform; returns the base sculpt layer |
+| `combineSculpt(body, topology)`, `saveMorph(design, before, name, id)` | layer composition and capture of the latest transform delta as an independent slider |
 | `pillarHandles(design, body)` | A/B/C top/base handles on both sides, plus D on wagon/van/SUV; ids such as `A_L_top` |
 | `movePillar(design, body, handleId, delta, symmetric)` | converts a 3D drag to clamped pillar/body values without rebuilding (well below 5 ms) |
 | `holeOutline(design, body, hole)` | primary world-space outline of a `BodyHole` for the editor overlay |
@@ -148,6 +153,63 @@ ordered; a too-short length grows to wheelbase + minimal overhangs. Each case ad
 * `moveCagePoints` refines a displacement on the cage with the same creased subdivision (it is linear) and stores
   the result as sculpt, so the cage handles move the surface smoothly. `body.cage.positions` shows the handles
   moved by the sculpt (approximately).
+
+### Select & Morph
+
+This fourth Sculpt mode leaves Brush, Cage points and Pillars available. Selection lives on the **level-2 surface**
+(17,160 vertices), not the rendered panel fragments. Coarse mode samples the same surface at the 1,092 cage
+parameters; it still stores level-2 ids, and does not change the topology or subdivision level.
+
+* Paint uses a screen-space radius (pixels); box and freehand lasso use projected vertex centres. All three reject
+  back-facing vertices and ray-test the nearest uncut shell with a 1 mm tolerance. X-ray, wireframe and far-side
+  glass do not make hidden vertices selectable. This is selection of the underlying sculpt surface, including
+  panel seams and glass regions, rather than picking individual meshed panels or fixtures.
+* Shift adds, Ctrl/Command subtracts; an unmodified gesture replaces. Grow/Shrink traverse one four-neighbour ring
+  (one cage ring in coarse mode), with periodic wrapping around the body. Invert is over the current sampling
+  domain, including the hidden side. Clear deselects. These explicit topology operations and smart selections can
+  intentionally select hidden regions; visible-only filtering applies to pointer selection.
+* Smart selection uses `ROW` and `ST` roles for front/rear arch lip, fender top, beltline, character line, shoulder,
+  sill, hood edge, roof rail, A/B/C pillar, nose/tail face, roof/hood panel, door area and bumper. Choose L, R or
+  both. The B-pillar station follows `cabin.bPillar`. Open-top/pickup regions refer to the corresponding tub/bed
+  topology rather than requiring an enclosed roof. Every body type uses these same roles, not world bounds.
+* Soft falloff is physical distance along grid edges, using multi-source Dijkstra, not distance through the car.
+  Radius is displayed in cm. Curves are smooth (smoothstep), linear, sharp (cubic) and constant. Zero radius means
+  only the selected vertices. Gold selected dots feather to dim teal; overlays remain occlusion-tested in X-ray.
+* Transforms are evaluated from the drag-start shape and selection centroid. Translation is in world metres;
+  intrinsic XYZ rotation is in degrees; scale uses factors (1 is unchanged); normal movement is a signed distance
+  along each vertex's current normal. Axis locks constrain the gizmo; numeric entries use mm, degrees or percent
+  change on the chosen axis (Z by default). L/R symmetry mirrors displacements once, using the stronger seed and
+  a deterministic L-side tie break, and keeps centreline X fixed. It does not erase existing asymmetry.
+* A gizmo drag previews a shaded level-2 shell proxy (panel cuts and paint return on release), without changing the
+  design or undo history. Release commits once; Escape/cancellation or a changed design discards the preview.
+  Numeric Apply also commits once. Wheel clearance runs after every resulting shape, including slider evaluation
+  and export; brushes and old cage edits continue to modify only the base sculpt above active sliders.
+
+The two additive optional JSON fields on `CarDesign.body` are:
+
+```ts
+selections?: { id: string; name: string; topology: string; indices: number[] }[];
+morphs?: { id: string; name: string; value: number; layer: SculptLayer }[];
+```
+
+Saved selections use level-2 ids plus `cw-body-1:42x26:L2`, so they follow dimensional sliders without projection
+drift. A mismatched selection is listed but disabled. **Save latest transform as slider** captures `after − before`
+in the unsculpted local frames, restores `before` to base sculpt and creates a slider at 1. It captures the last
+committed transform, not the entire sculpt history, and is available only while that base-layer result is current.
+The evaluated layer is **base sculpt + Σ(value × morph layer)**. Values range from −1 to 1; 0 disables a morph,
+1 reproduces the saved change and −1 applies the opposite offsets. Slider edits, saving and deletion are undoable.
+Selections/morphs survive design JSON/autosave; old files need no migration. Loading filters invalid indices,
+non-finite offsets and values. Mismatched layers are ignored with a warning. Preview and export share composition;
+export bilinearly upsamples the combined local-frame offsets as before.
+
+Sculpt warnings report the number of vertices clearance-adjusted and the largest correction in mm. A conservative
+surface-cell orientation-reversal check warns about severe folds/possible self-intersection; it is a warning
+heuristic, **not** an exhaustive solid self-intersection validator. Reducing a transform/slider can resolve it.
+
+`tests/body-select-morph.test.ts` covers synthetic-camera occlusion, all body types/features, falloff, transforms,
+layer composition, wheelbase following, design persistence and morphed export lint/settle/drop checks.
+`tests/ui-morph-editor.test.ts` drives the real three.js gizmo adapter headlessly, including preview, cancellation,
+stale commits, axes and one-step history, without a browser server.
 
 ## Panels
 
