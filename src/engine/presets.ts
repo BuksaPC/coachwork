@@ -114,7 +114,7 @@ export const ENGINE_PRESETS: EnginePreset[] = [
   P('v12_na_6_5', '6.5 naturally aspirated V12', 560, 690, {
     'layout.type': 'v', 'layout.cylinders': 12, 'layout.bankAngle': 60, 'bottom.bore': 0.095, 'bottom.stroke': 0.0764, 'bottom.compression': 13,
     'bottom.pistons': 'forged', 'bottom.crank': 'billet', 'bottom.rods': 'titanium', 'top.vvt': 'both', 'top.vvl': true, 'top.cam': 'race',
-    'top.springs': 'race', 'intake.type': 'itb', 'intake.runner': 0.2, 'intake.filter': 'foam', 'fuel.system': 'port_direct', 'fuel.type': 'gas100',
+    'top.springs': 'race', 'intake.type': 'itb', 'intake.runner': 0.2, 'intake.runnerDiameter': 0.046, 'intake.filter': 'foam', 'fuel.system': 'port_direct', 'fuel.type': 'gas100',
     'exh.manifold': 'equal', 'exh.diameter': 0.061, 'exh.cats': 1, 'exh.muffler': 'sport', 'misc.redline': 8800, 'misc.flywheel': 11,
     'misc.cooling': 1.3, 'misc.lube': 'dry'
   }),
@@ -174,7 +174,7 @@ export const ENGINE_PRESETS: EnginePreset[] = [
   P('i4_plugin_hybrid_2_0', '2.0 turbo I4 plug-in hybrid', 200, 400, {
     'layout.type': 'inline', 'layout.cylinders': 4, 'bottom.bore': 0.082, 'bottom.stroke': 0.0947, 'bottom.compression': 10,
     'top.vvt': 'both', 'top.cam': 'economy', 'ind.aspiration': 'twin_scroll', 'ind.turboSize': 0.046, 'ind.turboAR': 0.55,
-    'ind.boost': 1.35, 'ind.intercooler': 'water_air', 'bottom.pistons': 'forged', 'bottom.rods': 'forged', 'bottom.crank': 'forged', 'fuel.system': 'direct', 'fuel.type': 'gas98', 'misc.redline': 6500,
+    'ind.boost': 1.4, 'ind.intercooler': 'water_air', 'bottom.pistons': 'forged', 'bottom.rods': 'forged', 'bottom.crank': 'forged', 'fuel.system': 'direct', 'fuel.type': 'gas98', 'misc.redline': 6500,
     'hybrid.kind': 'plugin', 'hybrid.placement': 'rear_axle', 'hybrid.power': 150, 'hybrid.torque': 330, 'hybrid.maxRpm': 16000,
     'hybrid.battery': 22, 'hybrid.voltage': 400, 'hybrid.chemistry': 'nmc', 'hybrid.regen': 0.8, 'hybrid.strategy': 'ev'
   })

@@ -5,7 +5,7 @@ Public API (`src/engine/index.ts`): `engineParamDefs`, `ENGINE_PRESETS`, `simula
 `engineDetails`, `engineMass`, `resolveCfg`, `syncBoreStroke`, `convertFuel`, `FUELS`, and `buildFiringWaveform`.
 
 Files: `params.ts` (sliders, with `visible()` rules), `config.ts` (typed config, layout rows, firing orders, fuels),
-`sim.ts` (performance model), `geo.ts` + `build.ts` (procedural 3D), `sound.ts`, `presets.ts`.
+`custom.ts` (expert hardware controls and typed settings), `sim.ts` (performance model), `geo.ts` + `build.ts` (procedural 3D), `sound.ts`, `presets.ts`.
 
 ## Conventions
 
@@ -44,20 +44,20 @@ than a per-preset output multiplier.
 
 1. **Volumetric efficiency**: base `0.97 * cam * flow * resonance * intake/exhaust factors` (with physically motivated
    tuned-runner and variable-lift head increments). `cam` is a log-gaussian around a
-   cam-profile rpm (scaled by stroke) with a floor; VVT widens it, VVL takes the better of a mild and a wild cam. `flow` is
+   cam-profile rpm (scaled by stroke) with a floor; VVT widens it in proportion to phasing range; VVL blends from the mild to the wild lobe across a 500 rpm window centred on its switch speed. `flow` is
    a valve-Mach choke `1/(1+(Z/0.7)^6)` with `Z = Sp/c/(valve area ratio * Cd)` (valves, cam lift). `resonance` is a runner
    tuned to `rpm = 2040/(L+0.04)` plus a half-order bump, weighted by plenum size. Carb capacity, filter, header type,
    exhaust gas velocity (pipe diameter), cats and muffler multiply in.
 2. **Forced induction**: turbo compressor flow capacity `0.26*(D/50mm)^2.1` kg/s per turbo gives a choke-limited pressure
    ratio; spool is a smoothstep of exhaust flow / capacity against an onset set by A/R (twin-scroll, sequential, compound,
-   external wastegate, anti-lag move it); wastegate caps boost. Positive-displacement blowers solve flow balance
+   external wastegate, anti-lag move it); wastegate spring sets minimum boost; an electronic controller follows two rpm targets up to the flow ceiling. Positive-displacement blowers solve flow balance
    (`blower L/rev * ratio` against engine swallowing, with slip), centrifugal is `PR-1 ~ (ratio*rpm)^2`; twincharge fades the
    blower out as the turbo spools. Compressor heating `T2` and intercooler effectiveness/pressure drop set charge
    temperature; blower parasitic power is `m cp T (PR^0.286-1)/eta`.
 3. **Indicated mean pressure** `IMEP = eta_i * rho * VE * f(phi) * LHV/AFR`. `eta_i = (1 - r^(1-gamma)) * eta_rel * ignition
    * flame-speed(rpm) * tune`, with gamma 1.3 (1.35 diesel), eta_rel 0.78 (diesel 0.72, rotary 0.66, +direct injection).
 4. **Knock**: required octane `90 + 4.5(r-10) + 17 ln(PR) + 0.12(T3-318K) + bore, rpm, mixture and timing terms`; if the fuel's
-   RON (E85/methanol effectively higher, direct injection +) is lower, timing is retarded ~0.9 deg per point (max 18),
+   RON (E85/methanol effectively higher, direct injection +) is lower, a fitted knock sensor retards timing ~0.9 deg per point (max 18),
    costing `1 - 0.0018*theta^2`, and the reliability model penalises heavy retard. Diesel has no knock; smoke limit sets
    lambda, peak cylinder pressure is checked against block/piston/rod/crank limits.
 5. **Losses**: FMEP `= f0 + f1*Sp + f2*Sp^2 + 0.03*IMEP` (valvetrain, valve count, VVT/VVL, balance shafts, dry sump, rod ratio,
@@ -105,5 +105,163 @@ combustion noise, turbo whistle and blow-off/surge flutter, supercharger whine, 
 
 ## Limitations
 
-0-D steady-state model (no transient lag besides the spool curve), no exhaust-pulse tuning beyond header class, torque table
-at full throttle only, geometry is schematic (no part collisions), BeamNG's own turbo model will use `spoolFactor` loosely.
+0-D steady-state model (no transient lag besides the spool curve), exhaust/runner tuning is an empirical resonance approximation rather than a gas-dynamics solver. Torque tables are
+full-throttle sweeps, geometry is schematic (no part collision solver), and the exported spool factor is a response hint,
+not a transient turbine simulation. Reference consumption and emissions/vacuum diagnostics are comparative estimates,
+not vehicle-specific cycle or laboratory predictions.
+
+
+## Detailed hardware controls (round 3)
+
+The extra controls live in `custom.ts` and are merged into `engineParamDefs` in subsystem order. Expert controls are
+`advanced`; fuel-, layout- and hardware-dependent controls use `visible()`. Inactive cam/rod controls retain saved values
+but have no effect until their custom mode is selected. Rotary engines ignore reciprocating rod/piston/cam controls;
+diesels ignore spark coils, knock sensing and nitrous. Defaults preserve the common production calibration, not a
+per-preset correction multiplier. The V12 uses 46 mm intake runners and the plug-in turbo preset uses 1.4 bar boost.
+Every preset is tested against both reference peaks and an empty warning list.
+
+### Bottom end and rotating assembly
+
+- `bottom.crankPreset`: standard is the entered/derived stroke, stroker multiplies it by 1.10, destroked by 0.90.
+  Bore stays fixed, so swept volume, mean piston speed, crank mass, torque and rpm capability follow the actual stroke.
+  This is applied once during resolution; it never compounds when a design is rebuilt.
+- `bottom.customRod` / `bottom.rodLength`: normal mode derives rod length from deck minus half-stroke minus piston
+  compression height (`32 mm * bore/86 mm`). Explicit rods require that same stack height; the deck grows if needed,
+  enlarging block mass and the visible block. A short stack in an existing tall deck warns that a taller piston is needed.
+  `rodRatio = rodLength/stroke`. Longer rods increase TDC dwell (small high-speed filling benefit), reduce side-loading
+  friction and raise the piston-speed/material rpm limit. Mean speed is still exactly `stroke*rpm/30`; it is not falsely
+  reduced by fitting a longer rod. `engineDetails.peakPistonSpeed` uses the first-harmonic slider-crank estimate
+  `stroke*pi*rpm/60 * sqrt(1 + (1/(2*rodRatio))²)`.
+- `bottom.pistonType`: full-skirt/slipper/racing scale piston mass by 1/.90/.83 and skirt-related FMEP by 1/.96/.93.
+  `bottom.pistons` still selects material/strength independently. `bottom.ringTension` scales friction by
+  `1 + .14*(tension-1)`; very low tension reduces sealing/protection reliability. Existing crank/rod/piston materials
+  retain their independent mass, mean-speed and peak-pressure limits. Rod mass also follows rod length.
+- Balance shafts add mass and .04 bar baseline FMEP, with a small durability benefit from smoother running.
+- `misc.flywheel` adds disc inertia `0.5*m*(.145 m)²`, never dyno power. `misc.lightPulley` removes 0.8 kg and
+  .002 kg·m²; neither changes steady-state torque. The front pulley and blower pulley geometry reflect the selected hardware.
+
+### Cam lobes, VVT and VVL
+
+`top.customCam` enables separate `top.intakeDuration` and `top.exhaustDuration`, both crank degrees at 0.050 inch lift.
+Their mean selects the continuous cam family index `(meanDuration-192)/30`, clamped to 0..4.5. More duration moves the
+log-gaussian filling band up and lowers its low-speed floor. The standard economy/road/sport/race/extreme selector remains
+available when custom lobes are off. Duration measurements at this checking height are not advertised seat durations.
+
+- `top.lsa`: signed overlap at the checking height is `(intakeDuration+exhaustDuration)/2 - 2*LSA`. More overlap reduces
+  low-speed trapped charge, vacuum and combustion stability; idle speed rises by 3 rpm per positive overlap degree.
+  At high rpm the reversion penalty fades. Negative overlap does not imply reverse exhaust flow.
+- `top.lift`: valve-flow coefficient grows with `sqrt(lift/10 mm)`. The float limit falls with the inverse square root
+  because lift increases spring acceleration demand. Existing soft/stock/stiff/race springs scale the float limit;
+  desmo/pneumatic mechanisms retain their corresponding limits.
+- `top.vvtRange`: scales the existing VVT widening and low-speed filling benefits relative to 40 crank degrees;
+  zero range means no useful phasing, even with a phaser fitted. OHV/rotary controls remain inactive.
+- `top.vvlRpm`: chooses the actual mild/wild transition, with a smooth ±250 rpm crossover rather than selecting the best
+  lobe independently at every sample. A poorly chosen switch point therefore costs torque.
+- `engineDetails` includes overlap, idle vacuum depression (kPa below ambient) and a dimensionless comparative emissions
+  index. Overlap increases unburned-fuel losses and part-load BSFC. Diesel vacuum is zero; the emissions index is only
+  a trend proxy combining cam residuals, richness and treatment, not a specific pollutant mass measurement.
+
+### Intake and exhaust
+
+- Existing runner length tunes `2040/(length+.04)` rpm with a half-order resonance. Plenum volume damps the resonance
+  when far from a displacement-matched volume; ITBs have no common plenum. `intake.runnerDiameter` controls velocity
+  and quadratic restriction (`velocity²`, hence diameter⁻⁴). The loss ratio is normalised to the established 40 mm
+  production runner model. Oversized runners also lose a little low-speed velocity benefit. Runner mass and visible
+  tube diameter track the hardware. `intake.throttleDiameter` applies the same restriction principle to throttle area
+  (one area per cylinder for ITBs), referenced to 72 mm for compatibility with existing calibration.
+- `intake.manifold` is active only on a shared-plenum V8: dual-plane gains 4% at low speed and gradually trades it for
+  a 6% high-speed loss. A partition is visible in the manifold. `intake.stacks` adds flared stack lips and 1.8% filling
+  through improved entry recovery, on ITBs/carbs only. Paper/foam/cone/open filters retain progressively less restriction.
+- `intake.temperature` sets ambient charge temperature in °C. `intake.coldAir` ducts reduce inlet temperature by 8 K.
+  Density follows the ideal gas law, and compressor heating/knock follow the new temperature too.
+- `exh.primaryLength` and `exh.primaryDiameter` tune a reflected rarefaction around
+  `5000*(.55 m/length)^.65*(diameter/.04 m)^1.3` rpm. Shorter/larger primaries favour higher rpm; long/narrow ones favour
+  midrange, with filling falling above the tuned band. Tubular primary mass and geometry follow both dimensions.
+  Cast logs ignore these tubular-header controls.
+- `exh.collector`: 4-1 uses a narrow high-speed resonance; 4-2-1 and tri-Y broaden it and shift its centre to .85/.80 of
+  that rpm. Meshes show individual converging primaries or paired secondary tubes (tri-Y changes pairing). Collectors
+  and primary diameter also change pulse decay in the generated sound waveform.
+- `exh.crossover`: X-pipe gives a high-speed scavenging benefit (up to 2.5%) and blends unequal-bank pulses strongly;
+  H-pipe gives up to 1.8% low/midrange benefit and milder pulse blending. Single-bank engines ignore this setting.
+  Both have explicit joining pipes. Header length changes bank pulse delay and primary length/diameter change tonal decay (cast logs ignore the tubular-primary controls).
+- Existing exhaust pipe diameter controls velocity/back-pressure; mufflers impose stock/sport/straight/open flow losses
+  and sound filtering. `exh.catType` selects OEM/high-flow/no substrate; at each existing catalyst count, high-flow
+  carries .35 of the OEM filling penalty and no substrate removes it. `engineDetails.points[].backPressureBar` includes
+  turbine pumping plus a quadratic exhaust restriction estimate using catalyst and muffler loss coefficients. The VE
+  penalties already account for this pumping loss; the diagnostic is not subtracted a second time.
+
+### Fuel delivery, ignition and diesel
+
+- `fuel.injectorSize` is cc/min per injector at a 3 bar differential, with an 85% duty ceiling. `fuel.injectorCount=0`
+  chooses one per cylinder or two staged injectors per rotor; a positive count is rounded to an integer. Carburettors
+  ignore injector controls but still need pump capacity. Flow scales with `sqrt(fuel.pressure/3 bar)` (direct-injection
+  flow is a rated liquid-equivalent metering capacity, not an assertion that its rail operates at 3 bar).
+- `fuel.pump` is total L/h. Metering volume is converted to fuel mass using gasoline .745, diesel .835, E85 .785,
+  methanol .792 and LPG .54 kg/L; CNG metering uses a .72 kg/L liquid-equivalent reference and consumption stays in kg.
+  Delivered fuel is limited by the lesser pump/injector capacity, including power-map and nitrous fuel demand. Torque
+  is hard-capped by delivered/demanded fuel, with a lean-delivery warning and reliability penalty. It never gains power
+  by inventing unlimited lean fuel. `fuelDelivery` and `fuelFlowKgS` are available per rpm in `engineDetails`.
+- `fuel.lambda` multiplies WOT lambda relative to existing richness: actual spark lambda is `lambda/mixture`, and
+  WOT AFR is `fuel.stoichiometricAFR*lambda/mixture`. Diesel uses an additional baseline equivalence ratio .78.
+  Rich mixtures cool/protect knock, improve power to about phi 1.15, then lose power; fuel use rises. Lean targets
+  reduce available heat release and knock margin. The BSFC computation uses actual fuel mass and brake output.
+- Existing `fuel.timing` controls spark advance relative to MBT. `ignition.knockSensor` enables protective retard;
+  disabling it eliminates that retard but applies unprotected-knock warnings and a substantial reliability cost.
+  `ignition.coil` models distributor/wasted-spark energy falloff at high rpm/boost versus coil-on-plug stability. Distributor/coil-pack hardware and leads reflect the coil choice; metering hardware shows injector count and size.
+- Diesel `diesel.railPressure` improves atomisation/filling and raises metering capability with square-root pressure
+  scaling relative to 1800 bar. `diesel.timing` offsets injection phasing; near +2° is optimal, large advance/retard
+  costs efficiency. `diesel.vgt` reduces turbo onset and improves response. `diesel.egr` is part-load EGR, reducing the
+  comparative emissions index at a small cruise efficiency cost; it is closed at WOT. `diesel.dpf` reduces the index
+  and adds mass, back-pressure/filling loss and a regeneration fuel-use allowance, plus an explicit filter canister; VGT actuators and EGR pipes/coolers also appear when fitted.
+
+### Boost, nitrous and ECU
+
+- Existing compressor inducer diameter sets flow and visible turbo size. `ind.trim` scales flow capacity by
+  `sqrt(trim/55)` and increases spool demand; larger wheels need more exhaust energy. Turbine A/R trades onset against
+  high-speed swallowing. External wastegates improve flow/control. `ind.wastegateSpring` is the spring floor; with
+  `ind.controller` off, boost is the lesser of spring and existing max-boost setting. With it on, `ind.lowBoost` and
+  `ind.highBoost` are target/max-boost multipliers at 2000 and 6500 rpm, smoothly interpolated between them and bounded
+  below by spring pressure. Actual boost remains compressor-flow-limited; target boost is not guaranteed boost.
+- Intercooler type, size and `ind.icEfficiency` determine heat rejection and pressure loss; size also changes core mass
+  and visible dimensions. `ind.chargeVolume` changes pipe dimensions/mass and exported response/spool factor, not steady
+  compressor power. Existing BOV relieves lift-off surge; disabling it adds a wear penalty and changes lift-off sound.
+  Anti-lag improves onset/response but adds thermal wear, life penalties and a warning. Blower pulley ratio drives actual
+  blower flow/boost, drive power and pulley diameter, not just a torque multiplier.
+- `nitrous.kind` supports none/dry/wet/direct_port. `nitrous.shotKw` is rated added crank power (hp × .7457 converts to kW),
+  and `nitrous.minRpm` gates it at WOT up to redline. Added torque is `shotKw*1000/omega`; fuel shortfall and protective
+  retard derate the shot. Dry delivery uses main injectors (2% distribution loss), wet/direct-port have dedicated fuel
+  nozzles but share pump capacity. Extra fuel assumes 30% brake efficiency. Nitrous increases cylinder pressure/knock
+  demand and reduces reliability; poor timing/enrichment produces a detonation warning. Direct-port has lower mixture
+  maldistribution risk. The simulated WOT curve includes the active shot; consumers must not add it a second time.
+- `nitrous.bottleKg` adds fill/shell mass and changes bottle size, not instantaneous power. `EngineSpec.nitrous` contains
+  kind, rated shot, fill and activation rpm. `engineDetails.nitrousDurationSeconds` estimates continuous duration from
+  `.00065 kg/s per kW` nitrous draw. Bottle, valve, solenoids, nozzle and individual port lines are explicit meshes.
+- `ecu.limiter` exports hard/soft/time. Hard cuts torque at `maxRPM`, soft rolls it off near redline, time-cut retains an
+  8% average firing duty after the limit. This is a steady-state duty proxy, not a time-stepped ECU. Existing redline
+  sets rated rpm; maxRPM includes a 3% (at least 150 rpm) overspeed margin, rounded to 50 rpm. Launch control rpm is
+  clamped to redline and exported in `EngineSpec.ecu`; it does not alter a fully loaded running dyno sweep.
+- `ecu.map` selects eco/normal/sport WOT command envelopes .85/1/1.03 with corresponding fuel demand. All three ECU maps
+  are exported as multipliers relative to the active curve, preventing double scaling. Build/tune quality affects
+  combustion efficiency, friction, knock uncertainty and durability independently of maps.
+
+### Lubrication, cooling and reference fuel use
+
+`misc.oilViscosity` is the hot SAE grade; friction changes by `1+.0018*(grade-30)` and very thin oil reduces protection,
+particularly with high thermal load. Dry sump reduces high-speed windage (`-.00018*meanPistonSpeed²` bar) but adds pump
+friction, plumbing and oil; its shallow pan lowers the engine's mounting height, with a visible scavenge pump/drive/line.
+`misc.oilCooler` adds a finned core, lines, 2.2 kg dry hardware and .4 L oil and raises heat capacity by 8%.
+
+`misc.radiator` multiplies the existing cooling-capacity scale: heat rejection is
+`cooling*radiator*(100+70*displacementL)` kW, radiator area follows that product, coolant volume its square root.
+Peak output above 105% of capacity warns of overheating. `misc.electricFan` provides low-road-speed airflow: removing it
+warns of traffic/idle overheating and reduces reliability; it does not artificially reduce road-speed cooling. Radiator
+and fan remain chassis-mounted thermal hints rather than enlarging the engine assembly bounds.
+
+`EngineSpec.fuelUse` uses a 1400 kg reference car, Crr .011, CdA .65 m², air density 1.2 kg/m³, 90% driveline efficiency
+and 1 kW accessories. At 100 km/h, wheel rolling/aero load is converted to crank kW. Best brake efficiency over the rpm
+samples supplies the BSFC map minimum; cruise part-load BSFC multiplies it by `1.15+.06*ln(1+dispL/2)+.002*overlap`.
+The mixed cycle uses 18 kW for 1.55 h per 100 km plus `.25*dispL` kg equivalent idling loss; richness, EGR/DPF and map
+allowances follow. Mass consumption is divided by liquid density for L/100 km; CNG stays kg/100 km. Nitrous is off during
+these ordinary cycles and hybrid electricity is not treated as free fuel: these are ICE reference estimates, not complete
+charge-depleting hybrid vehicle consumption. An engine too weak to sustain the reference speed warns that consumption is
+an extrapolation. All attached hardware contributes to actual mesh bounds; `EngineSpec.size` comes from those bounds.

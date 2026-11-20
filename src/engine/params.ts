@@ -1,6 +1,8 @@
 /** Engine designer parameter definitions. Lengths are stored in metres, volumes in litres. */
 import type { ChoiceParam, NumberParam, ParamDef, ParamValue } from '../core/params';
 
+import { customizationDefs } from './custom';
+
 type V = Record<string, ParamValue>;
 const opt = (...pairs: string[]): { value: string; label: string }[] =>
   pairs.map((p) => {
@@ -48,7 +50,7 @@ export const engineParamDefs: ParamDef[] = [
   num({ id: 'bottom.bore', label: 'Bore', group: 'Bottom end', min: 0.03, max: 0.2, step: 0.0005, default: 0.086, unit: 'mm', displayScale: 1000, softMin: 0.055, softMax: 0.115, advanced: true, visible: isRecip }),
   num({ id: 'bottom.stroke', label: 'Stroke', group: 'Bottom end', min: 0.03, max: 0.25, step: 0.0005, default: 0.086, unit: 'mm', displayScale: 1000, softMin: 0.045, softMax: 0.11, advanced: true, visible: isRecip }),
   num({ id: 'bottom.deck', label: 'Deck height', group: 'Bottom end', min: 0.1, max: 0.45, step: 0.001, default: 0.225, unit: 'mm', displayScale: 1000, softMin: 0.17, softMax: 0.32,
-    help: 'Crank centre to block deck; sets rod length (rod ratio)', visible: isRecip, advanced: true }),
+    help: 'Crank centre to deck; derives rod length, or grows to clear a specified rod', visible: isRecip, advanced: true }),
   num({ id: 'bottom.compression', label: 'Compression ratio', group: 'Bottom end', min: 4, max: 30, step: 0.1, default: 10.5, unit: ':1', softMin: 7, softMax: 19 }),
   choice({ id: 'bottom.block', label: 'Block material', group: 'Bottom end', default: 'aluminium',
     options: opt('iron:Cast iron', 'aluminium:Aluminium', 'cgi:Compacted graphite iron', 'magnesium:Magnesium') }),
@@ -64,7 +66,7 @@ export const engineParamDefs: ParamDef[] = [
   num({ id: 'top.valves', label: 'Valves per cylinder', group: 'Top end', min: 2, max: 5, step: 1, default: 4, softMin: 2, softMax: 5, visible: isRecip }),
   choice({ id: 'top.vvt', label: 'Variable valve timing', group: 'Top end', default: 'none', options: opt('none:None', 'intake:Intake cam', 'both:Intake + exhaust'), visible: (v) => isRecip(v) && g(v, 'top.valvetrain') !== 'ohv' }),
   { kind: 'boolean', id: 'top.vvl', label: 'Variable valve lift', group: 'Top end', default: false, help: 'Switches to a wild cam profile at high rpm', visible: isRecip },
-  choice({ id: 'top.cam', label: 'Cam profile', group: 'Top end', default: 'road', options: opt('economy:Economy', 'road:Road', 'sport:Sport', 'race:Race', 'extreme:Extreme'), visible: isRecip }),
+  choice({ id: 'top.cam', label: 'Cam profile', group: 'Top end', default: 'road', options: opt('economy:Economy', 'road:Road', 'sport:Sport', 'race:Race', 'extreme:Extreme'), visible: (v) => isRecip(v) && v['top.customCam'] !== true }),
   choice({ id: 'top.springs', label: 'Valve springs', group: 'Top end', default: 'stock', options: opt('soft:Soft', 'stock:Stock', 'stiff:Stiff', 'race:Race'), visible: (v) => isRecip(v) && g(v, 'top.valvetrain') !== 'pneumatic' && g(v, 'top.valvetrain') !== 'desmo' }),
 
   // ------------------------------------------------------------------------------------------------- Forced induction
@@ -106,11 +108,11 @@ export const engineParamDefs: ParamDef[] = [
   choice({ id: 'exh.muffler', label: 'Muffler', group: 'Exhaust', default: 'stock', options: opt('stock:Stock', 'sport:Sport', 'straight:Straight-through', 'none:None') }),
 
   // ------------------------------------------------------------------------------------------------- Other
-  choice({ id: 'misc.lube', label: 'Lubrication', group: 'Other', default: 'wet', options: opt('wet:Wet sump', 'dry:Dry sump') }),
-  num({ id: 'misc.cooling', label: 'Cooling capacity', group: 'Other', min: 0.4, max: 4, step: 0.05, default: 1, softMin: 0.7, softMax: 2.5, help: '1.0 is sized for a normal engine of this displacement' }),
-  num({ id: 'misc.redline', label: 'Redline / rev limiter', group: 'Other', min: 1500, max: 20000, step: 50, default: 6800, unit: 'rpm', softMin: 3000, softMax: 10000 }),
-  num({ id: 'misc.flywheel', label: 'Flywheel mass', group: 'Other', min: 1, max: 40, step: 0.5, default: 8, unit: 'kg', softMin: 3, softMax: 20 }),
-  num({ id: 'misc.tune', label: 'Build / tune quality', group: 'Other', min: 0.4, max: 1, step: 0.01, default: 0.85, softMin: 0.6, softMax: 1, unit: '%', displayScale: 100, help: 'Precision of assembly and calibration: power, friction and reliability' }),
+  choice({ id: 'misc.lube', label: 'Lubrication', group: 'Lubrication & cooling', default: 'wet', options: opt('wet:Wet sump', 'dry:Dry sump') }),
+  num({ id: 'misc.cooling', label: 'Cooling capacity', group: 'Lubrication & cooling', min: 0.4, max: 4, step: 0.05, default: 1, softMin: 0.7, softMax: 2.5, help: '1.0 is sized for a normal engine of this displacement' }),
+  num({ id: 'misc.redline', label: 'Redline / rev limiter', group: 'ECU', min: 1500, max: 20000, step: 50, default: 6800, unit: 'rpm', softMin: 3000, softMax: 10000 }),
+  num({ id: 'misc.flywheel', label: 'Flywheel mass', group: 'Rotating assembly', min: 1, max: 40, step: 0.5, default: 8, unit: 'kg', softMin: 3, softMax: 20 }),
+  num({ id: 'misc.tune', label: 'Build / tune quality', group: 'ECU', min: 0.4, max: 1, step: 0.01, default: 0.85, softMin: 0.6, softMax: 1, unit: '%', displayScale: 100, help: 'Precision of assembly and calibration: power, friction and reliability' }),
 
   // ------------------------------------------------------------------------------------------------- Hybrid
   choice({ id: 'hybrid.kind', label: 'Hybrid system', group: 'Hybrid', default: 'none', options: opt('none:None', 'mild:Mild (48 V belt / ISG)', 'full:Full hybrid', 'plugin:Plug-in hybrid') }),
@@ -122,8 +124,8 @@ export const engineParamDefs: ParamDef[] = [
   num({ id: 'hybrid.voltage', label: 'System voltage', group: 'Hybrid', min: 12, max: 900, step: 1, default: 300, unit: 'V', softMin: 48, softMax: 800, visible: hyb }),
   choice({ id: 'hybrid.chemistry', label: 'Battery chemistry', group: 'Hybrid', default: 'nmc', options: opt('nimh:NiMH', 'lfp:Lithium iron phosphate', 'nmc:Lithium NMC', 'nca:Lithium NCA', 'lto:Lithium titanate (power)', 'solid:Solid state'), visible: hyb }),
   num({ id: 'hybrid.regen', label: 'Regen strength', group: 'Hybrid', min: 0, max: 1, step: 0.05, default: 0.6, unit: '%', displayScale: 100, visible: hyb }),
-  choice({ id: 'hybrid.strategy', label: 'E-boost / charge strategy', group: 'Hybrid', default: 'assist', options: opt('assist:Max assist (e-boost)', 'balanced:Balanced', 'charge:Charge-sustaining', 'ev:EV priority'), visible: hyb })
-  ,
+  choice({ id: 'hybrid.strategy', label: 'E-boost / charge strategy', group: 'Hybrid', default: 'assist', options: opt('assist:Max assist (e-boost)', 'balanced:Balanced', 'charge:Charge-sustaining', 'ev:EV priority'), visible: hyb }),
+  ...customizationDefs,
   // Preset calibration metadata. Kept in Values so saved preset-derived variants round-trip; never shown as controls.
   { kind: 'boolean', id: 'reference.enabled', label: 'Reference enabled', group: 'Calibration', default: false, visible: () => false },
   choice({ id: 'reference.label', label: 'Reference label', group: 'Calibration', default: 'Comparable to a custom engine', visible: () => false,
@@ -138,3 +140,7 @@ export const engineParamDefs: ParamDef[] = [
   num({ id: 'reference.kw', label: 'Reference power', group: 'Calibration', min: 0, max: 5000, step: 1, default: 0, unit: 'kW', visible: () => false }),
   num({ id: 'reference.nm', label: 'Reference torque', group: 'Calibration', min: 0, max: 10000, step: 1, default: 0, unit: 'Nm', visible: () => false })
 ];
+
+// Stable section ordering; all controls for a subsystem appear together in generic parameter panels.
+const groupOrder = ['Layout', 'Bottom end', 'Top end', 'Cams', 'Intake', 'Induction', 'Fuel & ignition', 'Fuel system', 'Diesel', 'Ignition', 'Exhaust', 'Rotating assembly', 'Lubrication & cooling', 'ECU', 'Hybrid', 'Calibration'];
+engineParamDefs.sort((a, b) => groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group));

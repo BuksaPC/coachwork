@@ -273,7 +273,7 @@ export function buildGeometry(c: EngineCfg): Geometry {
     const zHi = rotary ? zc + Rr - eR : rows.length > 1 ? zc + 0.16 : zc + Math.min(rows[0].deck, 0.2);
     k.box('drive', 'trim_black', [-w, yMinAll - 0.055, zLo], [w, yMinAll, zHi]);
     // accessory pulleys at the belt plane
-    const pul: { x: number; z: number; r: number }[] = [{ x: 0, z: zc, r: 0.058 + 0.0004 * c.flywheel }];
+    const pul: { x: number; z: number; r: number }[] = [{ x: 0, z: zc, r: 0.0612 }];
     const wp = { x: -0.085 * (rows.length > 1 ? 0.6 : 1), z: zc + Math.min(0.2, 0.12 + stroke), r: 0.045 };
     const alt = { x: 0.16, z: zc + 0.075, r: 0.032 };
     const ac = { x: 0.15, z: zc - 0.07, r: 0.05 };
@@ -283,17 +283,18 @@ export function buildGeometry(c: EngineCfg): Geometry {
     // supercharger drive pulley
     let blowerPulley: { x: number; z: number; r: number } | null = null;
     if (c.scType && c.scType !== 'centrifugal') {
-      blowerPulley = { x: 0, z: zc + Math.min(0.3, 0.2 + rows[0].deck * 0.5), r: 0.05 };
+      blowerPulley = { x: 0, z: zc + Math.min(0.3, 0.2 + rows[0].deck * 0.5), r: 0.0612 / c.blowerRatio };
       pul.push(blowerPulley);
     }
     let sideBlowerPulley: { x: number; z: number; r: number } | null = null;
     if (c.scType === 'centrifugal') {
-      sideBlowerPulley = { x: -0.22, z: zc + 0.04, r: 0.04 };
+      sideBlowerPulley = { x: -0.22, z: zc + 0.04, r: 0.0612 / c.blowerRatio };
       pul.push(sideBlowerPulley);
     }
     // pulleys
     pul.forEach((p, i) => {
-      k.cyl('drive', 'metal_bare', [p.x, yPlane - 0.014, p.z], [p.x, yPlane + 0.014, p.z], p.r, p.r, 16);
+      const halfWidth = i === 0 && c.x.lightPulley ? 0.008 : 0.014;
+      k.cyl('drive', 'metal_bare', [p.x, yPlane - halfWidth, p.z], [p.x, yPlane + halfWidth, p.z], p.r, p.r, 16);
       k.cyl('drive', 'metal_bare', [p.x, yPlane + 0.014, p.z], [p.x, yMinAll - 0.01, p.z], p.r * 0.35, p.r * 0.35, 8);
       if (i === 0) {
         k.cyl('drive', 'rubber', [0, yPlane - 0.026, zc], [0, yPlane - 0.014, zc], p.r * 0.88, p.r * 0.88, 16);
@@ -386,7 +387,7 @@ export function buildGeometry(c: EngineCfg): Geometry {
         const entry: V3 = [plenumC[0] + toRow[0] * rp * 0.7, q.y, plenumC[2] + toRow[2] * rp * 0.7 - 0.0];
         const midp = lerp(pa, entry, 0.55);
         const pts = smoothPath([p0, pa, midp, entry], 4);
-        k.tube('intake', 'engine_cover', pts, rp > 0.05 ? 0.018 : 0.017, 8, true, false);
+        k.tube('intake', 'engine_cover', pts, c.x.runnerD * 0.45, 8, true, false);
         k.cylC('intake', 'engine_cover', p0, mul(r.lr, r.sI), 0.023, 0.014, 8);
       }
     }
@@ -396,7 +397,7 @@ export function buildGeometry(c: EngineCfg): Geometry {
       k.tube('intake', 'metal_bare', [[p[0], r.yMin + 0.03, p[2]], [p[0], r.yMax - 0.03, p[2]]], 0.007, 6, true, true);
     }
     // throttle body at the front of the plenum
-    k.cyl('intake', 'metal_bare', [plenumC[0], yMinAll + 0.01, plenumC[2]], [plenumC[0], throttleY - 0.035, plenumC[2]], 0.036, 0.036, 14);
+    k.cyl('intake', 'metal_bare', [plenumC[0], yMinAll + 0.01, plenumC[2]], [plenumC[0], throttleY - 0.035, plenumC[2]], c.x.throttleD / 2, c.x.throttleD / 2, 14);
     k.cylC('intake', 'trim_black', [plenumC[0] + 0.0, throttleY - 0.01, plenumC[2] + 0.03], [1, 0, 0], 0.007, 0.07, 6);
     throttleIn = [plenumC[0], throttleY - 0.035, plenumC[2]];
     intakeTop = plenumC[2] + rp;
@@ -412,7 +413,7 @@ export function buildGeometry(c: EngineCfg): Geometry {
           const ox = bar > 2 ? (b % 2 ? 0.026 : -0.026) : 0, oy = bar > 2 ? (b < 2 ? -0.026 : 0.026) : (b - (bar - 1) / 2) * 0.05;
           k.cylC('intake', 'trim_chrome', [cx + ox, y + oy, cz + 0.07 + 0.03], [0, 0, 1], 0.022, 0.06, 10);
           if (c.filter === 'cone' || c.filter === 'none') {
-            k.cyl('intake', c.filter === 'cone' ? 'trim_chrome' : 'trim_chrome', [cx + ox, y + oy, cz + 0.1], [cx + ox, y + oy, cz + (c.filter === 'cone' ? 0.19 : 0.12)], c.filter === 'cone' ? 0.05 : 0.034, c.filter === 'cone' ? 0.032 : 0.036, 12);
+            k.cyl('intake', c.filter === 'cone' ? 'trim_chrome' : 'trim_chrome', [cx + ox, y + oy, cz + 0.1], [cx + ox, y + oy, cz + (c.filter === 'cone' ? 0.19 : 0.12)], c.filter === 'cone' ? 0.05 : 0.034, c.filter === 'cone' ? 0.032 : c.x.stacks ? 0.042 : 0.023, 12);
           }
         }
         k.cylC('intake', 'metal_bare', [cx + 0.07, y, cz + 0.03], [1, 0, 0], 0.006, 0.05, 6);
@@ -426,7 +427,7 @@ export function buildGeometry(c: EngineCfg): Geometry {
     }
   } else if (c.intake === 'itb') {
     // individual throttle bodies on short stacks
-    const rr = Math.max(0.026, Math.min(0.05, bore * 0.3));
+    const rr = Math.max(0.01, Math.min(0.05, c.x.runnerD / 2, c.x.throttleD / 2));
     const tops: V3[] = [];
     for (const r of rows) {
       const dirS = norm(add(mul(r.lr, r.sI * 0.5), mul(r.ar, 0.85)));
@@ -441,7 +442,7 @@ export function buildGeometry(c: EngineCfg): Geometry {
         k.cyl('intake', 'metal_bare', add(base, mul(dirS, L * 0.4)), p1, rr, rr * 1.05, 10);
         const trumpetEnd = add(p1, mul(dirS, 0.035));
         if (c.filter === 'cone') k.cyl('intake', 'trim_chrome', p1, add(p1, mul(dirS, 0.09)), rr * 1.2, rr * 1.9, 12);
-        else k.cyl('intake', 'trim_chrome', p1, trumpetEnd, rr * 1.05, rr * 1.6, 12);
+        else k.cyl('intake', 'trim_chrome', p1, trumpetEnd, rr * 1.05, rr * (c.x.stacks ? 1.8 : 1.08), 12);
         tops.push(c.filter === 'cone' ? add(p1, mul(dirS, 0.09)) : trumpetEnd);
       }
       const rail = add(r.at(r.sI * (r.bw / 2 + 0.05), 0, r.axPort + 0.07), [0, 0, 0]);
@@ -534,10 +535,11 @@ export function buildGeometry(c: EngineCfg): Geometry {
   const turboList: { centre: V3; s: number }[] = [];
   const pipeEnd = yMaxAll + 0.125 + (c.cats > 0 ? 0.0 : 0);
   const exhR = Math.max(0.016, c.exhD / 2);
-  const priR = Math.max(0.012, Math.min(0.03, c.exhD * 0.36));
+  const priR = c.manifold === 'cast' ? Math.max(0.012, Math.min(0.03, c.exhD * 0.36)) : c.x.primaryD / 2;
   const manifold = c.manifold;
-  const cLat = { cast: 0.07, short: 0.11, long: 0.15, equal: 0.15 }[manifold] ?? 0.1;
-  const cDrop = { cast: 0.0, short: 0.07, long: 0.13, equal: 0.12 }[manifold] ?? 0.06;
+  const primaryScale = c.manifold === 'cast' ? 1 : c.x.primaryL / 0.55;
+  const cLat = ({ cast: 0.07, short: 0.11, long: 0.15, equal: 0.15 }[manifold] ?? 0.1) * primaryScale;
+  const cDrop = ({ cast: 0.0, short: 0.07, long: 0.13, equal: 0.12 }[manifold] ?? 0.06) * primaryScale;
   const cY = { cast: 0.05, short: 0.08, long: 0.14, equal: 0.14 }[manifold] ?? 0.08;
   const turbosPerRow = turboCount === 0 ? 0 : rowsN > 1 ? (turboCount >= rowsN ? Math.ceil(turboCount / rowsN) : 1) : turboCount;
   const stacked = c.asp === 'sequential' || c.asp === 'compound';
@@ -567,11 +569,12 @@ export function buildGeometry(c: EngineCfg): Geometry {
           k.cylC('exhaust', 'exhaust', p0, d, 0.034, 0.012, 8);
         }
       } else {
-        const equalPairs = manifold === 'equal' && grp.length > 2;
+        const equalPairs = c.x.collector !== '4_1' && grp.length > 2;
         const mids: V3[] = [];
         if (equalPairs) {
           for (let i = 0; i < grp.length; i += 2) {
-            const a = grp[i], b = grp[Math.min(grp.length - 1, i + 1)];
+            const paired = c.x.collector === 'tri_y' ? [...grp.filter((_, j) => j % 2 === 0), ...grp.filter((_, j) => j % 2 !== 0)] : grp;
+            const a = paired[i], b = paired[Math.min(grp.length - 1, i + 1)];
             const M = r.at(r.sE * (r.bw / 2 + cLat * 0.6), b.y + 0.06, r.axPort - cDrop * 0.6);
             for (const q of i + 1 < grp.length ? [a, b] : [a]) {
               const p0 = portAt(q);
@@ -640,10 +643,10 @@ export function buildGeometry(c: EngineCfg): Geometry {
     }
   }
   // catalytic converters
-  for (let i = 0; i < c.cats && downpipeEnds.length > 0; i++) {
+  for (let i = 0; i < (c.x.catType === 'none' ? 0 : c.cats) && downpipeEnds.length > 0; i++) {
     for (const e of downpipeEnds.slice(0, 2)) {
       const a: V3 = [e[0], e[1] + i * 0.14, e[2]];
-      k.cyl('exhaust', 'exhaust', a, add(a, [0, 0.12, 0]), exhR * 1.7, exhR * 1.7, 14, true);
+      k.cyl('exhaust', 'exhaust', a, add(a, [0, 0.12, 0]), exhR * (c.x.catType === 'high_flow' ? 1.4 : 1.7), exhR * (c.x.catType === 'high_flow' ? 1.4 : 1.7), 14, true);
       k.cyl('exhaust', 'metal_bare', add(a, [0, 0.003, 0]), add(a, [0, 0.0031, 0]), exhR * 1.7, exhR * 1.7, 4, false);
     }
   }
@@ -668,13 +671,13 @@ export function buildGeometry(c: EngineCfg): Geometry {
         const up = Math.max(A[2] + 0.04, zc + 0.12);
         const xT = tankSideIn * (Wic / 2 + 0.02);
         const pts = smoothPath([A, [A[0], A[1], up], [lerp([A[0], 0, 0], [xT, 0, 0], 0.6)[0], A[1] - 0.04, up], [xT, yIc + 0.06, zIc + Hic / 2 - 0.0], [xT, yIc, zIc + Hic / 2 - 0.0]], 4);
-        k.tube('charge', 'metal_bare', pts, 0.022 * Math.sqrt(co.s), 10, true, true);
+        k.tube('charge', 'metal_bare', pts, 0.022 * Math.sqrt(co.s) * Math.cbrt(c.x.chargeVolume / 3), 10, true, true);
         k.cyl('charge', 'rubber', A, add(A, [0, 0, 0.018]), 0.026 * Math.sqrt(co.s), 0.026 * Math.sqrt(co.s), 10);
       }
       const xO = -tankSideIn * (Wic / 2 + 0.02);
       const zTop = Math.max(zIc + Hic / 2 + 0.03, intakeTop + 0.02);
       const pts2 = smoothPath([[xO, yIc, zIc + Hic / 2], [xO, yIc + 0.04, zTop], [throttleIn[0] * 0.5 + xO * 0.5, throttleIn[1] - 0.12, zTop], [throttleIn[0], throttleIn[1] - 0.05, Math.max(zTop - 0.02, throttleIn[2])], throttleIn], 4);
-      k.tube('charge', 'metal_bare', pts2, 0.026, 10, true, true);
+      k.tube('charge', 'metal_bare', pts2, 0.026 * Math.pow(c.x.chargeVolume / 3, 0.25), 10, true, true);
       k.cyl('charge', 'rubber', add(throttleIn, [0, -0.01, 0]), add(throttleIn, [0, -0.035, 0]), 0.034, 0.034, 10);
       if (c.bov) k.cyl('charge', 'trim_chrome', [throttleIn[0], throttleIn[1] - 0.12, zTop], [throttleIn[0], throttleIn[1] - 0.12, zTop + 0.07], 0.016, 0.02, 10);
     } else {
@@ -691,10 +694,10 @@ export function buildGeometry(c: EngineCfg): Geometry {
           const A = add(co.out, [0, 0, 0.03 * co.s]);
           const zH = zT + Hic / 2;
           const pts = smoothPath([A, [A[0], A[1], A[2] + 0.06], [A[0] * 0.5 + cx * 0.5, A[1] - 0.06, zH + 0.02], [cx + Wic / 2 + 0.0, yMid + Lic / 2 - 0.03, zH]], 4);
-          k.tube('charge', 'metal_bare', pts, 0.022 * Math.sqrt(co.s), 10, true, true);
+          k.tube('charge', 'metal_bare', pts, 0.022 * Math.sqrt(co.s) * Math.cbrt(c.x.chargeVolume / 3), 10, true, true);
         }
         const pts2 = smoothPath([[cx - Wic / 2, yMid - Lic / 2 + 0.02, zT + Hic / 2], [cx - Wic / 2 - 0.02, yMid - Lic / 2 - 0.03, zT + Hic / 2 + 0.0], [throttleIn[0], throttleIn[1] - 0.02, Math.max(throttleIn[2], zT + Hic / 2)], throttleIn], 4);
-        k.tube('charge', 'metal_bare', pts2, 0.026, 10, true, true);
+        k.tube('charge', 'metal_bare', pts2, 0.026 * Math.pow(c.x.chargeVolume / 3, 0.25), 10, true, true);
         if (c.bov) k.cyl('charge', 'trim_chrome', [throttleIn[0], throttleIn[1] - 0.03, throttleIn[2]], [throttleIn[0], throttleIn[1] - 0.03, throttleIn[2] + 0.07], 0.016, 0.02, 10);
       } else {
         for (const co of compOuts) {
@@ -709,7 +712,7 @@ export function buildGeometry(c: EngineCfg): Geometry {
     // charge cooling for superchargers: a heat exchanger beside/over the blower
     if (ic === 'water_air' && blowerOnTop) {
       const zT = intakeTop;
-      k.box('charge', 'metal_bare', [throttleIn[0] - 0.09, yMid - 0.09, zT], [throttleIn[0] + 0.09, yMid + 0.09, zT + 0.04]);
+      k.box('charge', 'metal_bare', [throttleIn[0] - 0.09 * Math.sqrt(c.icSize), yMid - 0.09 * Math.sqrt(c.icSize), zT], [throttleIn[0] + 0.09 * Math.sqrt(c.icSize), yMid + 0.09 * Math.sqrt(c.icSize), zT + 0.04]);
     } else if (ic === 'air_air') {
       const Wic = 0.3 + 0.2 * Math.sqrt(c.icSize), Hic = 0.11 + 0.1 * Math.sqrt(c.icSize), Tic = 0.05;
       const yIc = yPlane - 0.09 - Tic / 2 - (c.scType === 'centrifugal' ? 0.1 : 0);
@@ -764,6 +767,86 @@ export function buildGeometry(c: EngineCfg): Geometry {
     }
   }
   void nCyl; void lerp; void cross;
+
+  // ============================================================== CUSTOM HARDWARE
+  if (c.x.dualPlane) k.box('dual_plane', 'engine_cover', [plenumC[0] - 0.006, yMinAll, plenumC[2] - rp], [plenumC[0] + 0.006, yMaxAll, plenumC[2] + rp + 0.02]);
+  if (c.x.coldAir) k.tube('cold_air', 'trim_black', [throttleIn, add(throttleIn, [0, -0.08, -0.04]), add(throttleIn, [0, -0.16, -0.04])], 0.04, 10, false, false);
+  if (rowsN > 1 && c.x.crossover !== 'none' && downpipeEnds.length >= 2) {
+    const a = downpipeEnds[0], b = downpipeEnds[1];
+    if (c.x.crossover === 'h_pipe') k.tube('h_pipe', 'exhaust', [a, b], exhR * 0.65, 10, true, true);
+    else {
+      const mid = lerp(a, b, 0.5);
+      k.tube('x_pipe', 'exhaust', [a, mid, add(b, [0, 0.10, 0])], exhR, 10, true, true);
+      k.tube('x_pipe', 'exhaust', [b, mid, add(a, [0, 0.10, 0])], exhR, 10, true, true);
+    }
+  }
+  if (c.lube === 'dry') {
+    const pump: V3 = [caseHW + 0.055, yMinAll + 0.05, zc - 0.04];
+    k.cylC('dry_sump_pump', 'metal_bare', pump, EY, 0.032, 0.15, 12);
+    k.cylC('dry_sump_pump', 'trim_black', [pump[0], yPlane, pump[2]], EY, 0.028, 0.025, 12);
+    k.tube('dry_sump_line', 'rubber', [pump, [pump[0] + 0.05, pump[1] + 0.1, pump[2]], [caseHW, yMid, panDepth]], 0.01, 8, true, true);
+  }
+  if (c.x.oilCooler) {
+    const a: V3 = [-0.13, yPlane - 0.04, zc + 0.17];
+    k.box('oil_cooler', 'metal_bare', a, add(a, [0.26, 0.035, 0.09]));
+    for (let i = 0; i < 7; i++) k.box('oil_cooler', 'trim_black', add(a, [0, -0.003, i * 0.012]), add(a, [0.26, 0, i * 0.012 + 0.006]));
+    k.tube('oil_cooler_line', 'rubber', [add(a, [0.25, 0.015, 0.025]), [caseHW + 0.04, yMinAll, zc + 0.02], [caseHW, yMid, panDepth + 0.04]], 0.008, 8, true, true);
+  }
+  if (c.x.dualPlane) k.box('dual_plane', 'engine_cover', add(plenumC, [-rp, -0.008, -rp]), add(plenumC, [rp, 0.008, rp]));
+  if (c.x.coldAir) k.tube('cold_air_duct', 'trim_black', [throttleIn, add(throttleIn, [0.08, -0.06, 0]), add(throttleIn, [0.1, -0.18, -0.05])], 0.035, 10, true, true);
+  if (c.x.nitrous !== 'none') {
+    const radius = 0.045 * Math.cbrt(c.x.bottleKg / 4.5);
+    const bottle: V3 = [caseHW + 0.1 + radius, yMid, zc + 0.02];
+    const half = 0.12 * Math.cbrt(c.x.bottleKg / 4.5);
+    k.cyl('nitrous_bottle', 'engine_cover', add(bottle, [0, -half, 0]), add(bottle, [0, half, 0]), radius, radius, 18);
+    k.cyl('nitrous_bottle', 'metal_bare', add(bottle, [0, -half - 0.025, 0]), add(bottle, [0, -half, 0]), radius * 0.3, radius, 14);
+    const valve = add(bottle, [0, -half - 0.04, 0]);
+    k.cylC('nitrous_valve', 'metal_bare', valve, [1, 0, 0], 0.012, 0.04, 8);
+    const solenoid: V3 = add(plenumC, [0.07, -0.05, rp + 0.035]);
+    const lines = c.x.nitrous === 'dry' ? 1 : 2;
+    for (let i = 0; i < lines; i++) {
+      const sol = add(solenoid, [0, i * 0.05, 0]);
+      k.cylC('nitrous_solenoid', 'metal_bare', sol, [0, 0, 1], 0.018, 0.04, 10);
+      k.tube('nitrous_line', i === 0 ? 'metal_bare' : 'rubber', [valve, add(valve, [0, -0.04, 0.12]), sol], 0.004, 6, true, true);
+      if (c.x.nitrous === 'direct_port') {
+        for (const r of rows) for (const q of r.row.cyls) {
+          const nozzle = r.at(r.sI * (r.bw / 2 + 0.025), q.y, r.axPort + 0.025);
+          k.tube('nitrous_port_line', 'metal_bare', [sol, add(sol, [0, q.y - yMid, 0.015]), nozzle], 0.0025, 6, true, true);
+        }
+      } else k.tube('nitrous_nozzle', 'metal_bare', [sol, add(throttleIn, [0, 0.02, 0])], 0.003, 6, true, true);
+    }
+  }
+  if (c.x.vgt && c.turbos) for (const t of turboList) {
+    k.cylC('vgt_actuator', 'metal_bare', add(t.centre, [0.035, 0.02, 0.055]), EY, 0.024, 0.04, 10);
+    k.cyl('vgt_actuator', 'metal_bare', add(t.centre, [0.035, 0.02, 0.055]), add(t.centre, [0, 0, 0.025]), 0.004, 0.004, 6);
+  }
+  if (c.fuel.diesel && c.x.egr > 0) {
+    const egr = add(plenumC, [-0.07, 0.04, 0.02]);
+    k.box('egr_cooler', 'metal_bare', add(egr, [-0.025, -0.07, -0.025]), add(egr, [0.025, 0.07, 0.025]));
+    if (collectors.length) k.tube('egr_pipe', 'exhaust', [collectors[0], add(egr, [0, 0.08, 0.03]), egr], 0.012, 8, true, true);
+  }
+  if (!c.fuel.diesel && c.x.coil !== 'coil_on_plug') {
+    const coil: V3 = [caseHW * 0.7, yMinAll + 0.03, zc + 0.12];
+    if (c.x.coil === 'distributor') k.cylC('distributor', 'trim_black', coil, [0, 0, 1], 0.033, 0.06, 12);
+    else k.box('coil_pack', 'trim_black', add(coil, [-0.03, -0.035, -0.02]), add(coil, [0.03, 0.035, 0.02]));
+    for (const r of rows) for (const q of r.row.cyls) {
+      const plug = r.at(q.lat, q.y, r.deck + r.headH + 0.04);
+      k.tube('ignition_lead', 'rubber', [coil, add(coil, [0.03, q.y - coil[1], 0.06]), plug], 0.003, 6, true, true);
+    }
+  }
+  if (c.fuelSys !== 'carb') {
+    const count = c.x.injectorCount > 0 ? Math.round(c.x.injectorCount) : c.cyl * (rotary ? 2 : 1);
+    for (let i = 0; i < count; i++) {
+      const r = rows[i % rows.length];
+      const y = r.yMin + (r.yMax - r.yMin) * (Math.floor(i / rows.length) + 0.5) / Math.ceil(count / rows.length);
+      const injector = r.at(r.sI * (r.bw / 2 + 0.02), y, r.axPort + 0.025);
+      k.cylC('injector', 'metal_bare', injector, r.ar, 0.008 * Math.cbrt(c.x.injectorSize / 700), 0.04, 8);
+    }
+  }
+  if (c.fuel.diesel && c.x.dpf && downpipeEnds.length) {
+    const end = downpipeEnds[0];
+    k.cyl('dpf', 'exhaust', end, add(end, [0, 0.18, 0]), exhR * 1.8, exhR * 1.8, 14);
+  }
 
   // ============================================================== FINISH
   let meshes = k.finish();
