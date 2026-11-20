@@ -8,6 +8,7 @@
 import type { EngineSpec } from '../core/contracts';
 import type { Values } from '../core/design';
 import { resolveCfg } from './config';
+import { createElectricSound } from './electric-sound';
 
 export interface EngineSoundController {
   setRpm(rpm: number): void;
@@ -95,6 +96,7 @@ const interp = (curve: [number, number][], x: number): number => {
 };
 
 export function createEngineSound(ctx: AudioContext, spec: EngineSpec, values: Values): EngineSoundController {
+  if (spec.electric) return createElectricSound(ctx, spec);
   const c = resolveCfg(values);
   const nodes: AudioNode[] = [];
   const track = <T extends AudioNode>(n: T): T => {

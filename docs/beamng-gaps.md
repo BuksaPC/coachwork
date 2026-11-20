@@ -24,12 +24,12 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | Selectable high/low range transfer case | `rangeBox` (6 files) | done (`transfer.lowRange` + `transfer.lowRatio` for AWD and solid-axle cars; controller/UI switch unverified, see beamng-format.md item 26) | - | - |
 | Switchable / driver-adjustable diff lock | `differential` with `diffLock` electrics, `torsionReactor` | missing | M | med |
 | Real hybrid torque-summing (P1/P2 motor) | `torsionReactor` (2 files) joining motor and engine | partial (motor curve added to engine table, no regen) | M | med |
-| Pure EV (no combustion engine) | `electricMotor` + `electricBattery` energyStorage, single-speed gearbox | partial (hybrid e-axle only) | M | high |
+| Pure EV (no combustion engine) | `electricMotor` + `electricBattery` energyStorage, fixed reduction | done (1/2 motors, floor pack, regen, five calibrated presets; runtime verification pending) | - | - |
 | Multi-motor EV torque vectoring | several `electricMotor` roots, `torqueVectoring` controller (docs) | missing | L | low |
 | Engine thermals: radiator fan, oil/coolant | `radiator` (7), `thermals`, `radiatorFanLoopEvent` | partial (radiator group and thermal fields, no fan model) | S | low |
 | Engine damage: piston rings, head gasket, oil starvation | `mainEngine` `*DamageThreshold`, `deformGroups_*` | partial (thresholds scaled by reliability) | S | low |
 | Turbo damage / overboost | `deformGroups_turbo`, `damageThresholdTemperature` (5 files) | partial | S | low |
-| Fuel types incl. electric/hydrogen | `energyStorage` `fuelTank`, `electricBattery`, `n2oTank` | partial (alt fuels as scaled gasoline) | S | low |
+| Fuel types incl. electric/hydrogen | `energyStorage` `fuelTank`, `electricBattery`, `n2oTank` | partial (native EV kWh storage done; alt fuels scaled, hydrogen missing) | S | low |
 | Manual-gearbox gear grinding / sequential shift model | gearbox `gearGrindingSFX`, `shiftLogic` (docs) | missing | S | low |
 | Launch control, two-step, rev limiter | `twoStepLaunch` controller, `revLimiter*` | done | - | - |
 
@@ -53,8 +53,8 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 | feature | what BeamNG uses | status | effort | value |
 |---|---|---|---|---|
 | ABS | `vehicleController` (18 files; `absSlipRatioTarget` in 14), `enableABS` on brakes | done (brakes.abs flag) | - | - |
-| ESC | `esc` controller, `escEnabled`, `escThreshold`, `escThrottleReduceCoef` (7 files) | missing | M | high |
-| Traction control | `tcs` controller (1 file), `vehicleController` tcs params | missing | M | high |
+| ESC | `esc` controller, `escEnabled`, `escThreshold`, `escThrottleReduceCoef` (7 files) | done (four native configurations, tuning toggles/strength/threshold; runtime verification pending) | - | - |
+| Traction control | combined vanilla `esc` controller TCS parameters | done (independent toggle/strength/slip threshold; runtime verification pending) | - | - |
 | Drive modes (eco/sport/etc.) | `driveModes` controller (2 files) | missing | M | med |
 | Cruise control | `cruiseControl` in `vehicleController` (docs) | missing | S | low |
 | Launch/shift assist, rev-match | `revMatchThrottle` (8 files) gearbox flag | missing | S | low |
@@ -136,8 +136,8 @@ electricMotor 1, cvtGearbox 1, clutch 1.
 
 1. ~~Real light sources and separate L/R indicators~~ (done, see `src/beamng/lights.ts`).
 2. ~~Steering wheel rotation~~ (done, see `src/beamng/props.ts`).
-3. ESC and TCS controllers in `vehicleController` (`escThreshold`, `tcs`), exposed as config options (M, high).
-4. Pure EV powertrain (`electricMotor` + battery, single-speed box, regen) as a first-class option (M, high).
+3. ~~ESC and TCS controllers~~ (done, see `src/beamng/driver-aids.ts`).
+4. ~~Pure EV powertrain~~ (done, see `src/beamng/electric.ts`).
 5. ~~Dashboard gauges~~ (done: `wheelspeed`, `rpm`, `fuel`, `watertemp` props).
 6. ~~Tyre tuning variables~~ (done).
 7. ~~MacPherson with rails + slidenodes~~ (done).

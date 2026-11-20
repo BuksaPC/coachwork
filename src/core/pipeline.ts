@@ -10,6 +10,7 @@ import type { BodySurface, BuiltCar, CarLayout, EngineSpec } from './contracts';
 import { DESIGN_FORMAT, DESIGN_VERSION, type CarDesign } from './design';
 import { transformMesh, type MeshData, type Vec3 } from './mesh';
 import { defaultsOf, resolveParams } from './params';
+import { installElectricMotors } from '../engine/electric-installation';
 
 /**
  * A typical starting drivetrain per body type: engine preferences (first that fits wins), orientation and driven
@@ -167,6 +168,7 @@ export function placeEngine(
   prefix: string,
   surface?: BodySurface
 ): { meshes: MeshData[]; fit: EngineFit } {
+  if (spec.electric) return installElectricMotors(placeEngine, meshes, layout, spec, prefix, surface);
   const bay = layout.engineBay;
   const cx = (bay.min[0] + bay.max[0]) / 2;
   const cy = (bay.min[1] + bay.max[1]) / 2;

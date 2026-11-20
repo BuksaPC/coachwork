@@ -4,6 +4,8 @@ import { defaultsOf, resolveParams, type ParamValue } from '../src/core/params';
 import { assertValidMesh, meshBounds, type MaterialId } from '../src/core/mesh';
 import type { Values } from '../src/core/design';
 
+// Combustion-cycle invariants (idle, firing order and BSFC) do not apply to EVs; electric.test.ts covers those.
+const combustionPresets = ENGINE_PRESETS.filter(p => p.values.type !== 'electric');
 const defaults = defaultsOf(engineParamDefs);
 const sim = (over: Values = {}) => simulateEngine({ ...defaults, ...over });
 const preset = (id: string) => ENGINE_PRESETS.find((p) => p.id === id)!.values;
@@ -48,7 +50,7 @@ describe('presets', () => {
     expect(new Set(ENGINE_PRESETS.map((p) => p.id)).size).toBe(ENGINE_PRESETS.length);
   });
 
-  for (const p of ENGINE_PRESETS) {
+  for (const p of combustionPresets) {
     it(`${p.id} matches its production reference`, () => {
       const s = simulateEngine(p.values);
       expect(s.reference).toEqual(p.reference);
@@ -63,7 +65,7 @@ describe('presets', () => {
   }
 
   it('produces well-formed specs', () => {
-    for (const p of ENGINE_PRESETS) {
+    for (const p of combustionPresets) {
       const s = simulateEngine(p.values);
       expect(s.torqueCurve[0]).toEqual([0, 0]);
       for (let i = 1; i < s.torqueCurve.length; i++) {
@@ -281,10 +283,10 @@ describe('physics trends', () => {
   });
 
   it('simulateEngine is fast', () => {
-    for (const p of ENGINE_PRESETS) simulateEngine(p.values);
+    for (const p of combustionPresets) simulateEngine(p.values);
     // Median per preset over a few runs, so a busy machine (the suite runs files in parallel) doesn't fail it.
     const times: number[] = [];
-    for (const p of ENGINE_PRESETS) {
+    for (const p of combustionPresets) {
       const runs: number[] = [];
       for (let k = 0; k < 5; k++) {
         const vals = { ...p.values, 'misc.tune': 0.8 + Math.random() * 0.01 }; // avoid the geometry cache
@@ -320,7 +322,7 @@ describe('engine meshes', () => {
   const check = (values: Values, label: string) => {
     const spec = simulateEngine(values);
     const meshes = buildEngineMeshes(values, spec);
-    expect(meshes.length, label).toBeGreaterThan(5);
+    expect(meshes.length, label).toBeGreaterThan(spec.electric ? 2 : 5);
     const names = meshes.map((m) => m.name);
     expect(new Set(names).size, label).toBe(names.length);
     let tris = 0;
@@ -339,7 +341,7 @@ describe('engine meshes', () => {
     return { spec, meshes, tris };
   };
 
-  for (const p of ENGINE_PRESETS) {
+  for (const p of combustionPresets) {
     it(`builds valid meshes for ${p.label}`, () => {
       const { spec } = check(p.values, p.id);
       expect(spec.size[0]).toBeGreaterThan(0.3);

@@ -40,7 +40,7 @@ The BeamNG generator maps each part to a node group / flexbody. Use these names:
 | `glass` | fixed glass: windscreen, rear and fixed side windows | body (breakGroup) |
 | `wheel_FL` … `wheel_RR` | tyre (`tire_XX` mesh), rim (`rim_XX`), brake disc — rotating | wheel nodes |
 | `hub_FL` … `hub_RR` | caliper, upright — non-rotating, follows suspension | hub/knuckle nodes |
-| `engine` | engine assembly | engine/subframe nodes |
+| `engine` | combustion assembly or axle electric motor/reducer/inverter units | engine/subframe nodes |
 | `interior` | seats, dash, floor, cage | body |
 | `steer` | steering wheel (rotates with steering input) | body |
 | `aero` | wings, splitters — mounted to body | body |
@@ -50,3 +50,12 @@ The BeamNG generator maps each part to a node group / flexbody. Use these names:
 - src/beamng: every `.jbeam`, the `.pc` configs, `info.json` and `info_<config>.json`.
 - src/export: `.dae` meshes, `main.materials.json`, textures and preview images, the zip / folder packaging.
 - Wheel size ids shared between body and parts: src/core/wheels.ts.
+
+## Electric variants and driver aids
+
+`EngineSpec.electric` is an additive optional field; saved variants use the ParamDef `type` choice.
+EV curves use aggregate motor-shaft torque/power, but fit dimensions describe one drive unit and total mass
+includes the independently floor-mounted battery. `electric-installation.ts` reuses the normal fit solver per axle.
+The BeamNG engine part dispatches into `electric.ts`, while `variant-accessories.ts` keeps combustion-only
+transmission/tank slots under ICE engine parts. `driver-aids.ts` owns the combined vanilla ESC/TCS controller
+and numeric tuning variables. See [engine.md](engine.md) and [beamng.md](beamng.md).

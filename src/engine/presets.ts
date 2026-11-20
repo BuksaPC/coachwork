@@ -2,6 +2,7 @@
 import type { Values } from '../core/design';
 import { defaultsOf } from '../core/params';
 import { engineParamDefs } from './params';
+import { electricPresetData } from './electric-presets';
 
 export interface EnginePreset {
   id: string;
@@ -14,7 +15,7 @@ const base = defaultsOf(engineParamDefs);
 const P = (id: string, label: string, kw: number, nm: number, v: Values): EnginePreset => {
   const ref = { label: `Comparable to a ${label}`, kw, nm };
   const values: Values = { ...base, ...v, 'reference.enabled': true, 'reference.label': ref.label, 'reference.kw': kw, 'reference.nm': nm };
-  if (values['layout.type'] !== 'rotary') {
+  if (values.type !== 'electric' && values['layout.type'] !== 'rotary') {
     const cyl = Number(values['layout.cylinders']);
     const bore = Number(values['bottom.bore']);
     const stroke = Number(values['bottom.stroke']);
@@ -177,5 +178,6 @@ export const ENGINE_PRESETS: EnginePreset[] = [
     'ind.boost': 1.4, 'ind.intercooler': 'water_air', 'bottom.pistons': 'forged', 'bottom.rods': 'forged', 'bottom.crank': 'forged', 'fuel.system': 'direct', 'fuel.type': 'gas98', 'misc.redline': 6500,
     'hybrid.kind': 'plugin', 'hybrid.placement': 'rear_axle', 'hybrid.power': 150, 'hybrid.torque': 330, 'hybrid.maxRpm': 16000,
     'hybrid.battery': 22, 'hybrid.voltage': 400, 'hybrid.chemistry': 'nmc', 'hybrid.regen': 0.8, 'hybrid.strategy': 'ev'
-  })
+  }),
+  ...electricPresetData.map(p => P(p.id, p.label, p.kw, p.nm, { type: 'electric', ...p.values }))
 ];
