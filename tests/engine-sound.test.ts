@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { engineParamDefs, simulateEngine } from '../src/engine';
 import { buildFiringWaveform, createEngineSound } from '../src/engine/sound';
 import { defaultsOf } from '../src/core/params';
@@ -44,33 +44,102 @@ describe('engine sound waveform', () => {
   });
 });
 
+type FakeNode = { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn>; gain: { value: number; setTargetAtTime: ReturnType<typeof vi.fn>; cancelScheduledValues: ReturnType<typeof vi.fn> }; onaudioprocess: ((e: { outputBuffer: { getChannelData: () => Float32Array } }) => void) | null };
+function audioContext() {
+  const node = (): FakeNode => ({ connect: vi.fn(), disconnect: vi.fn(), gain: { value: 0, setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() }, onaudioprocess: null });
+  const gain = node(), script = node();
+  const ctx = { currentTime: 0, sampleRate: 48000, state: 'running', destination: {}, createGain: vi.fn(() => gain), createScriptProcessor: vi.fn(() => script) };
+  return { ctx, gain, script, context: ctx as unknown as AudioContext };
+}
+const spec = () => simulateEngine(defaults);
+const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
+
 describe('createEngineSound', () => {
-  it('drives a Web Audio graph and cleans up', () => {
-    const created: { type: string; stopped: boolean; disconnected: boolean }[] = [];
-    const param = () => ({ value: 0, setValueAtTime() {}, setTargetAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {} });
-    const node = (type: string) => {
-      const rec = { type, stopped: false, disconnected: false };
-      created.push(rec);
-      const o: Record<string, unknown> = {
-        connect() {}, disconnect() { rec.disconnected = true; }, start() {}, stop() { rec.stopped = true; }, setPeriodicWave() {},
-        frequency: param(), gain: param(), detune: param(), Q: param(), threshold: param(), ratio: param()
-      };
-      return o;
-    };
-    const ctx = {
-      currentTime: 0, sampleRate: 8000, destination: {},
-      createGain: () => node('gain'), createOscillator: () => node('osc'), createBiquadFilter: () => node('biquad'), createWaveShaper: () => node('shaper'),
-      createDynamicsCompressor: () => node('comp'), createBufferSource: () => node('src'), createBuffer: (_c: number, n: number) => ({ getChannelData: () => new Float32Array(n) }),
-      createPeriodicWave: () => ({})
-    } as unknown as AudioContext;
-    const v = { ...defaults, 'ind.aspiration': 'turbo', 'exh.muffler': 'straight' } as Values;
-    const ctl = createEngineSound(ctx, simulateEngine(v), v);
-    ctl.setRpm(3000);
-    ctl.setThrottle(1);
-    ctl.setThrottle(0);
-    ctl.setRpm(7500);
-    expect(created.filter((c) => c.type === 'osc').length).toBeGreaterThanOrEqual(4);
-    ctl.stop();
-    ctl.setRpm(1000); // no-op after stop
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it('renders the gas core through ScriptProcessor and fades/disconnects exactly once', () => {
+    vi.useFakeTimers();
+    const a = audioContext();
+    const ctl = createEngineSound(a.context, spec(), defaults);
+    expect(a.ctx.createScriptProcessor).toHaveBeenCalledWith(1024, 0, 1);
+    expect(a.script.connect).toHaveBeenCalledWith(a.gain);
+    ctl.setRpm(3000); ctl.setThrottle(1); ctl.setThrottle(0); ctl.setRpm(7500);
+    ctl.setRpm(NaN); ctl.setThrottle(Infinity);
+    const output = new Float32Array(4096);
+    a.script.onaudioprocess!({ outputBuffer: { getChannelData: () => output } });
+    expect(output.some(v => v !== 0)).toBe(true);
+    expect(output.every(v => Number.isFinite(v) && Math.abs(v) < 1)).toBe(true);
+    ctl.stop(); ctl.stop(); ctl.setRpm(1000);
+    expect(a.gain.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 0, 0.012);
+    vi.runAllTimers();
+    expect(a.script.onaudioprocess).toBeNull();
+    expect(a.script.disconnect).toHaveBeenCalledTimes(1);
+    expect(a.gain.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  function workletFixture(loading: Promise<void>) {
+    const a = audioContext();
+    const port = { postMessage: vi.fn(), close: vi.fn() };
+    const node = { port, connect: vi.fn(), disconnect: vi.fn(), onprocessorerror: null as null | (() => void) };
+    const constructor = vi.fn(function () { return node; });
+    vi.stubGlobal('AudioWorkletNode', constructor);
+    const addModule = vi.fn(() => loading);
+    Object.assign(a.ctx, { audioWorklet: { addModule } });
+    return { ...a, node, constructor, addModule };
+  }
+
+  it('uses the worklet, sends current controls during loading, and closes its port on stop', async () => {
+    vi.useFakeTimers();
+    const a = workletFixture(Promise.resolve());
+    const ctl = createEngineSound(a.context, spec(), defaults);
+    ctl.setRpm(3300); ctl.setThrottle(0.8);
+    await flush();
+    expect(a.addModule).toHaveBeenCalledTimes(1);
+    expect(a.constructor).toHaveBeenCalledWith(a.context, 'coachwork-engine', expect.objectContaining({
+      processorOptions: expect.objectContaining({ controls: { rpm: 3300, throttle: 0.8 } })
+    }));
+    expect(a.ctx.createScriptProcessor).not.toHaveBeenCalled();
+    ctl.setThrottle(0.2);
+    expect(a.node.port.postMessage).toHaveBeenLastCalledWith({ controls: { rpm: 3300, throttle: 0.2 } });
+    ctl.stop(); vi.runAllTimers();
+    expect(a.node.port.postMessage).toHaveBeenLastCalledWith({ stop: true });
+    expect(a.node.port.close).toHaveBeenCalledTimes(1);
+    expect(a.node.disconnect).toHaveBeenCalledTimes(1);
+    expect(a.node.onprocessorerror).toBeNull();
+  });
+
+  it('does not start late after a stop while addModule is pending', async () => {
+    vi.useFakeTimers();
+    let resolve!: () => void;
+    const a = workletFixture(new Promise<void>(r => { resolve = r; }));
+    const ctl = createEngineSound(a.context, spec(), defaults);
+    ctl.stop(); resolve(); await flush(); vi.runAllTimers();
+    expect(a.constructor).not.toHaveBeenCalled();
+    expect(a.ctx.createScriptProcessor).not.toHaveBeenCalled();
+    expect(a.gain.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back when module loading fails', async () => {
+    vi.useFakeTimers();
+    const a = workletFixture(Promise.reject(new Error('worklets unavailable')));
+    const ctl = createEngineSound(a.context, spec(), defaults);
+    await flush();
+    expect(a.ctx.createScriptProcessor).toHaveBeenCalledTimes(1);
+    ctl.stop(); vi.runAllTimers();
+  });
+
+  it('falls back once after a processor error and reuses the module on the same context', async () => {
+    vi.useFakeTimers();
+    const a = workletFixture(Promise.resolve());
+    const ctl = createEngineSound(a.context, spec(), defaults);
+    await flush();
+    a.node.onprocessorerror!();
+    expect(a.ctx.createScriptProcessor).toHaveBeenCalledTimes(1);
+    expect(a.node.port.close).toHaveBeenCalledTimes(1);
+    ctl.stop(); vi.runAllTimers();
+    const next = createEngineSound(a.context, spec(), defaults);
+    await flush();
+    expect(a.addModule).toHaveBeenCalledTimes(1);
+    next.stop(); vi.runAllTimers();
   });
 });
