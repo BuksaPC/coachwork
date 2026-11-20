@@ -7,3 +7,6 @@ export { createEngineSound, buildFiringWaveform } from './sound';
 export type { EngineSoundController } from './sound';
 export { resolveCfg, syncBoreStroke, convertFuel, FUELS } from './config';
 export type { FuelChoice } from './config';
+
+export { simulateCycle, cycleInputKey } from './cycle';
+export type { DetailedDyno, CyclePoint, CycleSample } from './cycle';

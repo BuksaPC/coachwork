@@ -548,3 +548,61 @@ replacement for engine-sim's full gas/flame-front solver.
 
 Run `npx tsc --noEmit && npx vitest run`. If shared read-only node_modules prevents Vite's temporary config bundle,
 use `npx vitest run --configLoader runner` (same config and test suite, no temporary config write).
+
+## On-demand detailed dyno
+
+`simulateCycle(values)` in `src/engine/cycle/` is a deterministic, device-free full-load piston-cycle solver.
+It does **not** replace or change `simulateEngine`. The build worker handles a separate `detailed-dyno` RPC;
+normal slider edits never launch a sweep. Units in the API are SI (Pa absolute, m³, K, kg, J). Torque is net Nm,
+power kW; VE is trapped fresh-air mass divided by swept volume and **manifold** boundary density (not boost-multiplied).
+
+- Slider-crank geometry uses actual rod length, bore, stroke and clearance volume. The solver advances in 0.5°
+  crank steps over 720°. Firing TDC is 0°/720°, exchange TDC 360°. Piston work is an exact adiabatic volume update.
+- Finite cylinder, runner, plenum, primary and collector volumes hold ideal-gas mass, internal energy and a fresh-air
+  tracer. Bidirectional valve flow uses the engine-sim choked/unchoked isentropic nozzle equations, exchanging donor
+  enthalpy and species conservatively. Donor CFL and valve pressure-equilibrium limits prevent explicit-step overshoot.
+- Runner and primary mass flows integrate pressure-gradient acceleration against quadratic losses. Their inertance
+  and volume compliance produce length-dependent pressure waves and tuning peaks; no rpm-centred resonance curve is
+  multiplied onto torque. Header type sets effective primary length/loss; collector type sets effective compliance.
+- Cam lift is sampled from smooth cosine-squared lobes. Named profiles infer duration/lift from the existing cam and
+  spring package; measured durations at .050 inch are converted to seat duration. Lobe separation sets centres, VVT
+  phases those centres with speed, and VVL switches low/high lobes at the configured rpm. Measured lobes are not
+  silently upgraded by spring selection. Valve curtain area is limited by throat area and a global discharge factor.
+- A periodic Wiebe release burns trapped fresh charge after intake closing. Fuel LHV/AFR, timing, flame speed and
+  protective knock retard set energy/phasing; pressure/temperature/piston-speed-dependent heat transfer rejects heat
+  to walls. Constant effective gamma (1.32) and a global load-dependent hot-gas release correction approximate
+  dissociation/rich-charge cooling, not detailed chemical kinetics. No per-engine or per-rpm target torque is fitted.
+- `engineDetails` supplies only established boundary/hardware information: manifold pressure and charge temperature
+  from the turbo/blower model, blower parasitic work, knock retard, the ECU full-load fuelling schedule/delivery ceiling (including the diesel
+  smoke limit) and FMEP. The full fast-model friction law is reused, adjusting its pressure term to integrated IMEP.
+  Net torque comes from integrated cycle work minus friction and blower load, not from scaling fast-model torque. Fuel is the lesser of the trapped-charge demand and that ECU schedule;
+  the shared fuel schedule still carries some fast-model air-demand assumptions, especially for NA fuelling.
+- Identical cylinders/banks share one representative cycle. Shared bank plenums/collectors include the mean demand
+  of phase-staggered neighbours; individual firing-order pulse interference is not resolved. This is a lumped acoustic
+  network, not a 1-D CFD solver. ITBs have separate intake volumes. Full-load throttle/feed geometry is retained.
+
+Each rpm point (250 rpm grid, from 750 rpm) runs at least three cycles, stopping below 1% periodic error in work,
+trapped charge, gas states and normalized pipe flows. The cap is 24 cycles; points that hit it are marked unconverged
+and reported in warnings, not presented as converged. Final-cycle samples every 2° include both endpoints, pressure,
+volume, temperature, mass and runner pressures. `points` permits p-V and pressure/crank plots at every simulated rpm.
+The sweep includes a zero-rpm anchor and a zero-torque limiter tail. Rotary and electric requests return the exact fast
+curve with an explicit fallback mode and no invented piston pressure traces.
+
+`tests/engine-cycle.test.ts` checks all 12 published-engine fixtures against ±15% peak kW/Nm, finite ideal-gas traces,
+convergence, work integration and step refinement, cam/runner/compression trends, header pressure-wave sensitivity,
+gas conservation/choking/inertia, diesel fuel caps, boost cut, blower load, fallbacks, worker dispatch, persistence and
+the <3 s V8 sweep budget. Existing fast-model calibration tests remain unchanged.
+
+### Saved curves and export
+
+`EngineVariant.detailedDyno` stores the complete versioned result in ordinary design JSON. A canonical key of resolved
+engine parameters ties it to its inputs; edits make it stale. `useDetailedCurve` is opt-in. Normalization validates saved
+curves/traces and discards stale/corrupt results. The pipeline uses a valid opted-in result as the variant's EngineSpec
+curves/peaks, so the existing BeamNG gross-friction/boost conversion consumes those net torques unchanged. Export never
+runs the slower solver implicitly. Missing/stale results fall back to the fast curve; the Engine tab identifies stale
+results and offers rerun. Undo/redo restores the saved result and toggle along with the variant.
+
+Limitations: inferred named lobes/port dimensions and wall/combustion coefficients are engineering approximations,
+not measured engine maps. The cycle solver does not model individual bank firing-order interactions, detailed turbine
+transients, flame-front geometry or a separate nitrous combustion chemistry. Hybrid assist remains separate from ICE
+cycle torque. Reliability/thermal/BSFC metadata remains the fast model's estimate even when detailed export is selected.

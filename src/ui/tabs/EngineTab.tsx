@@ -1,3 +1,5 @@
+import { currentDyno } from '../../engine/cycle/stored';
+import { DetailedDynoPanel } from '../components/DetailedDyno';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { EngineSpec } from '../../core/contracts';
 import { ENGINE_PRESETS, engineParamDefs, simulateEngine } from '../../engine';
@@ -32,6 +34,8 @@ export function EngineTab() {
       return car?.engineVariants.find((v) => v.id === variant.id)?.spec ?? car?.engine;
     }
   }, [variant.values, car]);
+
+  const detailed = useMemo(() => currentDyno(variant), [variant]);
 
   const edit = (id: string) => ui.patch({ engineEditId: id });
   const addEngine = (name: string, values: Record<string, never> | Record<string, string | number | boolean>) => {
@@ -129,13 +133,14 @@ export function EngineTab() {
                 {hybridCombinedCurve(spec) && <button class="chip" aria-pressed={showHybrid} onClick={() => setShowHybrid(!showHybrid)}>Hybrid torque</button>}
               </div>
             )}
-            <EngineChart spec={spec} unit={unit} showBoost={showBoost} showHybrid={showHybrid} />
+            <EngineChart spec={spec} detailed={detailed} unit={unit} showBoost={showBoost} showHybrid={showHybrid} />
             <div class="legend">
               <span class="lg torque">Torque (Nm)</span><span class="lg power">Power ({unit})</span>
               {showBoost && engineBoostCurve(spec) && <span class="lg boost">Boost (0 to {Math.max(...engineBoostCurve(spec)!.map((p) => p[1])).toFixed(2)} bar, own scale)</span>}
               {showHybrid && hybridCombinedCurve(spec) && <span class="lg hybrid">Engine + motor torque</span>}
             </div>
           </div>
+          <DetailedDynoPanel key={variant.id} variant={variant} spec={spec} />
           <Stats spec={spec} unit={unit} />
           <Reference spec={spec} />
           {!spec.electric && <FuelConversion variantId={variant.id} values={variant.values} />}

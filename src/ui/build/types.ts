@@ -1,3 +1,4 @@
+import type { DetailedDyno } from '../../engine/cycle';
 import type { BeamNGVehicle, Box3, CarLayout, EngineSpec, PanelInfo, SurfacePoint, TireSpec } from '../../core/contracts';
 import type { BodyHole, CarDesign, FixtureInstance, SculptLayer, Values } from '../../core/design';
 import type { MeshData, Vec3 } from '../../core/mesh';
@@ -25,6 +26,7 @@ export interface PillarHandle {
 }
 
 export type Request =
+  | { id: number; type: 'detailed-dyno'; values: Values }
   | { id: number; type: 'build'; design: CarDesign; rev: number }
   | { id: number; type: 'brush'; design: CarDesign; rev: number; stroke: BrushStroke; begin: boolean; useBase: boolean }
   | { id: number; type: 'cage'; design: CarDesign; rev: number; indices: number[]; delta: Vec3; symmetric: boolean; radius: number; begin: boolean }
@@ -41,6 +43,7 @@ export type Response = { id: number; ok: true; result: unknown; ms: number } | {
 
 export interface BuildBackend {
   readonly mode: 'worker' | 'main';
+  detailedDyno(values: Values): Promise<DetailedDyno>;
   build(design: CarDesign, rev: number): Promise<{ car: BuiltLite; ms: number }>;
   brush(design: CarDesign, rev: number, stroke: BrushStroke, begin: boolean, useBase: boolean): Promise<SculptLayer>;
   cage(design: CarDesign, rev: number, indices: number[], delta: Vec3, symmetric: boolean, radius: number, begin: boolean): Promise<SculptLayer>;

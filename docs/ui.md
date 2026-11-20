@@ -59,3 +59,20 @@ prefer a separately bundled AudioWorklet, with ScriptProcessor fallback; EV prev
 The controller remains synchronous while the worklet loads, preserving the latest controls and cancelling pending
 startup on stop/tab unmount. Hardware changes recreate the preview through the existing `spec` effect. See
 [engine sound implementation and offline checks](engine.md#in-app-combustion-sound).
+
+### Detailed dyno
+
+In the Engine tab, **Run detailed dyno** requests a sweep from the existing build worker (the same main-thread fallback
+is used when workers fail). The button has busy/error feedback; it never runs on slider movement. Dashed detailed torque
+and power overlay the solid fast curves on shared axes, including the selected kW/hp unit and cursor readout. The panel
+reports detailed peak kW/Nm and their signed differences from the fast peaks, plus a VE-versus-rpm plot. Select **Pressure
+trace speed** to inspect the final-cycle p-V loop and pressure-versus-crank-angle plot; axes show absolute bar, cm³ and
+crank degrees, with firing TDC at 0°/720°. Cycle count, convergence status/error and warnings appear beside the traces.
+Rotary and electric engines keep the fast curve and display why piston traces do not apply.
+
+**Use detailed curve for export** is optional and off by default. Results and the toggle belong to the edited engine
+variant, persist in saved JSON/autosave, and participate in undo/redo. Hardware edits invalidate the stored result;
+the overlay disappears, a stale notice appears, and export uses the fast curve until rerun. Late worker replies for
+changed/deleted/reloaded variants are ignored. Switching the edited variant displays only that variant's saved result.
+The quick chart and statistics continue to evaluate the fast model, even while a detailed sweep is running. No browser
+server or Playwright is needed for the cycle-model/worker/persistence unit tests.

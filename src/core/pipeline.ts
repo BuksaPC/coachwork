@@ -2,6 +2,7 @@
  * Builds everything from a CarDesign: body, engines, wheels, fixtures, interior, BeamNG structure.
  * Pure and synchronous so it can run in a Web Worker or a Node test.
  */
+import { currentDyno, detailedExportSpec } from '../engine/cycle/stored';
 import { BODY_TYPES, bodyParamDefs, bodyPreset, buildBody } from '../body';
 import { chassisParamDefs, drivetrainParamDefs, buildVehicle } from '../beamng';
 import { ENGINE_PRESETS, buildEngineMeshes, engineParamDefs, simulateEngine } from '../engine';
@@ -98,11 +99,16 @@ export function normalizeDesign(input: unknown): CarDesign {
     wheels: resolveParams(wheelParamDefs, d.wheels),
     chassis: resolveParams(chassisParamDefs, d.chassis),
     drivetrain: resolveParams(drivetrainParamDefs, d.drivetrain),
-    engines: engines.map((e, i) => ({
-      id: String(e.id ?? `engine_${i}`).replace(/[^a-z0-9_]/g, '_'),
-      name: String(e.name ?? `Engine ${i + 1}`),
-      values: resolveParams(engineParamDefs, e.values)
-    })),
+    engines: engines.map((e, i) => {
+      const detailedDyno = currentDyno(e);
+      return {
+        id: String(e.id ?? `engine_${i}`).replace(/[^a-z0-9_]/g, '_'),
+        name: String(e.name ?? `Engine ${i + 1}`),
+        values: resolveParams(engineParamDefs, e.values),
+        ...(detailedDyno ? { detailedDyno } : {}),
+        ...(typeof e.useDetailedCurve === 'boolean' ? { useDetailedCurve: e.useDetailedCurve } : {})
+      };
+    }),
     activeEngine: engines.some((e) => e.id === d.activeEngine) ? String(d.activeEngine) : String(engines[0].id),
     interior: resolveParams(interiorParamDefs, d.interior),
     paint: resolveParams(paintParamDefs, d.paint)
@@ -304,7 +310,7 @@ export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
   const layout = body.surface.layout;
   const transverse = design.drivetrain['engine.orientation'] === 'transverse';
   const engineVariants = design.engines.map((variant) => {
-    const spec = simulateEngine(variant.values);
+    const spec = detailedExportSpec(variant, simulateEngine(variant.values));
     const placed = placeEngine(buildEngineMeshes(variant.values, spec), layout, spec, transverse, `${variant.id}_`, body.surface);
     return { id: variant.id, spec, meshes: placed.meshes, fit: placed.fit, name: variant.name };
   });

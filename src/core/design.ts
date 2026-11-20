@@ -1,3 +1,4 @@
+import type { DetailedDyno } from '../engine/cycle/types';
 /**
  * The saved design: the single source of truth. Everything visible or exported is rebuilt from this by
  * src/core/pipeline.ts. Plain JSON (no class instances) so it can be saved, shared, undone and sent to workers.
@@ -45,6 +46,9 @@ export interface CarDesign {
 }
 
 export interface EngineVariant {
+  /** On-demand result, keyed to resolved inputs. Stale results are ignored, never silently exported. */
+  detailedDyno?: DetailedDyno;
+  useDetailedCurve?: boolean;
   id: string; // [a-z0-9_]+
   name: string; // "3.0 Twin-Turbo I6"
   values: Values; // src/engine engineParamDefs
