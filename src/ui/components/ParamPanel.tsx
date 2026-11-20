@@ -11,6 +11,8 @@ interface Props {
   /** Show the search box when there are at least this many params. */
   searchFrom?: number;
   id?: string;
+  /** Groups after the first N (in definition order) start collapsed. */
+  openFirst?: number;
 }
 
 export function decimalsFor(step: number, scale = 1): number {
@@ -20,10 +22,12 @@ export function decimalsFor(step: number, scale = 1): number {
 }
 export const fmt = (v: number, d: number) => v.toFixed(d);
 
-export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 8, id = 'params' }: Props) {
+export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 8, id = 'params', openFirst = Infinity }: Props) {
   const [query, setQuery] = useState('');
   const [advanced, setAdvanced] = useState(false);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const order = useMemo(() => [...new Set(defs.map((d) => d.group))], [defs]);
+  const defaultOpen = (g: string) => order.indexOf(g) < openFirst;
 
   const hasAdvanced = defs.some((d) => d.advanced);
   const visible = useMemo(() => {
@@ -61,10 +65,10 @@ export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 
       )}
       {groups.length === 0 && <div class="empty">No parameters match.</div>}
       {groups.map((g) => {
-        const open = query.trim() ? true : !collapsed[g.name];
+        const open = query.trim() ? true : (toggled[g.name] ?? defaultOpen(g.name));
         return (
           <section class="group" key={g.name}>
-            <button class="group-head" aria-expanded={open} onClick={() => setCollapsed({ ...collapsed, [g.name]: open })}>
+            <button class="group-head" aria-expanded={open} onClick={() => setToggled({ ...toggled, [g.name]: !open })}>
               <span class={`chev ${open ? 'open' : ''}`} aria-hidden="true" />
               {g.name}
               <span class="count">{g.defs.length}</span>
