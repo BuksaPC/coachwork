@@ -169,6 +169,7 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
     soundConfigExhaust: 'soundConfigExhaust'
   };
   const variables: unknown[] = [['name', 'type', 'unit', 'category', 'default', 'min', 'max', 'title', 'description']];
+  applyEcu(part, mainEngine, variables, spec);
   if (spec.turbo) {
     const t = spec.turbo;
     const wg = Math.max(1, t.wastegateBar * PSI_PER_BAR);
@@ -459,6 +460,74 @@ export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: 
   part.data.variables = variables;
   void diffNodes;
   return { part, massKg: gbMass, drive, gearbox: gb };
+}
+
+/**
+ * ECU features. Rev limiter: soft = BeamNG's default fuel-fade limiter, time = "timeBased" with a 0.15 s cut, hard = "timeBased"
+ * with a 0.03 s cut. Launch control = vanilla `twoStepLaunch` controller (rpmLimit). Power maps = one tuning variable scaling
+ * `torqueModMult`. Anti-lag has no vanilla jbeam key we could confirm: only the (ignored by BeamNG) `antiLag` flag is written.
+ */
+function applyEcu(part: Part, me: Props, variables: unknown[], spec: EngineSpec): void {
+  const ecu = spec.ecu;
+  if (!ecu) return;
+  if (ecu.revLimiter === 'soft') me.revLimiterType = 'soft';
+  else {
+    me.revLimiterType = 'timeBased';
+    me.revLimiterCutTime = ecu.revLimiter === 'hard' ? 0.03 : 0.15;
+  }
+  if (ecu.launchControlRpm > 0) {
+    const rpm = Math.round(Math.min(Math.max(ecu.launchControlRpm, spec.idleRPM + 500), spec.maxRPM));
+    part.data.controller = [['fileName'], ['twoStepLaunch', { rpmLimit: rpm }]];
+  }
+  if (ecu.antiLag) me.antiLag = true;
+  const maps = ecu.maps ?? [];
+  if (maps.length) {
+    const scales = maps.map((m) => m.torqueScale);
+    const def = scales[0];
+    variables.push(['$powermap', 'range', 'x', 'Engine', r3(def), r3(Math.min(...scales)), r3(Math.max(...scales)), 'Power Map', `Torque multiplier. Presets: ${maps.map((m) => `${m.name} = ${r3(m.torqueScale)}`).join(', ')}`, { stepDis: 0.01 }]);
+    me.torqueModMult = [['rpm', 'torque'], [0, '$powermap'], [Math.round(spec.maxRPM + 1500), '$powermap']];
+  }
+}
+
+export interface NitrousBuild {
+  /** One removable part per engine variant that has nitrous (index into the engine specs). */
+  parts: { index: number; part: Part }[];
+  slot: string;
+}
+
+/** Vanilla-style N2O: `nitrousOxideInjection` on mainEngine, `n2o` section, `n2oTank` bottle; own slot so it can be removed. */
+export function buildNitrous(ctx: BuildCtx, specs: EngineSpec[]): NitrousBuild | null {
+  const { vid, layout } = ctx;
+  const idx = specs.map((s, i) => (s.nitrous ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length) return null;
+  const slot = `${vid}_n2o`;
+  const mk = (i: number, name: string): Part => {
+    const n = specs[i].nitrous!;
+    const part = new Part(`${vid}_n2o_${i}`, slot, { name, authors: ctx.design.meta.author || 'Coachwork', value: 400 + Math.round(n.shotKw * 4) });
+    part.data.energyStorage = [['type', 'name'], ['n2oTank', 'mainBottle']];
+    const cap = r3(Math.max(0.5, n.bottleKg));
+    part.data.mainBottle = { capacity: cap, startingCapacity: cap };
+    part.data.mainEngine = { nitrousOxideInjection: 'n2o', energyStorage: ['mainTank', 'mainBottle'] };
+    part.data.n2o = { cutInRPM: Math.round(n.minRpm), minimumGear: 1, addedPower: Math.round(n.shotKw), 'purgeValves:': ['n2o'] };
+    part.data.controller = [['fileName'], ['nitrousOxideInjection', {}]];
+    return part;
+  };
+  const first = idx[0];
+  const base = mk(first, `${r3(specs[first].nitrous!.bottleKg)} kg N2O system (${specs[first].nitrous!.kind.replace('_', ' ')})`);
+  // bottle behind the seats, a little above the floor
+  const y = layout.enginePlacement === 'rear' ? layout.frontAxleY + 0.7 : layout.rearAxleY - 0.15;
+  const pos: Vec3 = [0, y, layout.floorZ + 0.3];
+  const mass = 3 + specs[first].nitrous!.bottleKg * 1.3;
+  addNode(ctx, base, 'n2o', pos, mass, { group: `${vid}_n2o`, engineGroup: 'n2o_bottle', collision: true, selfCollision: false, frictionCoef: 0.5, nodeMaterial: '|NM_METAL' });
+  for (const a of anchors(ctx.bodyNodes, pos, 4)) base.beam('n2o', a.id, { beamSpring: 801000, beamDamp: 80, beamDeform: 40000, beamStrength: 120000 });
+  const parts = [{ index: first, part: base }];
+  for (const i of idx.slice(1)) {
+    const alt = mk(i, `${r3(specs[i].nitrous!.bottleKg)} kg N2O system (${specs[i].nitrous!.kind.replace('_', ' ')})`);
+    alt.nodes.push(...base.nodes);
+    alt.beams.push(...base.beams);
+    parts.push({ index: i, part: alt });
+  }
+  return { parts, slot };
 }
 
 export interface FuelTankBuild {

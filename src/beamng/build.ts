@@ -10,7 +10,7 @@ import { FLT_MAX, Part, loadVehicle, writeJbeam, stringifyCompactRows, type Prop
 import { simulateLoaded } from './sim';
 import { buildPanels, isPanelPart, type PanelBuild } from './panels';
 import { buildFixtures, groupOfFixtureMesh } from './fixtures';
-import { buildEngine, buildFuelTank, buildTransmission, energyType, type EngineBuild } from './powertrain';
+import { buildEngine, buildFuelTank, buildNitrous, buildTransmission, energyType, type EngineBuild } from './powertrain';
 import { buildBodyStructure } from './structure';
 import type { VehicleBuildInput } from './index';
 import { lintVehicle, vehicleMass } from './lint';
@@ -82,6 +82,8 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
 
   const trans = buildTransmission(ctx, activeSpec, { F: axles.F.diffNode, R: axles.R.diffNode }, input.engineMeshes[activeIdx] ?? []);
   ctx.parts.push(trans.part);
+  const n2o = buildNitrous(ctx, design.engines.map((_, i) => input.engines[i] ?? activeSpec));
+  if (n2o) ctx.parts.push(...n2o.parts.map((p) => p.part));
   const tank = buildFuelTank(ctx, activeSpec);
   ctx.parts.push(tank.part);
   // engine variants may burn a different fuel: one tank part per energy type, same slot and nodes
@@ -108,6 +110,8 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   slots.push([`${vid}_suspension_F`, axles.F.part.name, 'Front Suspension']);
   slots.push([`${vid}_suspension_R`, axles.R.part.name, 'Rear Suspension']);
   slots.push([`${vid}_fueltank`, tank.part.name, 'Fuel Tank']);
+  const n2oFor = (i: number) => n2o?.parts.find((p) => p.index === i)?.part.name ?? '';
+  if (n2o) slots.push([n2o.slot, n2oFor(activeIdx), 'Nitrous Oxide System']);
   slots.push(['paint_design', '', 'Paint Design']);
   main.data.slots = slots;
   main.data.controller = [['fileName'], ['vehicleController', {}]];
@@ -281,7 +285,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   if (fixtureParts.length) files[`${vid}_fixtures.jbeam`] = writeJbeam(fixtureParts.map((f) => f.part));
   files[`${vid}_suspension.jbeam`] = writeJbeam([axles.F.part, axles.R.part]);
   files[`${vid}_engine.jbeam`] = writeJbeam(engineBuilds.map((e) => e.part));
-  files[`${vid}_drivetrain.jbeam`] = writeJbeam([trans.part, ...tankFor.values()]);
+  files[`${vid}_drivetrain.jbeam`] = writeJbeam([trans.part, ...tankFor.values(), ...(n2o?.parts.map((p) => p.part) ?? [])]);
 
   const baseParts: Record<string, string> = {};
   for (const row of slots.slice(1) as unknown[][]) baseParts[String(row[0])] = String(row[1]);
@@ -297,6 +301,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
     const parts = {
       ...baseParts,
       [`${vid}_engine`]: engineBuilds[c.idx].part.name,
+      ...(n2o ? { [n2o.slot]: n2oFor(c.idx) } : {}),
       [`${vid}_fueltank`]: tankFor.get(energyType((input.engines[c.idx] ?? activeSpec).fuel).type)!.name
     };
     files[`${c.name}.pc`] = JSON.stringify({ format: 2, model: vid, parts, vars: {} }, null, 2);

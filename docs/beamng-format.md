@@ -375,3 +375,21 @@ Assumptions that could not be confirmed without BeamNG:
     differ by about ±1 cm.
 21. **`paint_design` slot**: an empty slot with no parts should be harmless.
 22. **powerSteering controller** parameters copied from the Gallardo race steering.
+23. **ECU export** (`EngineSpec.ecu`):
+    - Rev limiter on `mainEngine`: `soft` -> `revLimiterType: "soft"`; `time` -> `"timeBased"` + `revLimiterCutTime` 0.15; `hard` -> `"timeBased"` + 0.03
+      (`timeBased`/`revLimiterCutTime` seen in the Gallardo ECU parts; there is no confirmed vanilla "hard" type, so a very short cut is our approximation).
+    - Launch control: engine part adds controller `["twoStepLaunch", {"rpmLimit": N}]` (form copied from the Gallardo ESC part; the key set of that
+      controller beyond `rpmLimit` is unverified).
+    - Anti-lag: no vanilla jbeam key found in the research files. We only write `mainEngine.antiLag: true`, which BeamNG most likely ignores
+      (no in-game effect until a real mechanism is confirmed).
+    - Power maps: one tuning variable `$powermap` (range = min..max `torqueScale`, default = first map) feeding `mainEngine.torqueModMult`
+      (`[["rpm","torque"],[0,"$powermap"],[maxRPM+1500,"$powermap"]]`, table form from the Gallardo ECUs). Whether a `$var` string is accepted as a
+      `torqueModMult` value is unverified; maps are not separate switchable parts.
+24. **Nitrous** (`EngineSpec.nitrous`): own slot `<vid>_n2o` (default `""` when the active engine has none, so it can be removed in a .pc), one part per
+    engine variant with nitrous. Layout copied from the Gallardo `n2o_system`/`n2o_bottle`/`n2o_shot_*` parts, merged into one part:
+    `mainEngine.nitrousOxideInjection: "n2o"`, `n2o {cutInRPM, minimumGear:1, addedPower (kW), purgeValves:}`, controller `nitrousOxideInjection`,
+    `energyStorage n2oTank mainBottle {capacity, startingCapacity}` (bottleKg used directly as capacity; the Gallardo 10 lb bottle is 4.54),
+    `mainEngine.energyStorage ["mainTank","mainBottle"]`, and one `n2o` bottle node behind the seats. Unverified: the capacity unit, that `kind`
+    (dry/wet/direct_port) has no BeamNG equivalent (ignored), that the part-level `mainEngine.energyStorage` override replaces rather than merges
+    (as in the Gallardo), and that a bottle with no mesh is fine.
+25. **Inertia / friction**: `spec.inertia` -> `mainEngine.inertia` (flywheel included); the torque table is gross (net + friction + dynamicFriction*omega).
