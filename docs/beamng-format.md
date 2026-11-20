@@ -350,9 +350,24 @@ Assumptions that could not be confirmed without BeamNG:
    preload (`"$=F/$spring_F+$springheight_F"`).
 6. **Torsionbar units**: Nm/rad; ARB `spring` = wheel-rate × arm².
 7. **Turbo mapping**:
-   - `pressurePSI` scaled from a vanilla table, `engineDef` from EngineSpec's boost curve.
+   - `pressurePSI` now comes from the model's opened-target flow envelope, not a vanilla pressure table.
+     Its x-axis is **shaft rpm**: inferred as `200000*sqrt(boost/maxAvailableBoost)`, sorted and deduplicated.
+     `engineDef` separately carries engine-rpm efficiency/exhaust factors from that envelope. Verify inferred
+     shaft speed, map interpolation and combined pressure/engineDef response against the model's regulated curve.
    - Torque table divided by (1 + boost bar), assuming BeamNG adds boost torque on top of the NA table.
-   - EngineSpec `count` > 1 only changes inertia and exhaust power.
+   - One native device aggregates multiple turbos; topology already shapes the simulated flow/response curves.
+     Confirm physical wheel/bearing `inertia`, `frictionCoef` and turbine-area `maxExhaustPower` scaling.
+     `turboInertia` is an EngineSpec property only; the confirmed native field is `inertia`.
+   - `$wastegateStart` tunes spring pressure; electronic builds add `$boostTarget`. Both native gate thresholds
+     follow `max(spring,target)` (limit = start +2 psi). Verify these expressions, target adjustment above/below
+     spring, available flow headroom, low/high-rpm target shaping and internal-gate creep. These are approximations
+     using native wastegate fields, not a confirmed electronic-controller API.
+   - BOV recirculation reuses the researched BOV sound event with volume 0.25 versus atmospheric 1; verify audibility.
+   - No confirmed **boost-cut, timed overboost/scramble, water-meth depletion, or electric turbo shaft-motor**
+     fields exist in this research set. They are not emitted. Investigate real native/controller support before
+     adding runtime protection, timed bursts or resource depletion; source-model boost cut is baked into torque
+     only and is not runtime protection after in-game retuning. Water-meth and e-assist effects likewise reside in
+     the generated curves/mass rather than native tank/motor devices. In-game tuning does not recalculate knock.
 8. **Supercharger `type` `centrifugal` / `twinScrew`** support and the `pressurePSIPer1kRPM` semantics.
 9. **Engine sound samples** `V6` / `V8_cross_engine` exist in the vanilla common folder.
 10. **info files**: `paints` + `defaultPaintName1..3`, and `Power` in hp.
@@ -411,8 +426,9 @@ Assumptions that could not be confirmed without BeamNG:
       (`timeBased`/`revLimiterCutTime` seen in the Gallardo ECU parts; there is no confirmed vanilla "hard" type, so a very short cut is our approximation).
     - Launch control: engine part adds controller `["twoStepLaunch", {"rpmLimit": N}]` (form copied from the Gallardo ESC part; the key set of that
       controller beyond `rpmLimit` is unverified).
-    - Anti-lag: no vanilla jbeam key found in the research files. We only write `mainEngine.antiLag: true`, which BeamNG most likely ignores
-      (no in-game effect until a real mechanism is confirmed).
+    - Anti-lag: no vanilla JBeam key found in the research files. No `mainEngine.antiLag` flag or nonfunctional
+      `$antiLag` toggle is emitted. Response effects remain in modeled curves; enabled anti-lag produces an export
+      diagnostic. Verify a real native/controller mechanism before adding an in-game on/off tuning control.
     - Power maps: one tuning variable `$powermap` (range = min..max `torqueScale`, default = first map) feeding `mainEngine.torqueModMult`
       (`[["rpm","torque"],[0,"$powermap"],[maxRPM+1500,"$powermap"]]`, table form from the Gallardo ECUs). Whether a `$var` string is accepted as a
       `torqueModMult` value is unverified; maps are not separate switchable parts.

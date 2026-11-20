@@ -176,8 +176,8 @@ meshes or `PanelInfo`, the exporter filters them before creating slots, parts, n
   - thermals (block material from block mass share, oil, coolant, radiator area);
   - damage thresholds scaled by reliability;
   - vanilla sound samples.
-- **Turbo**: a `turbocharger` section with `$wastegateStart` (psi), a pressure map scaled from vanilla, `engineDef`
-  from the boost curve, and inertia from spool.
+- **Turbo**: a native `turbocharger` section with spring/controller tuning, model-derived pressure/engine maps,
+  wheel/bearing inertia and friction, turbine-size exhaust power and BOV routing sound (details below).
 - **Supercharger**: a `supercharger` section with `$scPressure`.
 
 ### Transmission, diffs and fuel
@@ -386,8 +386,35 @@ bolt-on panels have mounts, and glass maps to the body or to its panel. Full pro
 ## ECU, nitrous and flywheel
 
 `EngineSpec.ecu` maps to rev limiter type/cut time, a `twoStepLaunch` controller (launch control), a `$powermap` variable (power maps) and an
-`antiLag` flag (no confirmed BeamNG mechanism). `EngineSpec.nitrous` becomes the removable `<vid>_n2o` slot (injection + `n2oTank` bottle).
+export diagnostic for anti-lag (no confirmed BeamNG mechanism, so no invented flag or tuning toggle).
+`EngineSpec.nitrous` becomes the removable `<vid>_n2o` slot (injection + `n2oTank` bottle).
 `EngineSpec.inertia` is written to `mainEngine.inertia`. Details and unverified points: `docs/beamng-format.md`, "Verify in game" items 23-25.
+
+### Turbo hardware and in-game tuning
+
+- `EngineSpec.turbo.turboInertia` maps to the real JBeam **`inertia`** field, not a fictional `turboInertia` key.
+  Compressor/turbine sizing, billet wheel and bearing/response factors determine it. Bearing drag maps to
+  `frictionCoef` (journal 60, ball 49.2); turbine wheel area/count determines `maxExhaustPower`.
+- Existing `$wastegateStart` now explicitly tunes **mechanical spring pressure** in psi. With an electronic
+  controller, a separate `$boostTarget` tunes its target. Native `wastegateStart` uses
+  `max($wastegateStart,$boostTarget)` and `wastegateLimit` uses that value +2 psi; spring-only export uses the
+  spring and spring +2 psi, and exposes no controller variable. This approximates regulation with native
+  wastegate thresholds, not an invented boost-controller device. Test high-rpm internal-gate creep in game.
+- `pressurePSI` is generated from sampled **model flow headroom**, replacing the canned vanilla map.
+  Its horizontal axis is turbine/shaft rpm, never engine rpm: approximate speed is
+  `200000*sqrt(boost/maxAvailableBoost)`, from compressor head proportional to tip-speed squared.
+  Samples are sorted/deduplicated. `engineDef` separately carries the engine-rpm flow envelope and response.
+  Keeping hardware headroom independent of the selected target lets players raise as well as lower boost
+  within available flow. The maps are synthesized, not measured compressor maps or in-game calibration.
+- Both BOV routes use the existing researched `Turbo_04>turbo_bov_race` event: atmospheric volume coefficient
+  1, recirculating 0.25. No unconfirmed sound event is invented; BOV disabled omits BOV sound fields.
+- Water-meth charge/knock benefits, placement and electric-assist response are reflected in modeled torque,
+  boost/flow curves, reliability and mass. There is no exported liquid-depletion or electric shaft-motor
+  device. Changing boost in game does not retune the baked-in combustion/knock/fueling model.
+- Boost cut is simulated in the source torque curve, but **runtime boost-cut protection is not exported**.
+  Anti-lag remains modeled in response curves, with no native on/off toggle; timed overboost/scramble is also
+  omitted. These unsupported runtime mechanisms are listed under **Verify in game** in `beamng-format.md`;
+  enabled anti-lag or boost cut emits an explicit export warning. No speculative JBeam keys are written.
 
 ## Pure EV and driver aids
 

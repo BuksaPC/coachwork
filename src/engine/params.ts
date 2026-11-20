@@ -13,6 +13,7 @@ const opt = (...pairs: string[]): { value: string; label: string }[] =>
   });
 
 const TURBO_ASP = ['turbo', 'twin_turbo', 'twin_scroll', 'sequential', 'compound', 'quad_turbo', 'twincharge'];
+const turbo = (v: V) => TURBO_ASP.includes(g(v, 'ind.aspiration'));
 const SC_ASP = ['roots', 'twin_screw', 'centrifugal', 'twincharge'];
 const PD_ASP = ['roots', 'twin_screw', 'twincharge'];
 const g = (v: V, id: string): string => String(v[id]);
@@ -80,8 +81,30 @@ export const engineParamDefs: ParamDef[] = [
       'quad_turbo:Turbo: quad', 'roots:Supercharger: Roots', 'twin_screw:Supercharger: twin-screw', 'centrifugal:Supercharger: centrifugal', 'twincharge:Twincharged (turbo + supercharger)') }),
   num({ id: 'ind.turboSize', label: 'Compressor inducer size', group: 'Induction', min: 0.025, max: 0.14, step: 0.001, default: 0.05, unit: 'mm', displayScale: 1000, softMin: 0.035, softMax: 0.085,
     help: 'Bigger = more peak flow but later spool (per turbo)', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) || g(v, 'ind.aspiration') === 'centrifugal' }),
+  num({ id: 'ind.trim', label: 'Compressor trim', group: 'Induction', min: 35, max: 75, step: 1, default: 55, softMin: 42, softMax: 62,
+    help: '100 × (inducer/exducer)². Higher trim trades response for flow ceiling; typical trims are 42–62.', visible: turbo }),
+  { kind: 'boolean', id: 'ind.billet', label: 'Billet compressor wheel', group: 'Induction', default: false,
+    help: 'Thinner blades give slightly more flow and a lighter wheel; more expensive.', visible: turbo },
+  num({ id: 'ind.turbineSize', label: 'Turbine wheel diameter (0 = matched)', group: 'Induction', min: 0, max: 0.16, step: 0.001, default: 0, unit: 'mm', displayScale: 1000,
+    help: 'Separate from compressor inducer. 0 follows compressor diameter (legacy matched wheel); larger flows more with less backpressure but spools later.', visible: turbo }),
+  choice({ id: 'ind.bearing', label: 'Turbo bearing', group: 'Induction', default: 'journal', options: opt('journal:Journal bearing', 'ball:Ball bearing'),
+    help: 'Ball bearings reduce drag and spool sooner; costlier cartridges still need clean oil and cooling for reliability.', visible: turbo }),
+  choice({ id: 'ind.placement', label: 'Turbo placement', group: 'Induction', default: 'standard', options: opt('close:Close-coupled', 'standard:Standard manifold', 'remote:Remote rear-mount'),
+    help: 'Close-coupled retains exhaust energy but heats the charge; remote piping cools it and adds mass, volume and lag.', visible: turbo }),
+  num({ id: 'ind.wastegateSpring', label: 'Wastegate spring pressure', group: 'Induction', min: 0.1, max: 3, step: 0.05, default: 0.5, unit: 'bar',
+    help: 'Mechanical base boost. A controller cannot request less; small internal gates may creep at high rpm.', visible: turbo }),
+  { kind: 'boolean', id: 'ind.controller', label: 'Electronic boost controller', group: 'Induction', default: true,
+    help: 'Uses Max boost as target. Off: spring pressure sets boost, with possible high-rpm internal-gate creep.', visible: turbo },
+  num({ id: 'ind.boostCut', label: 'Boost cut limit (0 = off)', group: 'Induction', min: 0, max: 6, step: 0.05, default: 0, unit: 'bar',
+    help: 'Gauge-pressure protection: cuts fuel/torque above this limit. Leave margin above target and spring; 0 disables it.', visible: turbo }),
+  { kind: 'boolean', id: 'ind.waterMeth', label: 'Water-methanol injection', group: 'Induction', default: false,
+    help: 'Boost-activated charge cooling and knock headroom. Includes a full 3 L tank; empty tank or pump failure risks detonation on a dependent tune.', visible: turbo },
+  num({ id: 'ind.eAssist', label: 'Electric turbo assist', group: 'Induction', min: 0, max: 30, step: 0.5, default: 0, unit: 'kW',
+    help: 'Shaft motor adds low-rpm spool energy, not crank torque. Requires a 48 V minimum supply (standalone or hybrid); includes motor/inverter mass.', visible: turbo }),
+  choice({ id: 'ind.bovType', label: 'BOV type', group: 'Induction', default: 'atmosphere', options: opt('atmosphere:Vent to atmosphere', 'recirculating:Recirculating'),
+    help: 'Atmospheric vent is louder; recirculation is quieter and smoother between shifts. No steady full-throttle power change.', visible: v => turbo(v) && v['ind.bov'] !== false }),
   num({ id: 'ind.turboAR', label: 'Turbine A/R', group: 'Induction', min: 0.3, max: 1.6, step: 0.01, default: 0.7, softMin: 0.4, softMax: 1.2, help: 'Small = quick spool, big = top-end flow', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) }),
-  num({ id: 'ind.boost', label: 'Max boost', group: 'Induction', min: 0.05, max: 5, step: 0.05, default: 1, unit: 'bar', softMin: 0.3, softMax: 2.5, help: 'Wastegate / bypass limit (gauge)', visible: forced }),
+  num({ id: 'ind.boost', label: 'Max boost', group: 'Induction', min: 0.05, max: 5, step: 0.05, default: 1, unit: 'bar', softMin: 0.3, softMax: 2.5, help: 'Gauge boost: electronic controller target on turbos (spring-only with controller off); bypass limit on superchargers.', visible: forced }),
   { kind: 'boolean', id: 'ind.extWastegate', label: 'External wastegate', group: 'Induction', default: false, help: 'Better boost control and flow', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) },
   { kind: 'boolean', id: 'ind.bov', label: 'Blow-off valve', group: 'Induction', default: true, visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) },
   { kind: 'boolean', id: 'ind.antiLag', label: 'Anti-lag', group: 'Induction', default: false, help: 'Keeps the turbine spinning off-throttle. Harsh on parts.', visible: (v) => TURBO_ASP.includes(g(v, 'ind.aspiration')) },
