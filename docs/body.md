@@ -18,7 +18,7 @@ values ──► cage.ts (42 x 26 control cage + crease sharpness)
 
 | Export | Notes |
 |---|---|
-| `BODY_TYPES` | coupe (default, first), hatchback, sedan, wagon, convertible, pickup, van, suv, supercar, prototype, kei |
+| `BODY_TYPES` | coupe (default, first), hatchback, sedan, wagon, convertible, pickup, van, suv, supercar, prototype, kei, then minibus, cabover_truck, muscle, roadster, shooting_brake, offroader, limousine, microcar, hot_hatch, coupe_utility (each has a starter drivetrain and engine list in `STARTERS`, src/core/pipeline.ts) |
 | `bodyParamDefs` | ParamDefs in Layout, Size, Nose, Cabin, Pillars, Engine bay, Rear, Sides, Arches, Underbody, Details and Panels |
 | `bodyPreset(type)` | full value set for a type (defaults + the type's deltas) |
 | `buildBody(design, opts?)` | `opts.quality: 'preview' \| 'export'` (export = one more subdivision level, ~4x triangles) |
