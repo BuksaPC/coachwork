@@ -6,7 +6,7 @@ export function materialName(prefix: string, id: MaterialId): string {
 }
 
 /** Light materials get a second, emissive "_on" variant the BeamNG module can swap in when the lights are lit. */
-export const LIGHT_MATERIALS: ReadonlySet<MaterialId> = new Set<MaterialId>(['light_head', 'light_tail', 'light_indicator', 'light_reverse']);
+export { LIGHT_MATERIALS } from '../parts/light-meshes';
 
 export function xmlEscape(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c] as string);

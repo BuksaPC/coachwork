@@ -24,7 +24,8 @@ Files are keyed `vehicles/<vehicleId>/...`: `<id>.dae` (all meshes incl. inactiv
 - Material name = `<vehicleId>_<MaterialId>`, used for the Collada symbol, `mapTo` and the JSON key.
 - Paint: base colour white + `instanceDiffuse: true` so the config's paint colour is what shows (no palette texture). Other materials from `materialLook`.
 - Glass (opacity < 1): `translucent`, `PreMulAlpha`, `doubleSided`, alpha in `baseColorFactor[3]`.
-- Lights: `<name>` (off) and `<name>_on` (emissive, 15000 nits); the meshes use the off material. The beamng module should swap with `deformMaterialBase`/`materialOverride` or the light's material switch.
+- Lights: `<name>` (off), `<name>_on` (dim, 2500 nits), and `<name>_on_intense` (15000 nits), switched by JBeam glowMaps. Placed head/tail/indicator materials have `_L` / `_R` twins; lenses spanning X=0 are clipped there before export, so material assignments never cross sides. Fog and third-brake lenses use dedicated materials.
+- Licence plates: placeholder fixture plates and fixed characters are preview-only. JBeam references BeamNG common meshes/material/UVs for player text; these external meshes are intentionally not registered in `vehicle.flexbodies` (the map of meshes our DAE must contain). Never override the common `licenseplate` material.
 
 ## Verify in game
 1. The mod appears in the vehicle selector with the preview image (default.png; also per-config PNGs).
@@ -33,7 +34,7 @@ Files are keyed `vehicles/<vehicleId>/...`: `<id>.dae` (all meshes incl. inactiv
 4. Mesh orientation and scale: car faces forward, upright, 1 unit = 1 m, not mirrored left/right.
 5. Paint: the colour chosen in the paint menu / config paints applies to `paint` meshes (instanceDiffuse without a palette map).
 6. Glass is see-through from both sides; no black or white shading artefacts (normals).
-7. Light materials: the `_on` variants glow when lights are switched on.
+7. Light materials: dim `_on` and bright `_on_intense` variants switch correctly; L/R indicators flash independently or together under hazards. Common licence plates show player text without duplicate placeholder meshes.
 8. Materials not rendered as "unmapped / checker" textures (mapTo matches).
 9. `.dae` loads at ~20 MB for 300k triangles; check load time.
 

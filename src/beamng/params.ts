@@ -53,6 +53,7 @@ function axleDefs(axle: 'front' | 'rear'): ParamDef[] {
 }
 
 export const chassisParamDefs: ParamDef[] = [
+  { kind: 'boolean', id: 'lights.wigwag', label: 'High-beam wig-wag', group: 'Lights', default: false, help: 'Use BeamNG highbeam_wigwag_L/R outputs (police lightbar mode); otherwise normal high beams.' },
   {
     kind: 'choice',
     id: 'structure.type',

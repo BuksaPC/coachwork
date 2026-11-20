@@ -5,6 +5,8 @@
  * box with breakable mounts so they can be knocked off; other fixtures (lights, badges, grilles, ...) flex with the
  * body and only move their flexbody rows into the fixture part.
  */
+import { addFixtureLights } from './lights';
+import { instanceOfMesh } from '../parts/light-meshes';
 import type { FixtureInstance } from '../core/design';
 import type { MeshData, Vec3 } from '../core/mesh';
 import { meshBounds } from '../core/mesh';
@@ -30,7 +32,7 @@ export const safeId = (s: string) => s.toLowerCase().replace(/[^a-z0-9_]/g, '_')
 
 /** Instance owning a fixture mesh (fx_<instanceId>_...), longest id first so prefixes can't collide. */
 export function fixtureOfMesh(fixtures: FixtureInstance[], meshName: string): FixtureInstance | undefined {
-  return [...fixtures].sort((a, b) => b.id.length - a.id.length).find((f) => meshName.startsWith(`fx_${f.id}_`));
+  return instanceOfMesh(fixtures, meshName);
 }
 
 export function buildFixtures(ctx: BuildCtx, meshes: MeshData[]): FixtureBuild[] {
@@ -54,6 +56,7 @@ export function buildFixtures(ctx: BuildCtx, meshes: MeshData[]): FixtureBuild[]
     for (const { inst, meshes: ms } of list) {
       for (const m of ms) fb.meshes.add(m.name);
       const breakable = ms.some((m) => m.part === 'aero') || BREAKABLE.test(inst.type) || BREAKABLE.test(cat);
+      addFixtureLights(ctx, part, ms);
       if (!breakable) continue;
       // one node box per mirrored half: split meshes by side of the centreline when the instance is mirrored
       const halves = inst.mirror ? [ms.filter((m) => !m.name.startsWith(`fx_${inst.id}_m_`)), ms.filter((m) => m.name.startsWith(`fx_${inst.id}_m_`))] : [ms];

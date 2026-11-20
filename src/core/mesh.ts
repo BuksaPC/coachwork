@@ -24,6 +24,9 @@ export type MaterialId =
   | 'light_tail' // red tail lens
   | 'light_indicator' // amber
   | 'light_reverse'
+  | 'light_fog'
+  | 'light_brake'
+  | `light_${'head' | 'tail' | 'indicator'}_${'L' | 'R'}`
   | 'rubber' // tyres, seals
   | 'rim' // wheel rim
   | 'brake_disc'

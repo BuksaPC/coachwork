@@ -1,3 +1,4 @@
+import { isPlateFixtureMesh } from '../parts/light-meshes';
 import type { BuiltCar } from '../core/contracts';
 import type { MaterialId } from '../core/mesh';
 import { materialLook } from '../parts';
@@ -8,7 +9,7 @@ type Json = Record<string, unknown>;
 /** Every material id used by any mesh of the car (active body + all engine variants), sorted. */
 export function usedMaterials(built: BuiltCar): MaterialId[] {
   const s = new Set<MaterialId>();
-  for (const m of built.meshes) s.add(m.material);
+  for (const m of built.meshes) if (!isPlateFixtureMesh(built.design.fixtures, m)) s.add(m.material);
   for (const v of built.engineVariants) for (const m of v.meshes) s.add(m.material);
   return [...s].sort();
 }
@@ -67,7 +68,8 @@ export function writeMaterials(built: BuiltCar): string {
     if (LIGHT_MATERIALS.has(id)) {
       add(name, stage, extra);
       const e = look.emissive ?? look.color;
-      add(`${name}_on`, { ...stage, emissiveFactor: [r3(e[0]), r3(e[1]), r3(e[2]), 1], emissiveIntensityNits: 15000 }, extra);
+      add(`${name}_on`, { ...stage, emissiveFactor: [r3(e[0]), r3(e[1]), r3(e[2]), 1], emissiveIntensityNits: 2500 }, extra);
+      add(`${name}_on_intense`, { ...stage, emissiveFactor: [r3(e[0]), r3(e[1]), r3(e[2]), 1], emissiveIntensityNits: 15000 }, extra);
     } else {
       if (look.emissive) {
         stage.emissiveFactor = [...look.emissive.map(r3), 1];

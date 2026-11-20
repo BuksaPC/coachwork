@@ -5,6 +5,7 @@ import { computeNormals, type MeshData } from '../core/mesh';
 import { resolveParams } from '../core/params';
 import { AERO_TYPES } from './fixtures-aero';
 import { DETAIL_TYPES } from './fixtures-details';
+import { splitLightMesh } from './light-meshes';
 import { LIGHT_TYPES } from './fixtures-lights';
 import { EXTRA_TYPES } from './fixtures-extra';
 import type { FixtureType } from './fixture-lib';
@@ -228,7 +229,7 @@ export function buildFixtures(design: CarDesign, surface: BodySurface, panels?: 
     if (inst.mirror && distinct && !fixtureIsCutAway(design, surface, { u, v: vm }, panels))
       out.push(...place(local.map(mirrorLocal), surface, fixtureFrame(surface, u, vm, -inst.rotation, inst.offset), conform, (m) => `fx_${inst.id}_m_${suffix(m)}`));
   }
-  return out;
+  return out.flatMap(splitLightMesh);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
