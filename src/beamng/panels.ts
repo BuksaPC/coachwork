@@ -213,6 +213,8 @@ function buildPanel(ctx: BuildCtx, surface: BodySurface, id: string, kind: strin
     const far = sorted.filter((id, i) => i < 2 || lineDist(id) > 0.85 * dMax).slice(0, n + 1);
     for (const l of far)
       pin(l, 3, { beamSpring: 1501000, beamDamp: 600, beamDeform: Math.round(18000 * strength), beamStrength: Math.round(42000 * strength), breakGroup: `${group}_latch` });
+    // damped brackets from the inner layer to the body: a hinged lid on a heavy powertrain otherwise keeps ringing after impacts
+    for (const ci of inners) pin(ci, 2, { beamSpring: 401000, beamDamp: 800, beamDeform: Math.round(12000 * strength), beamStrength: Math.round(25000 * strength), breakGroup: `${group}_mount` });
   } else {
     // bolt-on: outline nodes tied down; strong for a roof, weaker for bumpers/fenders
     const edge = all.filter((x) => x !== grid[1]?.[1] || n === 2);

@@ -355,3 +355,9 @@ bolt-on panels have mounts, and glass maps to the body or to its panel. Full pro
 - **Simulator**: no differential (constant per-wheel torque) and a simplified tyre, so drive tests are qualitative.
   The ride-height trim relies on it.
 - **Turbo maps**: synthesized from EngineSpec, not tuned in game.
+
+## ECU, nitrous and flywheel
+
+`EngineSpec.ecu` maps to rev limiter type/cut time, a `twoStepLaunch` controller (launch control), a `$powermap` variable (power maps) and an
+`antiLag` flag (no confirmed BeamNG mechanism). `EngineSpec.nitrous` becomes the removable `<vid>_n2o` slot (injection + `n2oTank` bottle).
+`EngineSpec.inertia` is written to `mainEngine.inertia`. Details and unverified points: `docs/beamng-format.md`, "Verify in game" items 23-25.

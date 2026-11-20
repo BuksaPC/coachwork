@@ -309,8 +309,10 @@ function lintLoaded(lv: LoadedVehicle, tag: string, err: Report, warn: Report, f
         for (const t of tanks) {
           const tank = lv.energyStorage.find((e) => e.name === t);
           if (!tank) err(d.name, `energyStorage ${t} does not exist`);
+          else if (tank.type === 'n2oTank') continue;
           else if (lv.sections[t]?.energyType !== me.requiredEnergyType) err(d.name, `tank ${t} holds ${String(lv.sections[t]?.energyType)} but the engine needs ${String(me.requiredEnergyType)}`);
         }
+        if (typeof me.nitrousOxideInjection === 'string' && !lv.sections[me.nitrousOxideInjection]) err(d.name, `nitrousOxideInjection section "${me.nitrousOxideInjection}" missing`);
         for (const fi of ['turbocharger', 'supercharger'])
           if (typeof me[fi] === 'string' && !lv.sections[me[fi] as string]) err(d.name, `${fi} section "${String(me[fi])}" missing`);
         const trn = me['torqueReactionNodes:'];
