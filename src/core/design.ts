@@ -143,6 +143,21 @@ export interface BodyHole {
   mirror: boolean;
   /** Depth of the rolled edge, metres. */
   rim: number;
+  /** Omitted = through opening (legacy). Present = closed cosmetic pocket, same editor/anchors. */
+  recess?: BodyRecess;
+}
+
+export interface BodyRecess {
+  /** Primitive outline measured across/up in the anchor's face frame (default: surface U/V). */
+  faceLocal?: boolean;
+  depth: number;
+  /** Floor tilt about the local across axis, degrees. */
+  backAngle?: number;
+  /** Edge treatment width in metres, and wall draft angle in degrees. */
+  edgeRadius?: number;
+  edgeStyle?: 'chamfer' | 'round';
+  draft?: number;
+  material?: 'body' | 'black' | 'chrome';
 }
 
 export interface FixtureInstance {

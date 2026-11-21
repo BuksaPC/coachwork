@@ -467,7 +467,7 @@ function attachInteractions(scene: SceneController): () => void {
     const sp = await projectPoint(point);
     if (!sp) return;
     const r = addHole(designStore.design, shape, { u: sp.u, v: sp.v });
-    designStore.commit(r.design);
+    designStore.commit(ui.get().holePlaceRecess ? withHole(r.design, r.id, { recess: { depth: 0.05, material: 'black', edgeRadius: 0.004, draft: 5, backAngle: 0, edgeStyle: 'round' } }) : r.design);
     ui.patch({ selection: { kind: 'hole', id: r.id }, holePlace: null });
   }
 

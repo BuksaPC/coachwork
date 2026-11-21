@@ -448,3 +448,51 @@ baselines, tail silhouettes/constraints, auto C-pillar alignment under roof-pin 
 C-pillar slope, V nose, bumper dimensions, 60 mm/fine-export lines, all-type semantic presets, named clearance
 causes, and combined export lint/settle/drop checks. Software recreation PNGs supplement these geometric tests;
 BeamNG and interactive browser rendering still require a separate visual check.
+
+## Closed body pockets
+
+A `BodyHole` may now include an optional `recess` object. Omitting it retains the original through-hole geometry
+and saved-design format. Example (metres / degrees):
+
+```ts
+{ id: 'vent', shape: 'rect', center: { u: 0.5, v: 0.25 }, size: [0.4, 0.22],
+  rotation: 0, corner: 0.2, mirror: true, rim: 0.012,
+  recess: { depth: 0.06, backAngle: 8, edgeRadius: 0.008,
+            edgeStyle: 'round', draft: 8, material: 'black' } }
+```
+
+Circle, rectangle, slot and surface-UV polygon outlines use the existing hole tool/overlay. **Add recess** in Panels
+creates a closed pocket; switching **Closed body recess** off returns to a through hole. The shared editor provides
+surface dragging, width/height, rotation, mirroring, polygon point coordinates / insert / remove, duplicate/delete,
+and front/rear across-height or side vehicle-Y-height placement. `recess.faceLocal: true` measures primitive footprints across/up in the anchor frame, so a centre-nose pocket spans both sides of the cap seam; UV polygons retain their surface-parametric outline. Moving/resizing polygon holes now transforms their
+points along with their centre/size rather than leaving the outline behind.
+
+`recesses.ts` maps a clipped skin region to a tilted floor and drafted/chamfered or six-band rounded returns.
+The exact same mapping creates both floor boundary and wall endpoints; the cup is joined to the trimmed body,
+not an overlapping cap. Inner finish is body paint, black or chrome. Depth is bounded to 4–350 mm, draft to 0–45°,
+and floor tilt to ±60°. Floors/walls have separate deterministic names and retain the owning body/panel part.
+Overlapping pockets use first-operation priority, not stacked depth; crossing a panel gap retains that gap.
+
+`parts/body-integration.ts` supplies footprints for opt-in lamp housings and cut-in grilles. These operations run
+after panel ownership but before the old built-in nose/intake recesses, so old openings do not mask new ones.
+Removed-panel and through-hole hosts suppress integrated fixtures; closed pockets do not suppress lamps.
+BodySurface, clearance cage, panel physical bounds/mass and hinge anchors stay uncut. A baseline meshing pass
+retains physical panel bounds, while preview-only bilinear resampling sharpens small contours without smoothing
+or changing the physical surface. Export uses the normal L3/L4 sampling. Old inactive designs use the original path.
+
+`tests/body-pockets.test.ts` covers closed/welded geometry, all user shapes, slider following/persistence, exact
+legacy body+fixture hashes (coupe/sedan/wagon), all housing presets × optical styles, every cut-in grille shape,
+flush covers, hood-line binding, exact pocket-only node/beam invariance, JBeam lint and settle/drop stability.
+
+### Clearance attribution correction
+
+The old aggregate **Sculpt wheel clearance** message included baseline cage corrections whenever *any* line or
+sculpt was active. It now says **Body wheel clearance**, lists each causal line/morph/base sculpt by name using
+feature-off extra-correction counts, and separately reports the unmodified slider/cage's count and maximum.
+The warning links to Body; individual feature diagnostics link to Sculpt.
+
+For the supplied Alfa spec, the 3,182 adjusted L4 vertices / 23.1 mm maximum are already required by the baseline
+slider/cage surface against the 8 mm-margin straight/steer/bump envelope. Neither the lower scallop nor the hood
+ridge adds wheel correction in the feature-off comparisons. Therefore line falloff was not changed to fix a
+mislabelled baseline warning. Named intrusive arch-line, sculpt and morph tests verify positive attribution, while
+a remote roof line verifies the absence of false blame. Counts depend on subdivision level, not triangle count.

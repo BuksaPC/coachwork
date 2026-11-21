@@ -37,6 +37,7 @@ export const FIXTURE_CATEGORIES: FixtureCategory[] = [
   { id: 'rear_lights', label: 'Rear lights', exclusive: false, description: 'Taillights; install several (they are placed beside each other)' },
   { id: 'indicators_fog', label: 'Indicators & fog lights', exclusive: false },
   { id: 'grilles', label: 'Grilles', exclusive: true },
+  { id: 'intakes', label: 'Lower & side intakes', exclusive: false },
   { id: 'front_lips', label: 'Front lips & splitters', exclusive: true },
   { id: 'spoilers', label: 'Spoilers & wings', exclusive: true },
   { id: 'diffusers', label: 'Diffusers', exclusive: true },
@@ -126,6 +127,8 @@ add('grilles', 'grille_slot', 'Slim slot', 'Narrow bar-style slot low on the nos
 add('grilles', 'grille_hex', 'Hexagon', 'Hexagonal grille with mesh.', 'grille', { style: 'mesh', shape: 'hex', finish: 'chrome' }, GR, { fit: { width: 0.28 }, fitR: { height: 0.3 } });
 
 add('grilles', 'grille_scudetto', 'Scudetto shield', 'Italian shield with a chrome surround and deep mesh infill.', 'grille', { shape: 'shield', style: 'diamond', frameStyle: 'chrome', frame: 0.012, material: 'blackGloss', count: 14 }, 'front0:0.48', { fit: { width: 0.18 }, fitR: { height: 0.72 } });
+
+add('intakes', 'intake_recessed', 'Recessed lower intake', 'Body-cut mirrored lower bumper openings.', 'side_intake', { shape: 'trapezoid', style: 'honeycomb', cutIntoBody: true, cutDepth: 0.065, frameStyle: 'body', frame: 0.01 }, 'front:0.65:0.22', { mirror: true });
 
 // Front lips and splitters
 const SP = 'splitter';

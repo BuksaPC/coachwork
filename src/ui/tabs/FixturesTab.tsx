@@ -1,3 +1,4 @@
+import { HousingPolygon } from '../components/HousingPolygon';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { GrilleDesigner } from '../components/GrilleDesigner';
 import { fixtureRotation } from '../../parts/fixture-transform';
@@ -234,6 +235,7 @@ export function FixturesTab() {
             <Slider key={axis} id={`scale${axis}`} label={`Scale ${axis}`} value={selected.scale[i]} min={0.01} max={10} step={0.01} unit="x"
               onChange={(s) => patch({ scale: selected.scale.map((x, k) => (k === i ? s : x)) as [number, number, number] }, `fx-s${i}`)} />
           ))}
+          <HousingPolygon fixture={selected} />
           {type && (['grille', 'side_intake'].includes(type.id) ? <GrilleDesigner fixture={selected} defs={type.paramDefs} /> : <ValuesPanel defs={type.paramDefs} target={{ kind: 'fixture', id: selected.id }} id="fixture-params" />)}
         </div>
       )}

@@ -49,6 +49,7 @@ export interface UiState {
   cageSel: number[];
   axis: 'x' | 'y' | 'z' | null;
   holePlace: 'circle' | 'rect' | 'slot' | null;
+  holePlaceRecess?: boolean;
   engineEditId: string | null;
   notice: { text: string; kind: 'info' | 'error' } | null;
   viewRequest: { preset: string; n: number } | null;

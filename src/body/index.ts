@@ -1,3 +1,7 @@
+import { pocketMeshGrid, recessMaterial, recessProfile } from './recesses';
+import { fixtureFrame } from '../parts/fixture-transform';
+import { fixtureBodyOps, footprintRegion, integratedFixture } from '../parts/body-integration';
+import { fixtureIsCutAway } from '../parts/fixtures';
 /**
  * Body module: a subdivision-surface car body driven by sliders and freeform sculpt, split into panels.
  *
@@ -17,7 +21,7 @@ import { computeLayout2D, expandCuts, partName, Probe } from './panels';
 import { brush, moveCage, type BrushStroke } from './sculpt';
 import { makeSurface } from './surface';
 import { pushClear } from './grid';
-import { holeLoops, holeOutline } from './holes';
+import { holeLoops, holeOutline, localOutline } from './holes';
 import { movePillar, pillarHandles, type PillarHandle } from './pillars';
 
 export { BODY_TYPES, bodyParamDefs, bodyPreset, TAIL_TYPES } from './params';
@@ -51,6 +55,7 @@ export function defaultCuts(design: CarDesign): PanelCut[] {
 
 export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyResult {
   const fineLines = design.body.lines?.some((l) => l.visible && l.profile === 'crisp' && l.depth !== 0 && l.points.length > 1);
+  const detailed = fineLines || design.fixtures.some(integratedFixture) || design.body.holes?.some((h) => h.recess);
   const level = opts.quality === 'export' ? SCULPT_LEVEL + (design.exportQuality === 'high' || fineLines ? 2 : 1) : SCULPT_LEVEL + (fineLines ? 1 : 0);
   const sb = buildShape(design, level);
   const warnings = [...sb.warnings];
@@ -68,27 +73,52 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
       // below (engine bay, cabin) stays visible instead of a lid across the opening
     } else ops.push(op);
   }
+  const surface = makeSurface(sb.grid, null as unknown as CarLayout);
+  surface.layout = computeLayout(sb.cage.info, sb.grid, surface);
   const customOps: Op[] = [];
   for (const hole of validHoles(design.body.holes)) {
     const loops = holeLoops(hole, (u, v) => [probe.coordAt(u, v, 0), probe.coordAt(u, v, 1), probe.coordAt(u, v, 2)]);
     const region: Region = { loops };
     const rim = clampFinite(hole.rim, 0.004, 0.2, 0.02);
+    if (hole.recess) {
+      const frame = fixtureFrame(surface, hole.center.u, hole.center.v, hole.rotation);
+      // Hole outlines use U along length and V around the section, unlike fixture XY.
+      for (let i = 0; i < loops.length; i++) {
+        const mirrored = i > 0;
+        const fr = mirrored ? fixtureFrame(surface, hole.center.u, 1 - hole.center.v, -hole.rotation) : frame;
+        const face = hole.recess.faceLocal && hole.shape !== 'polygon';
+        const pocketRegion = face ? footprintRegion(surface, fr, [localOutline(hole)], hole.size[0], hole.size[1]) : { loops: [loops[i]] };
+        customOps.push({ type: 'recess', name: `pocket_${safeId(hole.id)}${mirrored ? '_m' : ''}`, region: pocketRegion, material: recessMaterial(hole.recess.material), ...recessProfile(fr, face ? hole.size : [hole.size[1], hole.size[0]], hole.recess) });
+      }
+      continue;
+    }
     customOps.push({ type: 'hole', region, sealDepth: rim, sealMaterial: 'metal_bare', name: `hole_${safeId(hole.id)}_rim` });
     panes.push({ name: `hole_${safeId(hole.id)}_inner`, part: 'body', region, overlap: -0.002, inset: rim + 0.035, material: 'trim_black' });
   }
+  const pocketOps = customOps.filter((op) => op.type === 'recess');
+  customOps.splice(0, customOps.length, ...customOps.filter((op) => op.type !== 'recess'));
   const firstPanel = ops.findIndex((op) => op.type === 'panel');
   if (firstPanel < 0) ops.push(...customOps);
   else ops.splice(firstPanel, 0, ...customOps);
-  const { meshes } = buildMeshes(sb.grid, ops, panes);
+  const physicsOps = [...ops], physicsPanes = [...panes];
+  const integrated = fixtureBodyOps(design, surface, (a) => fixtureIsCutAway({ ...design, body: { ...design.body, cuts } }, surface, a));
+  const firstRecess = ops.findIndex((op) => op.type === 'recess');
+  ops.splice(firstRecess < 0 ? ops.length : firstRecess, 0, ...pocketOps, ...integrated.ops);
+  panes.push(...integrated.panes);
+  const { meshes } = buildMeshes(detailed && opts.quality !== 'export' && !fineLines ? pocketMeshGrid(sb.grid, surface) : sb.grid, ops, panes);
   // cut points interpolate along cell edges and can dip a few mm into a tyre near the arch: clear them too
   for (const m of meshes) {
     if (sb.cage.info.openWheels) constrainTub(m.positions, tubHalfWidth(sb.cage.info.values, design.wheels));
     pushClear(m.positions, sb.cage.info.arches);
   }
-  const surface = makeSurface(sb.grid, null as unknown as CarLayout);
-  surface.layout = computeLayout(sb.cage.info, sb.grid, surface);
   if (sb.cage.info.openWheels && removed.has(surface.layout.enginePlacement === 'front' ? 'hood' : 'trunk')) surface.layout.exposedEngine = true;
-  const panels = panelInfos(cuts, meshes, surface.pointAt);
+  // Cosmetic depth must not change a panel's physical bounds, mass or hinge anchors.
+  const physicalMeshes = detailed ? buildMeshes(sb.grid, physicsOps, physicsPanes).meshes : meshes;
+  if (detailed) for (const m of physicalMeshes) {
+    if (sb.cage.info.openWheels) constrainTub(m.positions, tubHalfWidth(sb.cage.info.values, design.wheels));
+    pushClear(m.positions, sb.cage.info.arches);
+  }
+  const panels = panelInfos(cuts, physicalMeshes, surface.pointAt);
   const result: BodyResult = { meshes, surface, panels, cage: cageOut(sb), warnings };
   if (level === SCULPT_LEVEL) cache.set(result, sb);
   return result;

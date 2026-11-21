@@ -64,7 +64,7 @@ export function defFixture(d: FixtureDef): FixtureType {
     mirrorable: d.mirrorable,
     conform: d.conform ?? 0,
     build(values, scale) {
-      const v = resolveParams(d.params, values);
+      const v = { ...resolveParams(d.params, values), ...(typeof values.housingPoints === 'string' ? { housingPoints: values.housingPoints } : {}) };
       const k = new Kit(d.part ?? 'body');
       d.make(k, v);
       return scaleMeshes(k.done(d.id), scale);

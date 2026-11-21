@@ -1,3 +1,4 @@
+import { housingParams, makeHousingLamps } from './lamp-housing';
 /** Lights: headlights, taillights, indicators, fog / reverse lights, third brake light. */
 import { Kit, boxC, extrude, lathe, mRotX, mRotY, mTrans, mmul, type P2 } from './geom';
 import { bParam, cParam, defFixture, mm, n, nParam, roundLamp, rectLamp, s, b as bv, slabInto, type FixtureType } from './fixture-lib';
@@ -13,6 +14,7 @@ export const headlight = defFixture({
   anchor: { u: 0.012, v: 0.3 },
   conform: 0.02,
   params: [
+    ...housingParams(),
     cParam('style', 'Style', 'Headlight', 'rectangular', [['round', 'Round'], ['rectangular', 'Rectangular'], ['projector', 'Projector cluster'], ['led_strip', 'Slim LED strip'], ['popup', 'Pop-up'], ['twin_round', 'Twin round'], ['triple_round', 'Triple round cluster'], ['quad_round', 'Quad round'], ['slot', 'Hidden slot'], ['wedge', 'Angular wedge']]),
     mm('width', 'Width', 'Headlight', 0.06, 0.8, 0.3, 0.005),
     mm('height', 'Height', 'Headlight', 0.02, 0.4, 0.11, 0.005),
@@ -23,6 +25,7 @@ export const headlight = defFixture({
     bParam('indicator', 'Integrated indicator', 'Headlight', false)
   ],
   make(k, v) {
+    if (v.housing === true) { makeHousingLamps(k, v, false); return; }
     const w = n(v, 'width'),
       h = n(v, 'height');
     const bz = bezelMat(s(v, 'bezel'));
@@ -99,6 +102,7 @@ export const taillight = defFixture({
   anchor: { u: 0.988, v: 0.3 },
   conform: 0.02,
   params: [
+    ...housingParams(),
     cParam('style', 'Style', 'Taillight', 'cluster', [['round', 'Round'], ['twin_round', 'Twin round'], ['strip', 'Strip'], ['bar', 'Full-width bar'], ['cluster', 'Block cluster'], ['rect_segments', '1970s segmented block'], ['round_in_rect', 'Round-in-rectangle'], ['wraparound', 'Wraparound'], ['vertical', 'Vertical stack']]),
     mm('width', 'Width', 'Taillight', 0.04, 1.8, 0.26, 0.005),
     mm('height', 'Height', 'Taillight', 0.02, 0.4, 0.1, 0.005),
@@ -107,6 +111,7 @@ export const taillight = defFixture({
     bParam('indicator', 'Indicator lamp', 'Taillight', true)
   ],
   make(k, v) {
+    if (v.housing === true) { makeHousingLamps(k, v, true); return; }
     const w = n(v, 'width'),
       h = n(v, 'height');
     switch (s(v, 'style')) {

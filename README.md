@@ -15,7 +15,11 @@ Design a car in 3D, its body, engine, chassis and drivetrain, then export it as 
   for example to show the engine or to leave the doors off.
 - **Holes:** cut circles, rectangles, slots or freeform outlines through the body anywhere, with a rolled edge.
   They can be mirrored to the other side and follow the body when you change sliders.
-- **Fixtures:** new cars start bare, and you install parts yourself from a catalogue of about 135 variants in 16
+- **Body pockets:** closed circle, rectangle, slot or polygon recesses, with depth, tilted floors, rounded/chamfered
+  edges, drafted walls and body/black/chrome interiors. Use the Panels editor to place, move, resize or mirror them.
+  Lamps can use recessed housings with flush clear covers; grilles and lower intakes can cut into the body,
+  including a deep chrome-framed triangular scudetto.
+- **Fixtures:** new cars start bare, and you install parts yourself from a catalogue of about 135 variants in 17
   categories: front and rear lights, indicators and fog lights, grilles, front lips and splitters, spoilers and
   wings, diffusers, side skirts, fenders (flares, arch trims, vents), hood (scoops, vents, louvres), mirrors,
   exhausts, roof, bumpers and guards, plates and badges, and details. Each part is placed on the body for you,

@@ -1,3 +1,4 @@
+import { integratedFixture, placeIntegrated } from './body-integration';
 /** Fixture registry, placement on the body surface, and sensible default sets per body type. */
 import type { BodySurface, PanelInfo, SurfacePoint } from '../core/contracts';
 import type { BodyHole, CarDesign, FixtureInstance, PanelCut } from '../core/design';
@@ -11,9 +12,9 @@ import { LIGHT_TYPES } from './fixtures-lights';
 import { EXTRA_TYPES } from './fixtures-extra';
 import type { FixtureType } from './fixture-lib';
 import { resolveGrillePlacement, resolveGrilleConform } from './grille';
-import { fixturePose, type FixtureFrame } from './fixture-transform';
+import { fixtureFrame, fixturePose, type FixtureFrame } from './fixture-transform';
 export type { FixtureFrame } from './fixture-transform';
-import { RAD, add, clamp, cross, dot, len, mScale, mul, norm, sub, applyMat, type V3 } from './geom';
+import { RAD, add, clamp, dot, len, mScale, mul, norm, sub, applyMat, type V3 } from './geom';
 
 export type { FixtureType } from './fixture-lib';
 
@@ -23,30 +24,7 @@ export const FIXTURE_TYPES: FixtureType[] = [...LIGHT_TYPES, ...DETAIL_TYPES, ..
  * Local frame of a fixture at surface parameters (u, v). Z = outward normal, Y = surface u direction (rearwards)
  * orthogonalised against Z; on end faces (normal mostly along the car's length) Y is "up the surface" instead.
  */
-export function fixtureFrame(surface: BodySurface, u: number, v: number, rotationDeg = 0, offset = 0): FixtureFrame {
-  const p = surface.pointAt(u, v);
-  const N = norm(p.normal);
-  const e = 0.004;
-  const a = surface.pointAt(clamp(u - e, 0, 1), v).position;
-  const b = surface.pointAt(clamp(u + e, 0, 1), v).position;
-  let Y = sub(b, a);
-  Y = sub(Y, mul(N, dot(Y, N)));
-  if (Math.abs(N[1]) > 0.4 || len(Y) < 1e-6) {
-    Y = sub([0, 0, 1], mul(N, N[2]));
-    if (len(Y) < 1e-3) Y = sub([0, 1, 0], mul(N, N[1]));
-  }
-  Y = norm(Y);
-  let X = cross(Y, N);
-  if (rotationDeg) {
-    const c = Math.cos(rotationDeg * RAD),
-      s = Math.sin(rotationDeg * RAD);
-    const X2 = add(mul(X, c), mul(Y, s));
-    const Y2 = add(mul(Y, c), mul(X, -s));
-    X = X2;
-    Y = Y2;
-  }
-  return { origin: add(p.position, mul(N, offset)), x: X, y: Y, z: N };
-}
+export { fixtureFrame } from './fixture-transform';
 
 const mirrorLocal = (m: MeshData): MeshData => applyMat(m, mScale(-1, 1, 1));
 
@@ -190,6 +168,7 @@ export function fixtureIsCutAway(design: CarDesign, surface: BodySurface, anchor
   const a = { u: clamp(anchor.u, 0, 1), v: wrapV(anchor.v) };
   const p = surface.pointAt(a.u, a.v).position;
   for (const h of design.body?.holes ?? []) {
+    if (h.recess) continue;
     if (insideHole(surface, h, a, false) || (h.mirror && insideHole(surface, h, a, true))) return true;
   }
   const removed = new Set(design.body?.removedPanels ?? []);
@@ -213,9 +192,12 @@ export function buildFixtures(design: CarDesign, surface: BodySurface, panels?: 
     if (!type) continue;
     const values = { ...inst.values, ...resolveParams(type.paramDefs, inst.values) };
     const sc = (Array.isArray(inst.scale) ? inst.scale : [1, 1, 1]) as [number, number, number];
-    const local = type.build(values, sc);
+    let local = type.build(values, sc);
+    const integrated = integratedFixture(inst);
+    const pocketDepth = ((values.housing === true ? values.housingDepth : values.cutDepth) as number ?? 0.065) * Math.abs(sc[2]);
+    if (integrated && values.housing === true) local = local.map((m) => ({ ...m, positions: m.positions.map((x, i) => i % 3 === 2 ? x - pocketDepth : x) }));
     // Explicit stand-off for lamps installed over a grille lip; old saved lamps keep their pose.
-    if (inst.type === 'headlight' && values.overGrille === true) {
+    if (inst.type === 'headlight' && values.overGrille === true && !integrated) {
       for (const m of local) for (let i = 2; i < m.positions.length; i += 3) m.positions[i] += 0.055;
     }
     const suffix = (m: MeshData) => m.name.startsWith(type.id + '_') ? m.name.slice(type.id.length + 1) : m.name;
@@ -226,7 +208,7 @@ export function buildFixtures(design: CarDesign, surface: BodySurface, panels?: 
     // affects only the generated mirror, however, removes just that copy.
     if (fixtureIsCutAway(design, surface, { u, v }, panels)) continue;
     const base = fixtureFrame(surface, u, v);
-    const primary = place(local, surface, fixturePose(base, inst), conform, (m) => `fx_${inst.id}_${suffix(m)}`, base);
+    const primary = integrated ? placeIntegrated(local, surface, fixturePose(base, inst), pocketDepth).map((m) => { const out = { ...m, name: `fx_${inst.id}_${suffix(m)}` }; out.normals = computeNormals(out); return out; }) : place(local, surface, fixturePose(base, inst), conform, (m) => `fx_${inst.id}_${suffix(m)}`, base);
     out.push(...primary);
     const vm = (((1 - v) % 1) + 1) % 1;
     const vn = ((v % 1) + 1) % 1;

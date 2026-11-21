@@ -1,3 +1,5 @@
+import { fixtureFrame } from '../parts/fixture-transform';
+import { add, mul } from '../parts/geom';
 import type { BodyResult } from '../core/contracts';
 import type { BodyHole, CarDesign } from '../core/design';
 import type { Vec3 } from '../core/mesh';
@@ -16,7 +18,7 @@ function metric(at: PointAt, u: number, v: number): [number, number] {
   return [Math.max(0.1, mu), Math.max(0.1, mv)];
 }
 
-function localOutline(h: BodyHole): [number, number][] {
+export function localOutline(h: BodyHole): [number, number][] {
   const w = Math.max(0.002, Math.abs(h.size?.[0] ?? 0.1));
   const hgt = Math.max(0.002, Math.abs(h.size?.[1] ?? w));
   if (h.shape === 'polygon' && h.loop && h.loop.length >= 3) return [];
@@ -70,6 +72,13 @@ export function holeLoops(hole: BodyHole, at: PointAt): UV[][] {
 
 /** World-space outline used by the editor overlay. The primary outline is returned; mirror it for the second side. */
 export function holeOutline(_design: CarDesign, body: BodyResult, hole: BodyHole): Vec3[] {
+  if (hole.recess?.faceLocal && hole.shape !== 'polygon') {
+    const f = fixtureFrame(body.surface, hole.center.u, hole.center.v, hole.rotation);
+    return localOutline(hole).map(([x, y]) => {
+      const p = add(f.origin, add(mul(f.x, x), mul(f.y, y)));
+      return body.surface.raycast(add(p, mul(f.z, 0.6)), mul(f.z, -1))?.position ?? p;
+    });
+  }
   const loop = holeLoops(hole, (u, v) => body.surface.pointAt(u, v).position)[0] ?? [];
   return loop.map(([u, v]) => body.surface.pointAt(u, v).position);
 }

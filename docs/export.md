@@ -93,3 +93,11 @@ actual game texture cooking/rendering are not exercised by these Node tests.
 Active nonzero **crisp-profile body lines** promote Standard body export to L4 (High is already L4), to resolve
 sharp creases/scallops without changing saved sculpt topology. Designs containing only legacy/hidden/empty/zero
 lines retain their previous export resolution. Active crisp lines use L3 preview meshes; sculpt selection remains L2. See [body.md](body.md#crisp-lines-and-clearance-diagnostics).
+
+### Cosmetic pockets and clear fixture covers
+
+Pocket floors and return walls export with the body/panel mesh in both OBJ and Collada, using existing
+paint/black/chrome materials. They do not modify the body collision surface or panel physics bounds. Integrated
+lamp covers use `glass_clear`, a dedicated low-opacity clear material independent of cabin glass tint; BeamNG
+uses the existing glass deform-material convention. Housing optical materials still get normal glowMaps and L/R
+splits. Cut-in grille infill retains its fixture-category slot; the recessed skin remains body geometry.
