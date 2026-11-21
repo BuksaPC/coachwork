@@ -76,7 +76,7 @@ export function buildFixtures(ctx: BuildCtx, meshes: MeshData[], panels: PanelBu
     const fb: FixtureBuild = { part, slot, category: cat, group: null, meshes: new Set(), aeroMeshes: new Set(), groupOf: new Map() };
     for (const { inst, meshes: ms } of list) {
       for (const m of ms) fb.meshes.add(m.name);
-      const breakable = ms.some((m) => m.part === 'aero') || BREAKABLE.test(inst.type) || BREAKABLE.test(cat);
+      const breakable = inst.type === 'bumper' || ms.some((m) => m.part === 'aero') || BREAKABLE.test(inst.type) || BREAKABLE.test(cat);
       // Attach each mirrored half independently; aero additionally gets one node box per half.
       const halves = inst.mirror ? [ms.filter((m) => !m.name.startsWith(`fx_${inst.id}_m_`)), ms.filter((m) => m.name.startsWith(`fx_${inst.id}_m_`))] : [ms];
       halves.forEach((h, hi) => {

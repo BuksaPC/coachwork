@@ -204,3 +204,15 @@ Export quality is saved in the Export tab: Standard L3 / 2048 atlas, High L4 / 4
 L2 and live paint stays 1024. PNG/SVG image imports need browser image decoding/canvas; no browser/dev
 server was started for this change. The headless pointer-adapter tests cover selection, single-commit undo,
 frame throttling, stripe endpoints, orbit passthrough and stale/cancelled gestures.
+
+### Fixture face-local placement and era wheels
+
+Fixtures show **Across / Height above ground** on front/rear faces, or **Along / Height above ground** on sides,
+in metres. Across is signed vehicle X (+ left), Along starts at the front axle and increases rearward. These
+controls use directional surface queries in the build worker and update the existing u/v anchor, preserving
+normal offsets and rotations. A missed ray leaves the anchor unchanged; stale asynchronous replies are ignored.
+Advanced surface coordinates remain available for placement on any panel (including roof/hood). Moving a fitted
+body-opening grille switches it to manual anchoring as with viewport dragging.
+
+The Wheels tab has explicit era preset buttons; applying one is a single undoable edit. The ordinary Rim style
+choice includes 1970s steel with a domed hubcap alongside existing rim styles. Older saves retain their choices.

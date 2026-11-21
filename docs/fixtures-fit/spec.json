@@ -1,0 +1,318 @@
+{
+  "cars": [
+    {
+      "name": "golf",
+      "template": "hatchback",
+      "body": {
+        "size.length": 3.705,
+        "size.width": 1.61,
+        "size.height": 1.22,
+        "size.wheelbase": 2.4,
+        "size.frontOverhang": 0.68,
+        "size.trackFront": 1.39,
+        "size.trackRear": 1.36,
+        "size.rideHeight": 0.16,
+        "size.rake": 0,
+        "layout.doors": "2",
+        "nose.height": 0.62,
+        "nose.length": 0.25,
+        "nose.bluntness": 0.92,
+        "nose.hoodSlope": 4,
+        "nose.hoodBulge": 0,
+        "nose.hoodCamber": 0.01,
+        "nose.fenderPeak": 0,
+        "nose.planTaper": 0.04,
+        "nose.faceLean": 4,
+        "nose.chin": 35,
+        "cabin.windscreenAngle": 36,
+        "cabin.roofCrown": 0.015,
+        "cabin.roofCamber": 0.03,
+        "cabin.tumblehome": 10,
+        "cabin.sideGlassCurve": 0.0,
+        "cabin.windscreenCurve": 0.0,
+        "cabin.headerRadius": 0.15,
+        "rear.tailType": "hatch",
+        "rear.windowAngle": 52,
+        "rear.ducktail": 0,
+        "rear.taper": 0.04,
+        "rear.faceLean": 4,
+        "rear.bluntness": 0.92,
+        "rear.haunch": 0,
+        "rear.deckCamber": 0.01,
+        "sides.beltline": 0.74,
+        "sides.beltRise": 0.0,
+        "sides.shoulderWidth": 0.01,
+        "sides.shoulderSharpness": 3,
+        "sides.charHeight": 0.66,
+        "sides.charDepth": 0.006,
+        "sides.charSharpness": 3,
+        "sides.charRise": 0,
+        "sides.doorCurvature": 0.02,
+        "sides.tuckUnder": 0.03,
+        "arches.flareFront": 0,
+        "arches.flareRear": 0,
+        "arches.wheelGap": 0.05,
+        "arches.lipSharpness": 3,
+        "details.cornerFront": 0.06,
+        "details.cornerRear": 0.06,
+        "details.edgeTop": 0.05,
+        "details.edgeTopRear": 0.03,
+        "cabin.aPillar": 0.25,
+        "cabin.roofLength": 1.75,
+        "nose.intakeSize": 0,
+        "nose.grilleSize": 0,
+        "nose.grilleHeight": 0.5,
+        "under.frontLip": 0.02,
+        "under.rearLip": 0.05,
+        "under.diffuserAngle": 0,
+        "layout.lowerTrim": false,
+        "sides.sillHeight": 0.12,
+        "cabin.bPillar": 0.5,
+        "cabin.cPillarWidth": 0.35,
+        "rear.deckLength": 0,
+        "rear.tailLength": 0.2,
+        "details.grilleDepth": 0
+      },
+      "wheels": {
+        "front.rimDiameterIn": 13,
+        "front.tireWidthMm": 175,
+        "front.aspect": 70,
+        "rear.rimDiameterIn": 13,
+        "rear.tireWidthMm": 175,
+        "rear.aspect": 70,
+        "front.rimWidthIn": 5,
+        "rear.rimWidthIn": 5,
+        "rim.style": "steel_hubcap",
+        "rim.spokes": 8
+      },
+      "fixtures": [
+        {
+          "type": "headlight",
+          "variant": "hl_round",
+          "values": {
+            "width": 0.19,
+            "height": 0.19,
+            "overGrille": true
+          }
+        },
+        {
+          "type": "grille",
+          "variant": "grille_bars",
+          "values": {
+            "width": 1.18,
+            "height": 0.22,
+            "count": 5,
+            "material": "blackGloss"
+          },
+          "alignLights": true
+        },
+        {
+          "type": "taillight",
+          "variant": "tl_rect_segments",
+          "values": {
+            "width": 0.3,
+            "height": 0.14
+          }
+        },
+        {
+          "type": "mirror",
+          "variant": "mirror_classic"
+        },
+        {
+          "type": "door_handle",
+          "variant": "handle_chrome"
+        },
+        {
+          "type": "license_plate",
+          "variant": "plate_front_eu"
+        },
+        {
+          "type": "license_plate",
+          "variant": "plate_rear_eu"
+        },
+        {
+          "type": "bumper",
+          "variant": "bumper_front_chrome_blade",
+          "values": {
+            "height": 0.1,
+            "wrap": 0.1
+          }
+        },
+        {
+          "type": "bumper",
+          "variant": "bumper_rear_chrome_blade",
+          "values": {
+            "height": 0.1,
+            "wrap": 0.1
+          }
+        }
+      ]
+    },
+    {
+      "name": "alfa159",
+      "template": "sedan",
+      "body": {
+        "size.length": 4.66,
+        "size.width": 1.83,
+        "size.height": 1.29,
+        "size.wheelbase": 2.7,
+        "size.frontOverhang": 0.93,
+        "size.trackFront": 1.58,
+        "size.trackRear": 1.57,
+        "size.rideHeight": 0.14,
+        "size.rake": 0.3,
+        "layout.doors": "4",
+        "nose.height": 0.55,
+        "nose.length": 0.75,
+        "nose.bluntness": 0.8,
+        "nose.hoodSlope": 9,
+        "nose.hoodBulge": 0.02,
+        "nose.fenderPeak": 0,
+        "nose.planTaper": 0.18,
+        "nose.faceLean": 22,
+        "cabin.windscreenAngle": 27,
+        "cabin.tumblehome": 24,
+        "cabin.roofCrown": 0.05,
+        "rear.tailType": "notchback",
+        "rear.windowAngle": 24,
+        "rear.deckLength": 0.25,
+        "rear.ducktail": 0.03,
+        "rear.haunch": 0.03,
+        "sides.beltline": 0.8,
+        "sides.beltRise": 0.09,
+        "sides.shoulderWidth": 0.03,
+        "sides.shoulderSharpness": 2.2,
+        "sides.charHeight": 0.38,
+        "sides.charDepth": -0.03,
+        "sides.charSharpness": 2.5,
+        "sides.charRise": 0.14,
+        "sides.doorCurvature": 0.1,
+        "arches.flareFront": 0.015,
+        "arches.flareRear": 0.025,
+        "arches.wheelGap": 0.03,
+        "nose.intakeSize": 0.2,
+        "rear.bluntness": 0.6,
+        "rear.faceLean": 12,
+        "cabin.aPillar": 0.45,
+        "layout.lowerTrim": false,
+        "under.frontLip": 0.03,
+        "cabin.roofLength": 1.25
+      },
+      "wheels": {
+        "front.rimDiameterIn": 17,
+        "front.tireWidthMm": 225,
+        "front.aspect": 50,
+        "rear.rimDiameterIn": 17,
+        "rear.tireWidthMm": 225,
+        "rear.aspect": 50,
+        "rim.style": "multispoke",
+        "rim.spokes": 10
+      },
+      "fixtures": [
+        {
+          "type": "headlight",
+          "variant": "hl_triple_round",
+          "values": {
+            "width": 0.42,
+            "height": 0.14,
+            "overGrille": false
+          }
+        },
+        {
+          "type": "grille",
+          "variant": "grille_scudetto",
+          "values": {
+            "width": 0.3,
+            "height": 0.34,
+            "count": 14,
+            "material": "blackGloss"
+          }
+        },
+        {
+          "type": "taillight",
+          "variant": "tl_round_in_rect",
+          "values": {
+            "width": 0.36,
+            "height": 0.14
+          }
+        },
+        {
+          "type": "mirror",
+          "variant": "mirror_aero"
+        },
+        {
+          "type": "door_handle",
+          "variant": "handle_flush"
+        },
+        {
+          "type": "license_plate",
+          "variant": "plate_front_eu"
+        },
+        {
+          "type": "license_plate",
+          "variant": "plate_rear_eu"
+        },
+        {
+          "type": "bumper",
+          "variant": "bumper_front_sculpted",
+          "values": {
+            "height": 0.16,
+            "wrap": 0.18
+          }
+        },
+        {
+          "type": "bumper",
+          "variant": "bumper_rear_sculpted",
+          "values": {
+            "height": 0.16,
+            "wrap": 0.18
+          }
+        }
+      ],
+      "lines": [
+        {
+          "name": "lower door scallop",
+          "type": "groove",
+          "points": [
+            [
+              0.3,
+              0.16
+            ],
+            [
+              0.5,
+              0.17
+            ],
+            [
+              0.72,
+              0.2
+            ]
+          ],
+          "depth": 0.02,
+          "width": 0.12,
+          "sharpness": 0.7
+        },
+        {
+          "name": "hood V",
+          "type": "ridge",
+          "points": [
+            [
+              0.05,
+              0.47
+            ],
+            [
+              0.15,
+              0.48
+            ],
+            [
+              0.27,
+              0.49
+            ]
+          ],
+          "depth": 0.012,
+          "width": 0.06,
+          "sharpness": 0.8
+        }
+      ]
+    }
+  ]
+}

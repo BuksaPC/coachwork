@@ -1,5 +1,5 @@
 /** Lights: headlights, taillights, indicators, fog / reverse lights, third brake light. */
-import { Kit, boxC, extrude, lathe, mRotX, mTrans, mmul, type P2 } from './geom';
+import { Kit, boxC, extrude, lathe, mRotX, mRotY, mTrans, mmul, type P2 } from './geom';
 import { bParam, cParam, defFixture, mm, n, nParam, roundLamp, rectLamp, s, b as bv, slabInto, type FixtureType } from './fixture-lib';
 import type { MaterialId } from '../core/mesh';
 
@@ -13,11 +13,12 @@ export const headlight = defFixture({
   anchor: { u: 0.012, v: 0.3 },
   conform: 0.02,
   params: [
-    cParam('style', 'Style', 'Headlight', 'rectangular', [['round', 'Round'], ['rectangular', 'Rectangular'], ['projector', 'Projector cluster'], ['led_strip', 'Slim LED strip'], ['popup', 'Pop-up'], ['twin_round', 'Twin round'], ['quad_round', 'Quad round'], ['slot', 'Hidden slot'], ['wedge', 'Angular wedge']]),
+    cParam('style', 'Style', 'Headlight', 'rectangular', [['round', 'Round'], ['rectangular', 'Rectangular'], ['projector', 'Projector cluster'], ['led_strip', 'Slim LED strip'], ['popup', 'Pop-up'], ['twin_round', 'Twin round'], ['triple_round', 'Triple round cluster'], ['quad_round', 'Quad round'], ['slot', 'Hidden slot'], ['wedge', 'Angular wedge']]),
     mm('width', 'Width', 'Headlight', 0.06, 0.8, 0.3, 0.005),
     mm('height', 'Height', 'Headlight', 0.02, 0.4, 0.11, 0.005),
     cParam('bezel', 'Bezel', 'Headlight', 'black', [['black', 'Black'], ['chrome', 'Chrome']]),
     nParam('popAngle', 'Pop-up angle', 'Headlight', 0, 90, 1, 70, { unit: '°', visible: (v) => v.style === 'popup' }),
+    bParam('overGrille', 'Mount over grille (stand-off)', 'Headlight', false),
     bParam('drl', 'Daytime running strip', 'Headlight', true),
     bParam('indicator', 'Integrated indicator', 'Headlight', false)
   ],
@@ -32,6 +33,14 @@ export const headlight = defFixture({
       case 'twin_round': {
         const r = Math.min(w / 4, h / 2) * 0.96;
         for (const sx of [-1, 1]) k.at(mTrans(sx * (w / 2 - r), 0, 0), () => roundLamp(k, r, bz, 'light_head'));
+        break;
+      }
+      case 'triple_round': {
+        const poly: P2[] = [[-w / 2, -h * 0.32], [w * 0.4, -h / 2], [w / 2, -h * 0.25], [w * 0.46, h * 0.38], [-w * 0.4, h / 2], [-w / 2, h * 0.25]];
+        extrude(k.m(bz), poly, -0.012, 0.012);
+        extrude(k.m('glass'), poly.map(([x, y]): P2 => [x * 0.96, y * 0.9]), 0.012, 0.016);
+        const r = Math.min(w / 6.5, h * 0.42);
+        for (const i of [-1, 0, 1]) k.at(mTrans(i * (w - 2.2 * r) / 2, -i * h * 0.05, 0.018), () => roundLamp(k, r, bz, 'light_head', 0.032));
         break;
       }
       case 'quad_round': {
@@ -90,7 +99,7 @@ export const taillight = defFixture({
   anchor: { u: 0.988, v: 0.3 },
   conform: 0.02,
   params: [
-    cParam('style', 'Style', 'Taillight', 'cluster', [['round', 'Round'], ['twin_round', 'Twin round'], ['strip', 'Strip'], ['bar', 'Full-width bar'], ['cluster', 'Block cluster'], ['vertical', 'Vertical stack']]),
+    cParam('style', 'Style', 'Taillight', 'cluster', [['round', 'Round'], ['twin_round', 'Twin round'], ['strip', 'Strip'], ['bar', 'Full-width bar'], ['cluster', 'Block cluster'], ['rect_segments', '1970s segmented block'], ['round_in_rect', 'Round-in-rectangle'], ['wraparound', 'Wraparound'], ['vertical', 'Vertical stack']]),
     mm('width', 'Width', 'Taillight', 0.04, 1.8, 0.26, 0.005),
     mm('height', 'Height', 'Taillight', 0.02, 0.4, 0.1, 0.005),
     nParam('segments', 'LED segments', 'Taillight', 1, 24, 1, 8, { visible: (v) => v.style === 'bar' || v.style === 'strip' }),
@@ -112,6 +121,26 @@ export const taillight = defFixture({
         for (const sx of [-1, 1]) k.at(mTrans(sx * (w / 2 - r), 0, 0), () => {
           roundLamp(k, r, 'trim_black', 'light_tail', 0.025);
           lathe(k.m(sx > 0 && bv(v, 'reverse') ? 'light_reverse' : 'light_tail'), [[r * 0.3, 0.02], [r * 0.2, 0.027], [0, 0.028]], { n: 16 });
+        });
+        break;
+      }
+      case 'rect_segments':
+      case 'wraparound': {
+        const mats: MaterialId[] = [bv(v, 'indicator') ? 'light_indicator' : 'light_tail', 'light_tail', bv(v, 'reverse') ? 'light_reverse' : 'light_tail'];
+        mats.forEach((mat, i) => {
+          const x = (i - 1) * w / 3;
+          const wrap = s(v, 'style') === 'wraparound';
+          k.at(mmul(mTrans(x, 0, wrap ? -0.045 * (i - 1) ** 2 : 0), mRotY(wrap ? (i - 1) * 0.32 : 0)), () => rectLamp(k, w / 6 - 0.001, h / 2, 'trim_black', mat, 0.032, 6));
+        });
+        break;
+      }
+      case 'round_in_rect': {
+        rectLamp(k, w / 2, h / 2, 'trim_black', 'glass_tinted', 0.02, 5);
+        const r = Math.min(w / 4.6, h * 0.42);
+        for (const i of [-1, 1]) k.at(mTrans(i * w * 0.25, 0, 0.02), () => {
+          roundLamp(k, r, 'trim_chrome', 'light_tail', 0.028);
+          if (i > 0 && bv(v, 'reverse')) lathe(k.m('light_reverse'), [[r * 0.35, 0.028], [0, 0.031]], { n: 20 });
+          if (i < 0 && bv(v, 'indicator')) lathe(k.m('light_indicator'), [[r * 0.35, 0.028], [0, 0.031]], { n: 20 });
         });
         break;
       }
@@ -151,7 +180,7 @@ export const taillight = defFixture({
     }
     // Non-cluster styles still honour their installed indicator/reverse options.
     const style = s(v, 'style');
-    if (style !== 'cluster' && (style !== 'vertical' || bv(v, 'reverse')) && bv(v, 'indicator')) slabInto(k.m('light_indicator'), 0, -h * 0.28, 0.028, w * 0.4, Math.min(0.006, h * 0.1), 0.006, 4, 0.002);
+    if (!['cluster', 'rect_segments', 'wraparound', 'round_in_rect'].includes(style) && (style !== 'vertical' || bv(v, 'reverse')) && bv(v, 'indicator')) slabInto(k.m('light_indicator'), 0, -h * 0.28, 0.028, w * 0.4, Math.min(0.006, h * 0.1), 0.006, 4, 0.002);
     if ((style === 'strip' || style === 'bar') && bv(v, 'reverse')) slabInto(k.m('light_reverse'), 0, h * 0.28, 0.028, w * 0.15, Math.min(0.006, h * 0.1), 0.006, 4, 0.002);
   }
 });

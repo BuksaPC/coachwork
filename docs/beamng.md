@@ -493,3 +493,8 @@ Regression tests cover EV curve calibration, mutually exclusive controls, geomet
 floor mass, FWD/RWD/AWD graphs, regeneration tuning, mixed-fuel variants, linter corruption cases, whole-pipeline
 export, settle/drop tests and independent ESC/TCS toggles. The local simulator tests physical structure, not the
 BeamNG electrical/controller runtime; runtime checks remain in the format document's Verify in game list.
+
+The installable `bumper` fixture uses the same independently breakable eight-node cage and mount beams as aero
+fixtures. Front/rear instances share the removable bumpers category slot, with separate per-instance groups and
+breakGroups. Existing body bumper panels are unchanged. Every bumper material mesh exports as a flexbody on
+its fixture cage; no additional material ids or custom BeamNG controllers are required.

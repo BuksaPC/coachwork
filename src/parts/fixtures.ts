@@ -3,6 +3,7 @@ import type { BodySurface, PanelInfo, SurfacePoint } from '../core/contracts';
 import type { BodyHole, CarDesign, FixtureInstance, PanelCut } from '../core/design';
 import { computeNormals, type MeshData } from '../core/mesh';
 import { resolveParams } from '../core/params';
+import { bumper } from './fixtures-bumper';
 import { AERO_TYPES } from './fixtures-aero';
 import { DETAIL_TYPES } from './fixtures-details';
 import { splitLightMesh } from './light-meshes';
@@ -16,7 +17,7 @@ import { RAD, add, clamp, cross, dot, len, mScale, mul, norm, sub, applyMat, typ
 
 export type { FixtureType } from './fixture-lib';
 
-export const FIXTURE_TYPES: FixtureType[] = [...LIGHT_TYPES, ...DETAIL_TYPES, ...AERO_TYPES, ...EXTRA_TYPES];
+export const FIXTURE_TYPES: FixtureType[] = [...LIGHT_TYPES, ...DETAIL_TYPES, ...AERO_TYPES, ...EXTRA_TYPES, bumper];
 
 /**
  * Local frame of a fixture at surface parameters (u, v). Z = outward normal, Y = surface u direction (rearwards)
@@ -213,6 +214,10 @@ export function buildFixtures(design: CarDesign, surface: BodySurface, panels?: 
     const values = { ...inst.values, ...resolveParams(type.paramDefs, inst.values) };
     const sc = (Array.isArray(inst.scale) ? inst.scale : [1, 1, 1]) as [number, number, number];
     const local = type.build(values, sc);
+    // Explicit stand-off for lamps installed over a grille lip; old saved lamps keep their pose.
+    if (inst.type === 'headlight' && values.overGrille === true) {
+      for (const m of local) for (let i = 2; i < m.positions.length; i += 3) m.positions[i] += 0.055;
+    }
     const suffix = (m: MeshData) => m.name.startsWith(type.id + '_') ? m.name.slice(type.id.length + 1) : m.name;
     const conform = ['grille', 'side_intake'].includes(inst.type) ? resolveGrilleConform(values) : type.conform ?? 0;
     const u = clamp(inst.anchor.u, 0, 1),
@@ -299,16 +304,20 @@ export function endFace(s: BodySurface, front: boolean): Face | null {
     } else if (!Number.isNaN(zLo) && ++miss > 1) break;
   }
   if (Number.isNaN(zLo) || zHi - zLo < 0.05) return null;
+  const widths = new Map<number, number>();
   return {
     zLo,
     zHi,
     halfWidth(z) {
+      const cached = widths.get(z);
+      if (cached !== undefined) return cached;
       let w = 0;
       for (let x = 0; x < max[0]; x += 0.03) {
         const h = ray(x, z);
         if (!steep(h, 0.35)) break;
         w = x;
       }
+      widths.set(z, w);
       return w;
     },
     at(x, z) {
@@ -364,16 +373,21 @@ export function defaultFixtures(template: string, surface?: BodySurface): Fixtur
     const zAt = (f: number) => front.zLo + f * rg;
     const put = (id: string, type: string, xf: number, zf: number, o: Partial<FixtureInstance> = {}, absX?: number) => {
       const z = Math.min(zAt(zf), front.zLo + 0.5);
-      const x = absX ?? xf * front.halfWidth(z);
+      const vals = o.values ?? {};
+      if (typeof vals.height === 'number') vals.height = Math.min(vals.height, rg * 0.65);
+      if (typeof vals.width === 'number') vals.width = Math.min(vals.width, Math.max(0.06, front.halfWidth(z) * (o.mirror ? 0.72 : 1.8)));
+      if (vals.style === 'round' && typeof vals.width === 'number') vals.width = vals.height = Math.min(vals.width, vals.height as number);
+      const half = front.halfWidth(z), w = typeof vals.width === 'number' ? vals.width : 0;
+      const x = absX ?? Math.min(xf * half, Math.max(0, half - w / 2 - 0.02));
       const a = front.at(x, z);
       if (a) list.push(inst(id, type, a, o));
     };
-    put('headlight', 'headlight', 0.68, 0.72, { mirror: true, values: { style: exotic ? 'led_strip' : sporty ? 'projector' : /kei|hatch/.test(t) ? 'round' : 'rectangular', width: lampW, height: exotic ? 0.06 : lampW * 0.4 } });
+    put('headlight', 'headlight', 0.68, 0.72, { mirror: true, values: { style: exotic ? 'led_strip' : sporty ? 'projector' : /kei|hatch/.test(t) ? 'round' : 'rectangular', width: lampW, height: exotic ? 0.06 : /kei|hatch/.test(t) && !sporty ? lampW : lampW * 0.45 } });
     put('indicator_f', 'indicator', 0.82, 0.42, { mirror: true });
     put('foglight', 'foglight', 0.6, 0.18, { mirror: true });
-    put('grille', 'grille', 0, 0.45, { offset: 0.006, values: { style: sporty ? 'honeycomb' : 'bars', width: clamp(bw * 0.3, 0.3, 0.7), height: clamp(rg * 0.28, 0.07, 0.18) } }, 0);
+    put('grille', 'grille', 0, 0.66, { offset: 0.006, values: { style: sporty ? 'honeycomb' : 'bars', width: clamp(bw * 0.3, 0.3, 0.7), height: clamp(rg * 0.28, 0.07, 0.18) } }, 0);
     put('badge_front', 'badge', 0, 0.88, { values: { shape: 'ring', size: 0.08 } }, 0);
-    put('plate_front', 'license_plate', 0, 0.12, {}, 0);
+    put('plate_front', 'license_plate', 0, 0.24, { offset: 0.045 }, 0);
     if (/pickup|suv/.test(t)) put('tow_hook', 'tow_hook', 0.35, 0.05, {});
   }
   if (rear) {
@@ -381,12 +395,16 @@ export function defaultFixtures(template: string, surface?: BodySurface): Fixtur
     const zAt = (f: number) => rear.zLo + f * rg;
     const put = (id: string, type: string, xf: number, zf: number, o: Partial<FixtureInstance> = {}, absX?: number) => {
       const z = Math.min(zAt(zf), rear.zLo + (type === 'taillight' ? 0.42 : 0.4));
-      const x = absX ?? xf * rear.halfWidth(z);
+      const vals = o.values ?? {};
+      if (typeof vals.height === 'number') vals.height = Math.min(vals.height, rg * 0.65);
+      if (typeof vals.width === 'number') vals.width = Math.min(vals.width, Math.max(0.06, rear.halfWidth(z) * (o.mirror ? 0.72 : 1.8)));
+      const half = rear.halfWidth(z), w = typeof vals.width === 'number' ? vals.width : 0;
+      const x = absX ?? Math.min(xf * half, Math.max(0, half - w / 2 - 0.02));
       const a = rear.at(x, z);
       if (a) list.push(inst(id, type, a, o));
     };
     put('taillight', 'taillight', 0.72, 0.62, { mirror: true, values: exotic ? { style: 'strip', width: lampW * 1.2, height: 0.07 } : sporty ? { style: 'strip', width: lampW * 1.3, height: 0.08 } : { style: 'cluster', width: lampW * 0.9, height: lampW * 0.4 } });
-    put('plate_rear', 'license_plate', 0, exotic ? 0.55 : 0.36, {}, 0);
+    put('plate_rear', 'license_plate', 0, 0.24, { offset: 0.045 }, 0);
     put('exhaust', 'exhaust_tip', exotic ? 0.35 : 0.6, 0.0, { mirror: true, values: { style: sporty ? 'oval' : 'round' } });
   }
   // flanks: A-pillar base mirror and door handle
@@ -396,11 +414,11 @@ export function defaultFixtures(template: string, surface?: BodySurface): Fixtur
   let yBase = lay.cabin.min[1];
   {
     let prev: number | null = null;
-    for (let y = min[1] + 0.8; y < lay.cabin.max[1]; y += 0.02) {
+    for (let y = Math.max(min[1] + 0.3, lay.cabin.min[1] - 0.35); y < lay.cabin.min[1] + 0.2; y += 0.02) {
       const h = hitOf(surface, [bw * 0.2, y, max[2] + 1], [0, 0, -1]);
       if (!h) continue;
       if (prev !== null && h.position[2] - prev > 0.012) {
-        yBase = y;
+        yBase = Math.max(y, lay.cabin.min[1] - 0.06);
         break;
       }
       prev = h.position[2];
@@ -412,7 +430,7 @@ export function defaultFixtures(template: string, surface?: BodySurface): Fixtur
     if (mh) break;
     mh = side(yBase + 0.3, belt + 0.02 - dz);
   }
-  if (mh) list.push(inst('mirror', 'mirror', { u: mh.u, v: mh.v }, { mirror: true, values: { style: sporty ? 'aero' : 'classic' } }));
+  if (mh) list.push(inst('mirror', 'mirror', { u: mh.u, v: mh.v }, { mirror: true, values: { style: sporty ? 'aero' : 'classic', doorFrame: true } }));
   const hy = (lay.seats[0]?.[1] ?? 0.2) + 0.3;
   const hh = side(hy, belt - 0.08);
   if (hh) list.push(inst('door_handle', 'door_handle', { u: hh.u, v: hh.v }, { mirror: true }));

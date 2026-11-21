@@ -34,7 +34,7 @@ export const wheelParamDefs: ParamDef[] = [
   { id: 'tire.compound', label: 'Compound', group: 'Tyres', kind: 'choice', default: 'standard', help: 'Sets tyre grip in the simulation.', options: opt(['eco', 'Eco / low rolling resistance'], ['standard', 'Standard'], ['sport', 'Sport'], ['semislick', 'Semi-slick'], ['slick', 'Racing slick']) },
   { id: 'tire.pressure', label: 'Pressure', group: 'Tyres', kind: 'number', min: 10, max: 70, step: 1, default: 32, unit: 'psi', softMin: 22, softMax: 45 },
   { id: 'tire.whitewall', label: 'White wall', group: 'Tyres', kind: 'boolean', default: false },
-  { id: 'rim.style', label: 'Rim style', group: 'Rims', kind: 'choice', default: 'fivespoke', options: opt(['fivespoke', '5-spoke'], ['multispoke', 'Multi-spoke'], ['split', 'Split-spoke'], ['mesh', 'Mesh / cross-lace'], ['turbine', 'Turbine / aero disc'], ['steelie', 'Steel wheel with holes'], ['dished', 'Deep-dish'], ['monoblock', 'Monoblock racing'], ['wire', 'Wire wheel']) },
+  { id: 'rim.style', label: 'Rim style', group: 'Rims', kind: 'choice', default: 'fivespoke', options: opt(['fivespoke', '5-spoke'], ['multispoke', 'Multi-spoke'], ['split', 'Split-spoke'], ['mesh', 'Mesh / cross-lace'], ['turbine', 'Turbine / aero disc'], ['steelie', 'Steel wheel with holes'], ['steel_hubcap', '1970s steel + chrome hubcap'], ['dished', 'Deep-dish'], ['monoblock', 'Monoblock racing'], ['wire', 'Wire wheel']) },
   { id: 'rim.finish', label: 'Rim finish', group: 'Rims', kind: 'choice', default: 'rim', options: opt(['rim', 'Alloy (rim colour)'], ['trim_chrome', 'Chrome'], ['trim_black', 'Black'], ['carbon', 'Carbon fibre']) },
   { id: 'rim.spokes', label: 'Spoke count', group: 'Rims', kind: 'number', min: 3, max: 60, step: 1, default: 5, help: 'Wire wheels use it as the number of wires.' },
   { id: 'rim.spokeWidth', label: 'Spoke width', group: 'Rims', kind: 'number', min: 0.15, max: 1, step: 0.05, default: 0.5 },
@@ -307,6 +307,7 @@ function buildRim(o: RimOpts, mat: 'rim' | 'trim_chrome' | 'trim_black' | 'carbo
       for (let i = 0; i < nsp; i++)
         sweepSpoke((i / nsp) * Math.PI * 2, (twist || 40 * RAD) , (_t, r) => Math.min(wmax(r) * 0.95, 0.012 + wmax(r) * wf * 1.4), 0.006, 0.001);
       break;
+    case 'steel_hubcap':
     case 'steelie': {
       const holes = nsp > 5 ? nsp : 8;
       plate(holes, false);
@@ -352,7 +353,11 @@ function buildRim(o: RimOpts, mat: 'rim' | 'trim_chrome' | 'trim_black' | 'carbo
       lathe(chrome, [[0.0085, 0], [0.0085, 0.014], [0.006, 0.018], [0, 0.018]], { n: 6 })
     );
   }
-  if (o.centerCap) {
+  if (style === 'steel_hubcap') {
+    const r = rimR * 0.62;
+    lathe(chrome, [[r, zf + 0.004], [r, zf + 0.012], [r * 0.86, zf + 0.03], [r * 0.4, zf + 0.042], [0, zf + 0.045]], { n: 48 });
+  }
+  if (o.centerCap && style !== 'steel_hubcap') {
     const c = boltR * 0.95;
     chrome.at([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, zh + 0.006, 1], () =>
       lathe(chrome, [[c * 1.3, 0.0], [c * 1.3, 0.006], [c * 1.1, 0.014], [c * 0.5, 0.02], [0, 0.022]], { n: 28 })
@@ -481,3 +486,10 @@ export function buildWheels(design: CarDesign, layout: CarLayout): WheelBuild {
 }
 
 export type { Vec3 };
+
+/** Creation/apply-only presets: loading a saved design never changes wheel sizes or style. */
+export const WHEEL_ERA_PRESETS: { id: string; label: string; values: Values }[] = [
+  { id: 'seventies', label: '1970s · 13 inch steel + hubcaps', values: { 'front.rimDiameterIn': 13, 'front.tireWidthMm': 175, 'front.aspect': 70, 'front.rimWidthIn': 5, rearSameAsFront: true, 'rim.style': 'steel_hubcap', 'rim.finish': 'rim', 'rim.lugs': 4, 'rim.dish': 0.025 } },
+  { id: 'eighties', label: '1980s · 15 inch cross-lace', values: { 'front.rimDiameterIn': 15, 'front.tireWidthMm': 195, 'front.aspect': 55, 'front.rimWidthIn': 6, rearSameAsFront: true, 'rim.style': 'mesh', 'rim.spokes': 12, 'rim.dish': 0.03 } },
+  { id: 'modern', label: '2000s · 17 inch multi-spoke', values: { 'front.rimDiameterIn': 17, 'front.tireWidthMm': 225, 'front.aspect': 50, 'front.rimWidthIn': 7.5, rearSameAsFront: true, 'rim.style': 'multispoke', 'rim.spokes': 10, 'rim.lugs': 5, 'rim.dish': 0.03 } }
+];

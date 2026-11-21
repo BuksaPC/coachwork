@@ -1,0 +1,3 @@
+alfa159: warnings=["Sculpt wheel clearance: pushed 88 vertices, maximum 21.7 mm.","Engine \"1.6 naturally aspirated I4\" doesn't fit: 1 cm taller than the hood allows (raise the hood or nose, add a hood bulge, or fit a hood scoop)."]
+issues=[]
+bounds={"min":[-0.9489719324382311,-2.2678792132249455,0.1452775281615588],"max":[0.9489719324382312,2.3564390228878613,1.4249246797345787]}

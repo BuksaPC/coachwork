@@ -1,3 +1,4 @@
+import { facePlacementAnchor } from '../../parts/face-placement';
 import { simulateCycle } from '../../engine/cycle';
 /** Runs inside the worker (or on the main thread as a fallback): builds cars and answers queries about the last build. */
 import { resolveGrillePlacement } from '../../parts/grille';
@@ -108,7 +109,8 @@ export class BuildHost {
       }
       case 'project': {
         const s = this.last?.car.body.surface;
-        const p = s?.project(req.p);
+        const a = s && req.face ? facePlacementAnchor(s, { face: req.face, horizontal: req.face === 'front' || req.face === 'rear' ? req.p[0] : req.p[1] - s.layout.frontAxleY, height: req.p[2] }) : null;
+        const p = req.face ? a && s ? s.pointAt(a.u, a.v) : null : s?.project(req.p);
         return { result: p && s ? { ...p, fixtureFrame: fixtureFrame(s, p.u, p.v) } : null, ms: 0, transfer: [] };
       }
       case 'package': {

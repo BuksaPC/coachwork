@@ -1,3 +1,4 @@
+import type { FixtureFace } from '../../parts/face-placement';
 import type { DetailedDyno } from '../../engine/cycle';
 /** Talks to the build worker; falls back to running the same host on the main thread if workers are unavailable. */
 import type { BodyHole, CarDesign, FixtureInstance, Values } from '../../core/design';
@@ -43,8 +44,8 @@ class MainBackend implements BuildBackend {
   async install(variantId: string, existing: FixtureInstance[]) {
     return (await this.call({ id: ++this.id, type: 'install', variantId, existing })).result as never;
   }
-  async project(p: Vec3) {
-    return (await this.call({ id: ++this.id, type: 'project', p })).result as never;
+  async project(p: Vec3, face?: FixtureFace) {
+    return (await this.call({ id: ++this.id, type: 'project', p, face })).result as never;
   }
   async packageMod(design: CarDesign, rev: number) {
     return (await this.call({ id: ++this.id, type: 'package', design, rev })).result as Uint8Array;
@@ -107,8 +108,8 @@ class WorkerBackend implements BuildBackend {
   async install(variantId: string, existing: FixtureInstance[]) {
     return (await this.call({ type: 'install', variantId, existing })).result as never;
   }
-  async project(p: Vec3) {
-    return (await this.call({ type: 'project', p })).result as never;
+  async project(p: Vec3, face?: FixtureFace) {
+    return (await this.call({ type: 'project', p, face })).result as never;
   }
   async packageMod(design: CarDesign, rev: number) {
     return (await this.call({ type: 'package', design, rev })).result as Uint8Array;
@@ -176,8 +177,8 @@ export class BuildService implements BuildBackend {
   install(variantId: string, existing: FixtureInstance[]) {
     return this.retry((b) => b.install(variantId, existing));
   }
-  project(p: Vec3) {
-    return this.retry((b) => b.project(p));
+  project(p: Vec3, face?: FixtureFace) {
+    return this.retry((b) => b.project(p, face));
   }
   packageMod(d: CarDesign, rev: number) {
     return this.retry((b) => b.packageMod(d, rev));
