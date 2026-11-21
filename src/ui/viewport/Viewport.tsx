@@ -97,6 +97,10 @@ export function Viewport() {
   }, [design, st.morph, st.axis, st.brush.symmetric, st.tab, st.sculptMode]);
 
   useEffect(() => {
+    sc.current?.lines.setState(design, st.lineEdit.id, st.tab === 'sculpt' && st.sculptMode === 'lines');
+  }, [design, st.lineEdit, st.tab, st.sculptMode]);
+
+  useEffect(() => {
     sc.current?.setSculptNavigation(st.tab === 'sculpt');
   }, [st.tab]);
 
@@ -128,6 +132,7 @@ export function Viewport() {
       )}
       {st.tab === 'sculpt' && st.sculptMode === 'morph' && <div class="vp-hint">Paint, box or lasso the visible shell. Shift adds · Ctrl/⌘ subtracts · Drag gizmo handles to morph · X/Y/Z lock axes · Right-drag orbits.</div>}
       {st.tab === 'sculpt' && st.sculptMode === 'pillars' && <div class="vp-hint">Drag a pillar handle in the view plane; press X, Y or Z to lock an axis{st.axis ? ` (locked: ${st.axis.toUpperCase()})` : ''}. Right-drag orbits.</div>}
+      {st.tab === 'sculpt' && st.sculptMode === 'lines' && <div class="vp-hint">{st.lineEdit.drawing ? 'Click on the body to add line points; Finish drawing or Escape to stop.' : 'Drag a gold line point to reshape the line. Right-drag orbits.'}</div>}
       {st.tab === 'fixtures' && st.placeMode && <div class="vp-hint">Place mode: click or drag on the body to move the selected fixture.</div>}
       {st.tab === 'panels' && st.holePlace && <div class="vp-hint">Click the body to place a {st.holePlace} hole.</div>}
       {st.tab === 'panels' && st.selection?.kind === 'hole' && !st.holePlace && <div class="vp-hint">Drag the highlighted hole outline to move it.</div>}
@@ -146,7 +151,7 @@ function Toggle({ k, label }: { k: 'wireframe' | 'cage' | 'xray' | 'wheels' | 'g
 
 function attachInteractions(scene: SceneController): () => void {
   const el = scene.renderer.domElement;
-  type Mode = 'select' | 'brush' | 'place' | 'cage-drag' | 'cage-box' | 'pillar-drag' | 'hole-drag' | 'hole-place' | 'morph-select';
+  type Mode = 'select' | 'brush' | 'place' | 'cage-drag' | 'cage-box' | 'pillar-drag' | 'hole-drag' | 'hole-place' | 'morph-select' | 'line-edit';
   let down: { x: number; y: number; mode: Mode; shift: boolean } | null = null;
   let moved = false;
   let last = { x: 0, y: 0 };
@@ -305,6 +310,9 @@ function attachInteractions(scene: SceneController): () => void {
     const s = ui.get();
     const t = e.target as HTMLElement;
     if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || t.isContentEditable) return;
+    if (s.tab === 'sculpt' && s.sculptMode === 'lines' && e.key === 'Escape') {
+      scene.lines.cancel(); down = null; scene.controls.enabled = true; ui.patch({ lineEdit: { ...s.lineEdit, drawing: false } });
+    }
     if (s.tab === 'sculpt' && (s.sculptMode === 'cage' || s.sculptMode === 'pillars' || s.sculptMode === 'morph') && !e.ctrlKey && !e.metaKey) {
       const k = e.key.toLowerCase();
       if (k === 'x' || k === 'y' || k === 'z') ui.patch({ axis: s.axis === k ? null : k });
@@ -325,7 +333,9 @@ function attachInteractions(scene: SceneController): () => void {
     moved = false;
     const s = ui.get();
     let mode: Mode = 'select';
-    if (e.button === 0 && s.tab === 'sculpt' && s.sculptMode === 'morph') {
+    if (e.button === 0 && s.tab === 'sculpt' && s.sculptMode === 'lines') {
+      if (scene.lines.down(e.clientX, e.clientY, s.lineEdit.drawing)) mode = 'line-edit';
+    } else if (e.button === 0 && s.tab === 'sculpt' && s.sculptMode === 'morph') {
       if (scene.morph.handlesPointer() || scene.morph.dragging) return;
       mode = 'morph-select';
       morphSelect = { ids: [...s.morph.ids], hits: new Set(), path: [[e.clientX, e.clientY]], tool: s.morph.tool, coarse: s.morph.coarse, op: e.ctrlKey || e.metaKey ? 'subtract' : e.shiftKey ? 'add' : 'replace' };
@@ -417,6 +427,7 @@ function attachInteractions(scene: SceneController): () => void {
       showPaintCursor(e.clientX, e.clientY);
     }
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) moved = true;
+    if (down?.mode === 'line-edit') scene.lines.move(e.clientX, e.clientY);
     if (down?.mode === 'place') void place(e.clientX, e.clientY);
     if (down?.mode === 'hole-drag') void runHoleDrag(e.clientX, e.clientY);
     if (down?.mode === 'brush' && stroke) {
@@ -463,6 +474,7 @@ function attachInteractions(scene: SceneController): () => void {
 
   const onUp = (e: PointerEvent) => {
     const d = down;
+    if (d?.mode === 'line-edit') scene.lines.up();
     if (d?.mode === 'morph-select' && morphSelect) {
       const ms = morphSelect;
       if (ms.tool === 'paint') paintMorph(e.clientX, e.clientY);
@@ -502,11 +514,12 @@ function attachInteractions(scene: SceneController): () => void {
     const previous = morphSelect;
     morphSelect = null; down = null; rubber.hidden = true; lasso.style.display = 'none';
     if (previous) ui.patch({ morph: { ...ui.get().morph, ids: previous.coarse === ui.get().morph.coarse ? previous.ids : [] } });
-    scene.morph.cancelDrag(); scene.controls.enabled = true;
+    scene.morph.cancelDrag(); scene.lines.cancel(); scene.controls.enabled = true;
   };
   const stopUiWatch = ui.subscribe(() => {
     const s = ui.get();
     if (s.tab !== 'sculpt' || s.sculptMode !== 'morph') lasso.style.display = 'none';
+    if (down?.mode === 'line-edit' && (s.tab !== 'sculpt' || s.sculptMode !== 'lines')) onCancel();
     if (morphSelect && (s.tab !== 'sculpt' || s.sculptMode !== 'morph' || s.morph.tool !== morphSelect.tool || s.morph.coarse !== morphSelect.coarse)) onCancel();
   });
   const stopDesignWatch = designStore.state.subscribe(() => { if (morphSelect) onCancel(); });

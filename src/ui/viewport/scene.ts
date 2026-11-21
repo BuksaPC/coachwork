@@ -1,3 +1,5 @@
+import { LineEditor } from './line-editor';
+import { designStore } from '../state/app';
 import * as THREE from 'three';
 import { MorphEditor } from './morph-editor';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -42,6 +44,7 @@ export class SceneController {
   readonly camera = new THREE.PerspectiveCamera(32, 1, 0.05, 200);
   readonly controls: OrbitControls;
   readonly morph: MorphEditor;
+  readonly lines: LineEditor;
   private morphPreview = false;
   private root = new THREE.Group();
   private meshes = new Map<string, THREE.Mesh>();
@@ -139,6 +142,10 @@ export class SceneController {
       this.morphPreview = active;
       this.refreshMaterials();
     });
+    this.lines = new LineEditor(this.scene, this.camera, this.renderer.domElement, designStore, () => { this.dirty = true; }, (active) => {
+      this.morphPreview = active;
+      this.refreshMaterials();
+    });
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -171,6 +178,7 @@ export class SceneController {
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.morph.dispose();
+    this.lines.dispose();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

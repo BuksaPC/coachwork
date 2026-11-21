@@ -379,6 +379,27 @@ export function buildCage(values: Values, wheels: Values): Cage {
   yds = Math.max(yds, yre + minGap[2]);
   if (yds > ytt - 0.01) warnings.push('Cabin does not fit in the body length');
 
+  // Pillars are independent offsets on the cabin solution, not a second set of window cuts.
+  // Apply after resolving cabin rake/length so A-top does not translate the entire cabin.
+  const rearPillar = tail === 'wagon' || tail === 'box' ? 'd' : 'c';
+  if (['a.base', 'a.top', 'c.base', 'c.top', ...(rearPillar === 'd' ? ['d.base', 'd.top'] : [])].some((id) => n(`pillars.${id}`) !== 0)) {
+    yc += n('pillars.a.base');
+    yh += n('pillars.a.top');
+    yre += n('pillars.c.top') + (rearPillar === 'd' ? n('pillars.d.top') : 0);
+    yds += n('pillars.c.base') + (rearPillar === 'd' ? n('pillars.d.base') : 0);
+    const requestedPins = [yc, yh, yre, yds];
+    yds = Math.min(yds, ytt - minGap[3]);
+    yre = Math.min(yre, yds - minGap[2]);
+    yh = Math.min(yh, yre - minGap[1]);
+    yc = Math.min(yc, yh - minGap[0]);
+    yc = Math.max(yc, yLow[3] + 0.12);
+    yh = Math.max(yh, yc + minGap[0]);
+    yre = Math.max(yre, yh + minGap[1]);
+    yds = Math.max(yds, yre + minGap[2]);
+
+    if ([yc, yh, yre, yds].some((pin, i) => Math.abs(pin - requestedPins[i]) > 1e-6)) warnings.push('Pillar offsets reached the cabin/deck limits; greenhouse pins kept ordered.');
+  }
+
   const yUp: number[] = new Array(NS).fill(0);
   const pinIdx = [3, ST.cowl, ST.header, ST.roofEnd, ST.deckStart, ST.tailTop];
   const pinY = [yLow[3], yc, yh, yre, yds, ytt];
@@ -763,6 +784,28 @@ export function buildCage(values: Values, wheels: Values): Cage {
         pos[o + 1] = p.y;
         pos[o + 2] = p.z;
       }
+    }
+  }
+
+  // One-sided advanced trims use the same pinned stations and feather through the roof centre.
+  // Lower wheel-pinned rows remain untouched; global cabin sliders still supply the base shape.
+  if (Object.entries(P).some(([id, value]) => /^pillars\.[acd]\.(base|top)[LR]$/.test(id) && value !== 0)) {
+    for (let station = 3; station <= ST.tailTop; station++) for (let m = 0; m < RING; m++) {
+      const { k, side } = rowOf(m);
+      if (k < ROW.belt) continue;
+      const top = clamp((k - ROW.glassBase) / (ROW.rail - ROW.glassBase), 0, 1);
+      const upper = clamp((k - ROW.belt) / (ROW.glassBase - ROW.belt), 0, 1);
+      const sample = (suffix: string) => {
+        const a = lerp(n(`pillars.a.base${suffix}`), n(`pillars.a.top${suffix}`), top);
+        const r = lerp(n(`pillars.c.base${suffix}`) + (rearPillar === 'd' ? n(`pillars.d.base${suffix}`) : 0), n(`pillars.c.top${suffix}`) + (rearPillar === 'd' ? n(`pillars.d.top${suffix}`) : 0), top);
+        const start = lerp(ST.cowl, ST.header, top), end = lerp(ST.deckStart, ST.roofEnd, top);
+        if (station < start) return a * clamp((station - 3) / (start - 3), 0, 1);
+        if (station > end) return r * clamp((ST.tailTop - station) / (ST.tailTop - end), 0, 1);
+        return lerp(a, r, (station - start) / Math.max(1, end - start));
+      };
+      const l = sample('L'), r = sample('R');
+      const centreBlend = clamp((k - ROW.rail) / (ROW.roof - ROW.rail), 0, 1);
+      pos[(station * RING + m) * 3 + 1] += upper * lerp(side < 0 ? r : l, (l + r) / 2, centreBlend);
     }
   }
 

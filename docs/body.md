@@ -319,3 +319,48 @@ default it adds the parts module's wheels, default fixtures and interior.
   plates at u = 0/1, v = 0 on the lower lip) sit at odd spots. Placing fixtures with `surface.project`/`raycast`
   from layout points would fix that on the parts side.
 * Wheel size comes from the design's wheel values; open-wheel new-car starters also initialise those values.
+
+## Greenhouse-driving pillars
+
+Pillar offsets are added **after the cabin solution has resolved its pins**. A base offsets `ST.cowl`, A top
+`ST.header`; C base/top offset `ST.deckStart`/`ST.roofEnd`. Wagon/box tails also add D offsets to those rear
+pins, so either rear-pillar control reshapes the rear greenhouse. Cabin position, roof length and glass-angle
+sliders remain the underlying proportions, not values overwritten by a handle drag. The existing ordered-pin
+constraints remain; reaching a cabin/deck limit emits a warning rather than folding the greenhouse.
+The fixed station/row roles and sculpt topology do not change. Upper rows follow the new plan, while the
+wheel-pinned lower rows stay fixed. Windscreen and rear panes read the resolved pins without applying offsets twice.
+
+Advanced L/R A/C/D trims feather independently through the upper cage to the roof centre. Door/glass boundaries
+query the respective side of the surface and include its trim. A/C/D thickness narrows the corresponding glass
+opening; B thickness widens the painted strip between side panes, including two-door quarter windows. B base/top
+move the door/window divider together on two- and four-door bodies. Pillarless keeps its narrow adjoining-pane seam.
+`movePillar` still writes exactly the same parameters as the sliders; A/C/D handles sample their moving cage roles
+rather than adding the same offset a second time. Existing saved files need no migration.
+
+## Editable body lines
+
+`CarDesign.body.lines?: BodyLine[]` is an optional, JSON-only layer evaluated after base sculpt and morphs, before
+wheel clearance and open-wheel tub constraints. It is never baked into sculpt. Each line stores `id`, `name`,
+`points: [u,v][]`, `type: ridge | groove | step | swage`, signed `depth` in metres, physical `width` in metres,
+`sharpness` (0–1), `falloff` (0.2–4), `mirror` and `visible`. Old files omit the field; loading validates finite
+points, clamps parameters and filters duplicate ids. Preview and export evaluate the same layer at their own grid
+resolution, retaining editable UV anchors through wheelbase, cabin and sculpt changes.
+
+Lines are polylines in the periodic surface domain. Each segment uses the local surface metric for a compact
+normal-displacement profile: ridge raises, groove sinks, step has opposing shoulders, swage has a double-line
+profile. Negative depth reverses the effect. Lines add independently; mirrored copies use a nearest-segment union
+within one line so a centreline is not applied twice. Reflection preserves the sign of step/swage profiles.
+Quick presets cover side character, hood centre, hood bulge edges, shoulder, fender and door swage lines.
+
+The viewport caches the unlined, sculpted level-2 shape during a point drag. Only the line field and a shaded shell
+proxy update once per animation frame; full panels/paint rebuild in the usual worker after one release commit.
+Escape, pointer cancellation, a tool change or a stale design discards the preview. UV fields and point deletion
+also provide precise editing. The overlay samples each UV segment along the surface rather than drawing a straight
+world-space chord. Widths below the grid spacing (roughly 3 cm in preview) may be poorly resolved; the 20 mm input
+minimum is not a guarantee of sub-grid detail. Segment metric distances are a local approximation, not a geodesic
+solver on strongly sheared surfaces.
+
+`tests/body-ux.test.ts` checks pin and outer-surface displacement, thickness, catalogue assets, body-only replacement,
+line presets, mirror/sign/additivity, slider following, persistence and export lint/settle/drop.
+`tests/ui-line-editor.test.ts` drives the actual three.js line adapter headlessly for surface placement, frame
+throttling, one-step history, cancellation and stale-release rejection.

@@ -113,3 +113,28 @@ recap and spec sheet: render, dimensions, mass, engine, drivetrain, suspension, 
 Print / save as PDF (`window.print()`, the `@media print` block in `styles.css` hides everything but the sheet), download
 the preview PNG, copy a plain-text spec sheet. Charts live in `components/handling-charts.tsx` (separate from `charts.tsx`)
 and are pure functions of an `Analysis` from `src/analysis`; `useAnalysis(car)` memoises the analysis (about 10 ms) per build.
+## Body silhouette gallery
+
+**New car** opens a native modal gallery, replacing the text menu. The same `BodyGallery` is available from
+**Body → Change body type**. All 25 `BODY_TYPES` have a compact rendered tile, label and description, grouped as
+Cars, Sports, Utility/Trucks, Open-wheel and Special. Hover or keyboard focus updates a sticky larger preview;
+Escape/Close dismisses and the native dialog supplies focus containment. Small screens use two columns without
+the enlarged pane. PNGs in `public/body-types/` are generated once with the Node software rasteriser, not on hover:
+`npm run thumbnails:body` rebuilds all 320×180 files (each below 30 KB). It starts no browser or listening server.
+
+Changing an existing body asks for confirmation and creates one undo step. It applies only the body preset and
+body-style metadata, clearing old sculpt, morphs, selections, lines, holes, custom cuts and removed panels. Engine
+variants, active engine, wheels, chassis, drivetrain, paint, interior and installed fixtures are retained. Existing
+fixtures keep their surface anchors and therefore follow the replacement shell; review their fit after switching.
+
+## Sculpt → Lines
+
+`BodyLines.tsx`, `state/line-ops.ts` and `viewport/line-editor.ts` own the editable feature-line UI. **Draw new line**
+starts an empty line; click the surface to append UV points, then **Finish drawing** or Escape. Select a line and
+drag its gold points, or edit/delete individual UV points numerically. Right-drag still orbits. The list supports
+show/hide, selection, rename and delete; quick presets create editable geometry, not permanent baked stamps.
+Per-line controls expose ridge/groove/step/swage, signed depth (mm), width (mm), sharpness, falloff and L/R mirror.
+Lines have their own mirror setting rather than inheriting the brush toggle. Hidden lines remain saved but do not
+reshape the shell. A drag is a transient, frame-throttled preview and one undo commit on release; Escape and pointer
+cancellation restore the original. Changed/deleted/reloaded designs reject stale releases. The final build continues
+through the standard worker and export pipeline. Browser/BeamNG visual verification is separate from headless tests.

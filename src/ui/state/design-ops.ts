@@ -133,3 +133,10 @@ export function duplicateHole(design: CarDesign, id: string): { design: CarDesig
 export function removeHole(design: CarDesign, id: string): CarDesign {
   return { ...design, body: { ...design.body, holes: design.body.holes.filter((h) => h.id !== id) } };
 }
+
+/** Body-only preset replacement. Mechanical systems, fixtures and paint retain their identities. */
+export function changeBodyType(design: CarDesign, template: string): CarDesign {
+  if (!bodyMod.BODY_TYPES.some((b) => b.id === template)) return design;
+  return { ...design, meta: { ...design.meta, bodyStyle: bodyMod.BODY_TYPES.find((b) => b.id === template)!.label },
+    body: { ...design.body, template, values: bodyMod.bodyPreset(template), sculpt: { topology: design.body.sculpt.topology, offsets: {} }, cuts: [], removedPanels: [], holes: [], selections: [], morphs: [], lines: [] } };
+}

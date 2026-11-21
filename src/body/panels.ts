@@ -157,20 +157,28 @@ interface DoorSpan {
   yRearTop: number;
 }
 
+/** Common pillar offsets are already in the cage pins; only asymmetric trims are added here. */
+function sidePins(info: CageInfo, side: 'L' | 'R') {
+  const n = (id: string) => num(info.values, `pillars.${id}${side}`);
+  const d = info.tail === 'wagon' || info.tail === 'box';
+  return { ...info.pins, cowl: info.pins.cowl + n('a.base'), header: info.pins.header + n('a.top'),
+    roofEnd: info.pins.roofEnd + n('c.top') + (d ? n('d.top') : 0), deckStart: info.pins.deckStart + n('c.base') + (d ? n('d.base') : 0) };
+}
+
 /** Positions (metres) of doors, pillars and windows along the car. */
-function sideLayout(info: CageInfo) {
+function sideLayout(info: CageInfo, side: 'L' | 'R' = 'L') {
   const P = info.values;
-  const n = (id: string) => num(P, id);
+  const n = (id: string) => num(P, id) + (id.startsWith('pillars.') ? num(P, `${id}${side}`) : 0);
   const [aF, aR] = info.arches;
-  const pins = info.pins;
+  const pins = sidePins(info, side);
   const doors = str(P, 'layout.doors');
   const open = info.open;
   // side window (DLO) span
-  const dloFront = pins.cowl + n('pillars.a.base');
-  const dloFrontTop = pins.header + n('pillars.a.top');
+  const dloFront = pins.cowl;
+  const dloFrontTop = pins.header;
   const cpw = Math.max(0.005, n('cabin.cPillarWidth') + n('pillars.c.thickness'));
-  const dloRearTop = (open ? pins.roofEnd : Math.max(pins.header + 0.2, pins.roofEnd - cpw * 0.6)) + n('pillars.c.top');
-  const dloRearBottom = (open ? pins.roofEnd : clamp(pins.roofEnd - cpw + 0.55 * (pins.deckStart - pins.roofEnd), dloRearTop - 0.25, pins.deckStart - cpw * 0.7)) + n('pillars.c.base');
+  const dloRearTop = open ? pins.roofEnd : Math.max(pins.header + 0.2, pins.roofEnd - cpw * 0.6);
+  const dloRearBottom = open ? pins.roofEnd : clamp(pins.roofEnd - cpw + 0.55 * (pins.deckStart - pins.roofEnd), dloRearTop - 0.25, pins.deckStart - cpw * 0.7);
   const yDF = Math.max(aF.y + aF.ra + 0.1, pins.cowl + 0.04) + n('panels.doorFront');
   const yDFTop = yDF + n('pillars.a.top') - n('pillars.a.base');
   const archRearFront = aR.y - aR.ra - 0.07;
@@ -180,8 +188,8 @@ function sideLayout(info: CageInfo) {
   let bPillar = 0;
   if (doors === '2') {
     const len = clamp(1.12 * (n('size.length') / 4.45) + 0.05, 0.8, 1.6);
-    const yR = Math.min(yDF + len, archRearFront, dloRearBottom + 0.12) + n('panels.doorRear');
-    spans.push({ id: 'door_F', yFront: yDF, yFrontTop: yDFTop, yRear: yR, yRearTop: Math.min(yR + 0.02 + n('pillars.b.top'), dloRearTop + 0.08) });
+    const yR = Math.min(yDF + len, archRearFront, dloRearBottom + 0.12) + n('panels.doorRear') + n('pillars.b.base');
+    spans.push({ id: 'door_F', yFront: yDF, yFrontTop: yDFTop, yRear: yR, yRearTop: Math.min(yR + 0.02 + n('pillars.b.top') - n('pillars.b.base'), dloRearTop + 0.08) });
     bPillar = yR;
   } else if (doors === '4') {
     const yB = lerp(yDF, Math.min(dloRearBottom, archRearFront), n('cabin.bPillar')) + n('pillars.b.base');
@@ -203,7 +211,8 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
   const gap = n('details.panelGap');
   const flange = n('details.flangeDepth');
   const frameless = bool(P, 'panels.frameless') || open;
-  const side = sideLayout(info);
+  const sides = { L: sideLayout(info, 'L'), R: sideLayout(info, 'R') };
+  const side = sides.L;
   const vb = lerp(Vk(ROW.lip), Vk(ROW.rocker), 0.35 + 0.55 * n('panels.doorBottom'));
   const vTopDoor = frameless ? Vm(ROW.belt, 0.75) : Vm(ROW.glassMid, 0.82);
   const vHoodSide = Vm(ROW.belt, 0.4);
@@ -320,24 +329,23 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
   }
   // doors
   const doorHinge: PanelCut['hinge'] = hingeDoor === 'gullwing' ? 'gullwing' : hingeDoor === 'scissor' ? 'scissor' : 'front';
-  for (const d of side.spans) {
+  for (const sideId of ['L', 'R'] as const) for (const d of sides[sideId].spans) {
     const vsF = sampleV(vb, vTopDoor, 22);
     const front: UV[] = vsF.map((v) => {
       const t = clamp((v - Vk(ROW.belt)) / Math.max(1e-6, vTopDoor - Vk(ROW.belt)), 0, 1);
-      return [probe.uAtY(v, lerp(d.yFront, d.yFrontTop, t)), v];
+      return [probe.uAtY(sideId === 'L' ? v : 1 - v, lerp(d.yFront, d.yFrontTop, t)), v];
     });
     const rear: UV[] = vsF
       .map((v) => {
         const t = clamp((v - Vk(ROW.belt)) / Math.max(1e-6, vTopDoor - Vk(ROW.belt)), 0, 1);
-        return [probe.uAtY(v, lerp(d.yRear, d.yRearTop, t)), v] as UV;
+        return [probe.uAtY(sideId === 'L' ? v : 1 - v, lerp(d.yRear, d.yRearTop, t)), v] as UV;
       })
       .reverse();
     // counter-clockwise: bottom front -> bottom rear -> up the rear edge -> top front -> down the front edge
     const ccw: UV[] = [front[0], ...rear.slice().reverse(), ...front.slice(1).reverse()];
     const fixed = ccw.filter((p, i) => i === 0 || Math.hypot(p[0] - ccw[i - 1][0], p[1] - ccw[i - 1][1]) > 1e-6);
     const left = chamfer(fixed, 0.004);
-    cuts.push({ id: `${d.id}L`, kind: 'door', side: 'L', loop: left, hinge: doorHinge, gap });
-    cuts.push({ id: `${d.id}R`, kind: 'door', side: 'R', loop: mirrorLoop(left), hinge: doorHinge, gap });
+    cuts.push({ id: `${d.id}${sideId}`, kind: 'door', side: sideId, loop: sideId === 'L' ? left : mirrorLoop(left), hinge: doorHinge, gap });
   }
   // Open-wheel tubs have no shell fender panels. Cycle fenders are separate meshes.
   if (!info.openWheels) {
@@ -369,10 +377,11 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
   const vRail = Vk(ROW.rail);
   // windscreen
   {
-    const fAp = clamp(apw / 0.22, 0.12, 0.9);
-    const vL = lerp(vRail, Vk(ROW.roofSide), fAp);
-    const u0 = probe.uAtY(vL, info.pins.cowl + n('pillars.a.base')),
-      u1 = probe.uAtY(vL, info.pins.header + n('pillars.a.top'));
+    const vl = (side: 'L' | 'R') => lerp(vRail, Vk(ROW.roofSide), clamp((apw + n(`pillars.a.thickness${side}`)) / 0.22, 0.12, 0.9));
+    const vL = vl('L'), vR = 1 - vl('R');
+    const leftPins = sidePins(info, 'L'), rightPins = sidePins(info, 'R');
+    const u0 = probe.uAtY(vL, leftPins.cowl), u1 = probe.uAtY(vL, leftPins.header);
+    const u0R = probe.uAtY(vR, rightPins.cowl), u1R = probe.uAtY(vR, rightPins.header);
     holes.push({
       name: 'glass_windscreen',
       region: {
@@ -381,8 +390,8 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
             [
               [u0, vL],
               [u1, vL],
-              [u1, 1 - vL],
-              [u0, 1 - vL]
+              [u1R, vR],
+              [u0R, vR]
             ],
             0.008
           )
@@ -401,49 +410,47 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
         region: { loops: [chamfer([[Um(ST.roofEnd, 0.2), vL], [Um(ST.roofEnd, 0.8), vL], [Um(ST.roofEnd, 0.8), 1 - vL], [Um(ST.roofEnd, 0.2), 1 - vL]], 0.003)] }
       });
     } else {
-      const fC = clamp(cpw / 0.4, 0.15, 0.85);
-      const vL = lerp(vRail, Vk(ROW.roofSide), fC * 0.8);
       const rearPillar = dPillar ? 'd' : 'c';
-      const u0 = probe.uAtY(vL, info.pins.roofEnd + n(`pillars.${rearPillar}.top`)),
-        u1 = probe.uAtY(vL, info.pins.deckStart + n(`pillars.${rearPillar}.base`));
-      holes.push({ name: 'glass_rear', region: { loops: [chamfer([[u0, vL], [u1, vL], [u1, 1 - vL], [u0, 1 - vL]], 0.008)] } });
+      const vl = (side: 'L' | 'R') => lerp(vRail, Vk(ROW.roofSide), clamp((cpw + n(`pillars.${rearPillar}.thickness${side}`)) / 0.4, 0.15, 0.85) * 0.8);
+      const vL = vl('L'), vR = 1 - vl('R');
+      const leftPins = sidePins(info, 'L'), rightPins = sidePins(info, 'R');
+      const u0 = probe.uAtY(vL, leftPins.roofEnd), u1 = probe.uAtY(vL, leftPins.deckStart);
+      const u0R = probe.uAtY(vR, rightPins.roofEnd), u1R = probe.uAtY(vR, rightPins.deckStart);
+      holes.push({ name: 'glass_rear', region: { loops: [chamfer([[u0, vL], [u1, vL], [u1R, vR], [u0R, vR]], 0.008)] } });
     }
     // side windows: split by the door spans
     const vbG = Vm(ROW.glassBase, 0.22);
     const vtG = Vm(ROW.glassMid, 0.62);
     const vsG = sampleV(vbG, vtG, 10);
-    const edge = (y0: number, y1: number): UV[] => vsG.map((v, i) => [probe.uAtY(v, lerp(y0, y1, i / (vsG.length - 1))), v]);
-    const win = (name: string, yF0: number, yF1: number, yR0: number, yR1: number, doorOf?: string) => {
-      const fr = edge(yF0, yF1);
-      const rr = edge(yR0, yR1);
-      // ccw: bottom-front, bottom-rear, up the rear edge, back along the top, down the front edge
-      const ccw: UV[] = [fr[0], ...rr, ...fr.slice(1).reverse()];
-      if (rr[0][0] - fr[0][0] < 0.004 && rr[rr.length - 1][0] - fr[fr.length - 1][0] < 0.004) return;
-      holes.push({ name, region: { loops: [chamfer(ccw, 0.005)] }, doorOf });
-    };
-    const frame = bool(P, 'pillars.bPillarless') ? 0.004 : 0.035;
-    const doorsL = cuts2.filter((c) => c.kind === 'door' && c.side === 'L');
-    const fDoor = side.spans[0];
-    const rDoor = side.spans[1];
-    const yFront0 = side.dloFront + 0.02;
-    const qw = bool(P, 'cabin.quarterWindow');
-    if (fDoor) {
-      const yB = fDoor.yRear - frame;
-      win('glass_side_FL', Math.max(yFront0, fDoor.yFront + frame), side.dloFrontTop + 0.01, yB, Math.min(fDoor.yRearTop - frame, side.dloRearTop), doorsL[0]?.id);
-      if (rDoor) {
-        win('glass_side_RL', rDoor.yFront + frame, rDoor.yFrontTop + frame, Math.min(rDoor.yRear - frame, side.dloRearBottom), Math.min(rDoor.yRearTop - frame, side.dloRearTop), doorsL[1]?.id);
-        if (qw && side.dloRearBottom - rDoor.yRear > 0.12) win('glass_quarter_L', rDoor.yRear + frame, rDoor.yRearTop + frame, side.dloRearBottom, side.dloRearTop);
-      } else if (qw) {
-        win('glass_quarter_L', fDoor.yRear + side.bpw, Math.min(fDoor.yRearTop, side.dloRearTop - 0.15) + side.bpw, side.dloRearBottom, side.dloRearTop);
+    for (const sideId of ['L', 'R'] as const) {
+      const side = sides[sideId];
+      const edge = (y0: number, y1: number): UV[] => vsG.map((v, i) => [probe.uAtY(sideId === 'L' ? v : 1 - v, lerp(y0, y1, i / (vsG.length - 1))), v]);
+      const win = (name: string, yF0: number, yF1: number, yR0: number, yR1: number, doorOf?: string) => {
+        const fr = edge(yF0, yF1);
+        const rr = edge(yR0, yR1);
+        // ccw: bottom-front, bottom-rear, up the rear edge, back along the top, down the front edge
+        const ccw: UV[] = [fr[0], ...rr, ...fr.slice(1).reverse()];
+        if (rr[0][0] - fr[0][0] < 0.004 && rr[rr.length - 1][0] - fr[fr.length - 1][0] < 0.004) return;
+        holes.push({ name: name.slice(0, -1) + sideId, region: { loops: [sideId === 'L' ? chamfer(ccw, 0.005) : mirrorLoop(chamfer(ccw, 0.005))] }, doorOf });
+      };
+      const frame = bool(P, 'pillars.bPillarless') ? 0.004 : Math.max(0.004, 0.035 + (n('pillars.b.thickness') + n(`pillars.b.thickness${sideId}`)) / 2);
+      const doorsL = cuts2.filter((c) => c.kind === 'door' && c.side === sideId);
+      const fDoor = side.spans[0];
+      const rDoor = side.spans[1];
+      const yFront0 = side.dloFront + 0.02;
+      const qw = bool(P, 'cabin.quarterWindow');
+      if (fDoor) {
+        const yB = fDoor.yRear - frame;
+        win('glass_side_FL', Math.max(yFront0, fDoor.yFront + frame), side.dloFrontTop + 0.01, yB, Math.min(fDoor.yRearTop - frame, side.dloRearTop), doorsL[0]?.id);
+        if (rDoor) {
+          win('glass_side_RL', rDoor.yFront + frame, rDoor.yFrontTop + frame, Math.min(rDoor.yRear - frame, side.dloRearBottom), Math.min(rDoor.yRearTop - frame, side.dloRearTop), doorsL[1]?.id);
+          if (qw && side.dloRearBottom - rDoor.yRear > 0.12) win('glass_quarter_L', rDoor.yRear + frame, rDoor.yRearTop + frame, side.dloRearBottom, side.dloRearTop);
+        } else if (qw) {
+          win('glass_quarter_L', fDoor.yRear + side.bpw, Math.min(fDoor.yRearTop, side.dloRearTop - 0.15) + side.bpw, side.dloRearBottom, side.dloRearTop);
+        }
+      } else {
+        win('glass_side_L', yFront0, side.dloFront + 0.01, side.dloRearBottom, side.dloRearTop);
       }
-    } else {
-      win('glass_side_L', yFront0, side.dloFront + 0.01, side.dloRearBottom, side.dloRearTop);
-    }
-    // mirror side windows
-    const leftWins = holes.filter((h) => h.name.endsWith('L') && h.name.startsWith('glass_'));
-    for (const h of leftWins) {
-      const loops = (h.region as { loops: UV[][] }).loops.map(mirrorLoop);
-      holes.push({ name: h.name.slice(0, -1) + 'R', region: { loops }, doorOf: h.doorOf ? h.doorOf.slice(0, -1) + 'R' : undefined });
     }
   }
   const glassMat: MaterialId = 'glass';

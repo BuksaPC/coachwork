@@ -32,6 +32,8 @@ export interface CarDesign {
     selections?: SavedBodySelection[];
     /** Additive local-frame morphs; the sculpt field above remains the base layer. */
     morphs?: BodyMorph[];
+    /** Editable surface-anchored feature lines; evaluated after sculpt/morphs. */
+    lines?: BodyLine[];
     /** Panel cut lines; empty = the template's default panels. */
     cuts: PanelCut[];
     /** Ids of panels (PanelInfo.id / PanelCut.id, e.g. 'hood', 'door_FL') removed completely: no mesh, no BeamNG part. */
@@ -142,4 +144,18 @@ export interface BodyMorph {
   name: string;
   value: number; // -1..1
   layer: SculptLayer;
+}
+
+export interface BodyLine {
+  id: string;
+  name: string;
+  points: [number, number][];
+  type: 'ridge' | 'groove' | 'step' | 'swage';
+  /** Signed metres; positive ridge raises, positive groove sinks. */
+  depth: number;
+  width: number;
+  sharpness: number;
+  falloff: number;
+  mirror: boolean;
+  visible: boolean;
 }

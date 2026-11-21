@@ -1,3 +1,4 @@
+import { normalizeLines } from '../body/lines';
 /**
  * Builds everything from a CarDesign: body, engines, wheels, fixtures, interior, BeamNG structure.
  * Pure and synchronous so it can run in a Web Worker or a Node test.
@@ -112,6 +113,7 @@ export function normalizeDesign(input: unknown): CarDesign {
       cuts: Array.isArray(d.body?.cuts) ? d.body.cuts : [],
       removedPanels: Array.isArray(d.body?.removedPanels) ? d.body.removedPanels.filter((x): x is string => typeof x === 'string') : [],
       holes: Array.isArray(d.body?.holes) ? d.body.holes : [],
+      ...(d.body?.lines !== undefined ? { lines: normalizeLines(d.body.lines) } : {}),
       ...(d.body?.selections !== undefined ? { selections: normalizeSelections(d.body.selections) } : {}),
       ...(d.body?.morphs !== undefined ? { morphs: normalizeMorphs(d.body.morphs) } : {})
     },

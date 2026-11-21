@@ -41,7 +41,8 @@ export interface UiState {
   placeMode: boolean;
   hoverFixture: string | null;
   fixtureCategory: string | null;
-  sculptMode: 'brush' | 'cage' | 'pillars' | 'morph';
+  sculptMode: 'brush' | 'cage' | 'pillars' | 'morph' | 'lines';
+  lineEdit: { id: string | null; drawing: boolean };
   morph: { ids: number[]; coarse: boolean; tool: SelectionTool; radius: number; falloff: number; curve: FalloffCurve; transform: MorphTransform['kind'] };
   lastMorph: { before: SculptLayer; after: SculptLayer } | null;
   cageSel: number[];
@@ -66,6 +67,7 @@ export const ui = new Store<UiState>({
   hoverFixture: null,
   fixtureCategory: null,
   sculptMode: 'brush',
+  lineEdit: { id: null, drawing: false },
   cageSel: [],
   morph: { ids: [], coarse: false, tool: 'paint', radius: 32, falloff: 0.25, curve: 'smooth', transform: 'translate' },
   lastMorph: null,

@@ -1,3 +1,4 @@
+import { applyBodyLines } from './lines';
 /**
  * Shape pipeline: sliders -> cage -> Catmull-Clark -> sculpt offsets -> wheel clearance -> final grid.
  */
@@ -157,6 +158,8 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
       }
     }
   }
+  const params = lineParams(level);
+  if (design.body.lines?.length && applyBodyLines({ U, V, pos, nrm: gridNormals(pos, U, V), us: params.us, vs: params.vs }, design.body.lines)) sculptApplied = true;
   if (cage.info.openWheels) constrainTub(pos, tubHalfWidth(cage.info.values, design.wheels));
   // Local orientation reversals are a conservative fold / self-intersection warning, not a solid validator.
   if (sculptApplied) {

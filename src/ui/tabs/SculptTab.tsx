@@ -1,3 +1,4 @@
+import { BodyLines } from './BodyLines';
 import { SelectMorph } from './SelectMorph';
 import { bodyParamDefs, type BrushKind } from '../../body';
 import { ValuesPanel } from '../components/ValuesPanel';
@@ -23,13 +24,14 @@ export function SculptTab() {
   return (
     <div class="stack sculpt-tools" data-testid="sculpt-tab">
       <div class="seg sculpt-modes" role="radiogroup" aria-label="Sculpt mode">
-        {(['brush', 'cage', 'pillars', 'morph'] as const).map((m) => (
+        {(['brush', 'cage', 'pillars', 'morph', 'lines'] as const).map((m) => (
           <button key={m} role="radio" aria-checked={mode === m} class={mode === m ? 'on' : ''} onClick={() => ui.patch({ sculptMode: m, axis: null })}>
-            {m === 'brush' ? 'Brush' : m === 'cage' ? 'Cage points' : m === 'pillars' ? 'Pillars' : 'Select & Morph'}
+            {m === 'brush' ? 'Brush' : m === 'cage' ? 'Cage points' : m === 'pillars' ? 'Pillars' : m === 'morph' ? 'Select & Morph' : 'Lines'}
           </button>
         ))}
       </div>
       {mode === 'morph' && <SelectMorph />}
+      {mode === 'lines' && <BodyLines />}
       {mode === 'cage' && (
         <div class="selected-box" data-testid="cage-tools">
           <span class="muted">{cageSel.length} point{cageSel.length === 1 ? '' : 's'} selected. Moves are applied as sculpt offsets.</span>
@@ -67,7 +69,7 @@ export function SculptTab() {
           </button>
         ))}
       </div>
-      <div class="param" hidden={mode === 'pillars' || mode === 'morph'}>
+      <div class="param" hidden={mode === 'pillars' || mode === 'morph' || mode === 'lines'}>
         <div class="param-head"><label class="param-label" for="br-r">Radius</label></div>
         <div class="num">
           <input id="br-r" class="slider" type="range" min={0.04} max={1.2} step={0.01} value={b.radius} onInput={(e) => set({ radius: +(e.target as HTMLInputElement).value })} />
@@ -81,9 +83,9 @@ export function SculptTab() {
           <span class="numeric mono ro">{Math.round(b.strength * 100)}</span><span class="unit mono">%</span>
         </div>
       </div>
-      <label class="check"><input type="checkbox" checked={b.symmetric} onChange={(e) => set({ symmetric: (e.target as HTMLInputElement).checked })} /> Symmetry (mirror left and right)</label>
+      <label class="check" hidden={mode === 'lines'}><input type="checkbox" checked={b.symmetric} onChange={(e) => set({ symmetric: (e.target as HTMLInputElement).checked })} /> Symmetry (mirror left and right)</label>
       {mode === 'brush' && <label class="check"><input type="checkbox" checked={b.invert} onChange={(e) => set({ invert: (e.target as HTMLInputElement).checked })} /> Invert (or hold Alt)</label>}
-      <div class="row-actions" hidden={mode === 'pillars' || mode === 'morph'}>
+      <div class="row-actions" hidden={mode === 'pillars' || mode === 'morph' || mode === 'lines'}>
         <button class="btn" disabled={sculptCount === 0} onClick={() => designStore.update((d) => ({ ...d, body: { ...d.body, sculpt: { topology: d.body.sculpt.topology, offsets: {} } } }))}>
           Clear sculpt
         </button>

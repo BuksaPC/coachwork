@@ -3,7 +3,7 @@
 Turns a `BuiltCar` into a BeamNG.drive mod: `.dae`, `main.materials.json`, preview PNGs, zip / unpacked folder, plus an OBJ export for Blender.
 
 ## API
-`writeCollada(meshes, {materialPrefix, paint?})`, `writeMaterials(built)`, `modFiles(built)`, `packageMod(built)`, `writeModToDirectory(dir, built)`, `writeObj(meshes, paint?)` -> `{obj, mtl}`, `renderPreview(built, w=400, h=192)` -> PNG bytes, `setDeflate(fn)` (plug node:zlib / CompressionStream-based compressor; default is stored blocks), `exportMeshes`, `validateFlexbodies`, `usedMaterials`.
+`writeCollada(meshes, {materialPrefix, paint?})`, `writeMaterials(built)`, `modFiles(built)`, `packageMod(built)`, `writeModToDirectory(dir, built)`, `writeObj(meshes, paint?)` -> `{obj, mtl}`, `renderPreview(built, w=400, h=192, view?: [x,y,z])` -> PNG bytes, `setDeflate(fn)` (plug node:zlib / CompressionStream-based compressor; default is stored blocks), `exportMeshes`, `validateFlexbodies`, `usedMaterials`.
 
 ## Mod layout
 Files are keyed `vehicles/<vehicleId>/...`: `<id>.dae` (all meshes incl. inactive engine variants), `main.materials.json`, `default.png`, `<config>.png` for each `<config>.pc`, plus all `built.vehicle.files` (jbeam, .pc, info*.json). Unpacked mods: the user picks `<BeamNG user folder>/mods/unpacked/<modname>`; we write `vehicles/<id>/...` inside it (same tree as the zip).
@@ -40,3 +40,11 @@ Files are keyed `vehicles/<vehicleId>/...`: `<id>.dae` (all meshes incl. inactiv
 
 ## Limitations
 No textures (colours/factors only), UV set 1 not written, no LODs, no .cdae pre-conversion, previews are a basic rasteriser, PNG is uncompressed unless `setDeflate` is used, BeamNG not available here so nothing is verified in game.
+
+## Body-gallery thumbnails
+
+`npm run thumbnails:body` uses `scripts/generate-body-thumbnails.ts` and the existing `renderPreview` software
+rasteriser with a fixed front-left view. It renders all new-car presets to committed `public/body-types/*.png`
+assets at 320×180 and plugs in Node zlib compression to keep every image under 30 KB. The Node resolver in
+`scripts/body-node.mjs` loads extensionless TypeScript and stubs the browser-only AudioWorklet URL; no browser,
+listening Vite server, screenshot service or scratch bundle is involved. This does not alter mod preview defaults.

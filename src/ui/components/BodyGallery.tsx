@@ -1,0 +1,17 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { BODY_TYPES } from '../../body';
+import { BODY_GALLERY, BODY_GROUPS } from './body-gallery-data';
+
+export function BodyGallery({ title, current, onChoose, onClose }: { title: string; current?: string; onChoose: (id: string) => void; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [preview, setPreview] = useState(BODY_TYPES.some((b) => b.id === current) ? current! : 'coupe');
+  useEffect(() => { dialog.current?.showModal(); return () => dialog.current?.close(); }, []);
+  const selected = BODY_TYPES.find((b) => b.id === preview)!;
+  return <dialog ref={dialog} class="body-gallery" aria-label={title} onCancel={onClose} onClick={(e) => { if (e.target === dialog.current) onClose(); }}>
+    <div class="gallery-heading"><div><h2>{title}</h2><p class="muted">Explore a silhouette, then choose its tile.</p></div><button class="btn" onClick={onClose} aria-label="Close body gallery">Close</button></div>
+    <div class="gallery-content"><div class="gallery-groups">{BODY_GROUPS.map((g) => <section key={g}><h3>{g}</h3><div class="body-tiles">{BODY_TYPES.filter((b) => BODY_GALLERY[b.id].group === g).map((b) => <button key={b.id} class={`body-tile ${b.id === current ? 'on' : ''}`} onMouseEnter={() => setPreview(b.id)} onFocus={() => setPreview(b.id)} onClick={() => onChoose(b.id)} aria-label={`Choose ${b.label}`}>
+      <img src={`${import.meta.env.BASE_URL}body-types/${b.id}.png`} width="320" height="180" alt={`${b.label} body preview`} loading="lazy" /><strong>{b.label}{b.id === current ? ' · Current' : ''}</strong><span title={BODY_GALLERY[b.id].description}>{BODY_GALLERY[b.id].description}</span>
+    </button>)}</div></section>)}</div>
+    <figure class="gallery-preview"><img src={`${import.meta.env.BASE_URL}body-types/${preview}.png`} alt={`${selected.label} enlarged preview`} /><figcaption><strong>{selected.label}</strong><p>{BODY_GALLERY[preview].description}</p></figcaption></figure></div>
+  </dialog>;
+}

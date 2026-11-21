@@ -35,7 +35,8 @@ export function pillarHandles(design: CarDesign, body: BodyResult): PillarHandle
     const key = pillar.toLowerCase();
     for (const side of ['L', 'R'] as const)
       for (const end of ['base', 'top'] as const) {
-        const du = (number(design.body.values, `pillars.${key}.${end}`) + number(design.body.values, `pillars.${key}.${end}${side}`)) / L;
+        // A/C/D are already carried by the cage pins, including one-sided trims.
+        const du = pillar === 'B' ? (number(design.body.values, `pillars.${key}.${end}`) + number(design.body.values, `pillars.${key}.${end}${side}`)) / L : 0;
         const u = clamp(A[pillar][end] + du, 0.01, 0.99);
         const leftV = end === 'base' ? sv[ROW.glassBase] : sv[ROW.rail];
         const v = side === 'L' ? leftV : 1 - leftV;

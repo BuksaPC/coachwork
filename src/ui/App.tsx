@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { BODY_TYPES } from '../body';
+import { BodyGallery } from './components/BodyGallery';
 import { Icon } from './components/icons';
 import { BodyTab, ChassisTab, InteriorTab, PaintTab, WheelsTab } from './tabs/simple';
 import { DrivetrainTab } from './tabs/DrivetrainTab';
@@ -98,20 +98,8 @@ function TopBar() {
         onBlur={() => designStore.endCoalesce()}
       />
       {dirty && <span class="dirty" title="Unsaved changes" aria-label="Unsaved changes" />}
-      <div class="menu-wrap">
-        <button class="btn" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)} onBlur={() => setTimeout(() => setMenu(false), 150)}>
-          New car
-        </button>
-        {menu && (
-          <div class="menu" role="menu">
-            {BODY_TYPES.map((b) => (
-              <button key={b.id} role="menuitem" onClick={() => { designStore.reset(newCar(b.id), true); ui.patch({ selection: null }); setMenu(false); }}>
-                {b.label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      <button class="btn" aria-haspopup="dialog" onClick={() => setMenu(true)}>New car</button>
+      {menu && <BodyGallery title="New car" onClose={() => setMenu(false)} onChoose={(id) => { designStore.reset(newCar(id), true); ui.patch({ selection: null }); setMenu(false); }} />}
       <div class="spacer" />
       <button class="btn icon" disabled={!canUndo} onClick={() => designStore.undo()} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
       <button class="btn icon" disabled={!canRedo} onClick={() => designStore.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
