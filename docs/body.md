@@ -319,3 +319,29 @@ default it adds the parts module's wheels, default fixtures and interior.
   plates at u = 0/1, v = 0 on the lower lip) sit at odd spots. Placing fixtures with `surface.project`/`raycast`
   from layout points would fix that on the parts side.
 * Wheel size comes from the design's wheel values; open-wheel new-car starters also initialise those values.
+
+## Paint atlas (pipeline post-process)
+
+The body mesher already writes interpolated surface `(u,v)` and common grid normals, with normals split
+at geometric creases above 32°. `prepareBodyPaint` in `src/parts/paint-meshes.ts` turns these into **UV0
+non-mirrored panel charts** after the body build, before generating flexbodies. No vertices move and no
+triangles are added by painting. Smooth seam normals and intentional crease/flange hard edges survive.
+Direct `buildBody` callers still receive the original surface parameter UVs; `buildCar` returns atlas UVs.
+Surface projection/fixtures/sculpting continue using the original `BodySurface`, not atlas coordinates.
+
+The atlas is an 8×8 grid. `PAINT_CHART_TARGETS` assigns permanent slots to ordinary panels, roof, pillar
+zones, sills and cycle-fender names; custom panel ids occupy the remaining slots in sorted order (64 max).
+Each chart normalizes the panel's surface-parameter extent, fits its aspect with the area-weighted surface
+metric `|dP/du| : |dP/dv|`, and reserves 2.5% padding on each side of its tile. Border pixels are extruded
+for filtering. This greatly reduces longitudinal/circumferential stretch compared with one whole-car
+rectangle, while retaining a continuous surface parameterization across each panel. Doubly curved caps,
+large custom panels and extreme sculpting can still distort; this is not a conformal unwrap or a UDIM system.
+Artwork points are local 0…1 coordinates inside `MeshData.paintChart`, **not atlas pixels**. Existing slots
+are independent of mesh resolution, removed standard panels or fixture order; a panel's local footprint
+follows slider changes. Adding/removing custom panel ids may reassign custom atlas slots, but saved artwork
+still resolves by target id. Export rebuilds charts from the final geometry.
+
+Interactive geometry remains L2. Standard export is L3, High export is L4; both upsample the same saved
+L2 sculpt/morph offsets. The fixed 42×26 cage bounds the uncut outer shell at about 140k / 550k triangles,
+with clipping, flanges, interiors and installed fixtures adding to those totals. No recursive/adaptive
+subdivision of arbitrary uploaded geometry is performed.

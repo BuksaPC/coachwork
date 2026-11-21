@@ -102,9 +102,14 @@ export function ExportTab() {
   const obj = () =>
     guard('OBJ export', async () => {
       const built = buildCar(design);
-      const { obj, mtl } = writeObj(built.meshes, design.paint, `${meta.vehicleId}.mtl`);
+      const { obj, mtl } = writeObj(built.meshes, design.paint, `${meta.vehicleId}.mtl`, design);
       downloadBlob(obj, `${meta.vehicleId}.obj`, 'text/plain');
       downloadBlob(mtl, `${meta.vehicleId}.mtl`, 'text/plain');
+      if (design.artwork?.layers.length) {
+        const { rasterPaint } = await import('../../parts/paint-texture');
+        const t = rasterPaint(design, built.meshes, design.exportQuality === 'high' ? 4096 : 2048);
+        downloadBlob(exportMod.encodePng(t.size,t.size,t.rgb,undefined,3,true) as BlobPart, 'paint.color.png', 'image/png');
+      }
     });
   const runSettle = async () => {
     setSettling(true);
@@ -154,6 +159,11 @@ export function ExportTab() {
       )}
 
       <h3 class="sub">Export</h3>
+      <label class="field"><span>Export quality</span><select value={design.exportQuality ?? 'standard'} onChange={e => designStore.update(d => ({...d, exportQuality: e.currentTarget.value as 'standard' | 'high'}))}>
+        <option value="standard">Standard — L3 subdivision, 2048 px paint atlas</option>
+        <option value="high">High — L4 subdivision, 4096 px paint atlas (~4× body triangles)</option>
+      </select></label>
+      <p class="muted">Preview stays L2. Export geometry is bounded by the fixed cage: about 140k / 550k shell triangles before panel edges and fixtures.</p>
       <div class="row-actions wrap">
         <button class="btn primary" data-testid="download-zip" disabled={!idOk || !fresh || busy !== null || errors.length > 0} onClick={zip}>
           {busy === 'Package' ? <span class="spinner" aria-hidden="true" /> : null}Download mod (.zip)

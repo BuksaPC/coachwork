@@ -13,6 +13,8 @@ export type Vec3 = [number, number, number];
 
 /** Material slots. Paint/trim colours are resolved at export from the design's paint settings. */
 export type MaterialId =
+  | `paintpart_${string}`
+  | `paintpart2_${string}`
   | 'paint' // main body colour
   | 'paint2' // secondary / two-tone colour
   | 'trim_chrome'
@@ -54,6 +56,10 @@ export interface MeshData {
    * 'engine'. The beamng module maps each part to a node group.
    */
   part: string;
+  /** Editable paint chart/override key; physical part stays unchanged. */
+  paintTarget?: string;
+  /** Atlas rectangle: min U/V, width/height. Artwork is stored in local 0..1 chart coordinates. */
+  paintChart?: [number, number, number, number];
   /**
    * Set on animated interior meshes (steering wheel, gauge needles). The mesh is stored in vehicle coordinates here (so
    * the viewport shows it in place) and is moved into a local frame at export (origin = `origin`, rotated about X by

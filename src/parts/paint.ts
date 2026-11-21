@@ -1,4 +1,5 @@
 /** Paint / material looks: sliders for colours and finishes, and PBR values for every MaterialId. */
+import type { PartPaint } from './paint-design';
 import type { MaterialLook } from '../core/contracts';
 import type { Values } from '../core/design';
 import type { MaterialId } from '../core/mesh';
@@ -18,6 +19,8 @@ export const paintParamDefs: ParamDef[] = [
       { value: 'metallic', label: 'Metallic' },
       { value: 'pearl', label: 'Pearl' },
       { value: 'matte', label: 'Matte' },
+      { value: 'satin', label: 'Satin' },
+      { value: 'carbon', label: 'Carbon' },
       { value: 'chrome', label: 'Chrome' }
     ]
   },
@@ -86,12 +89,16 @@ export function hexToRgb(hex: unknown, fallback: [number, number, number] = [0.5
 const s = (p: Values, id: string, d: string): string => (typeof p[id] === 'string' ? (p[id] as string) : d);
 const mixW = (c: [number, number, number], t: number): [number, number, number] => [c[0] + (1 - c[0]) * t, c[1] + (1 - c[1]) * t, c[2] + (1 - c[2]) * t];
 
-function paintLook(color: [number, number, number], finish: string): MaterialLook {
+export function paintLook(color: [number, number, number], finish: string): MaterialLook {
   switch (finish) {
     case 'gloss':
       return { color, metalness: 0.05, roughness: 0.22, opacity: 1, clearcoat: 1 };
     case 'pearl':
       return { color: mixW(color, 0.18), metalness: 0.55, roughness: 0.2, opacity: 1, clearcoat: 1 };
+    case 'carbon':
+      return { color: [0.045, 0.047, 0.055], metalness: 0.35, roughness: 0.28, opacity: 1, clearcoat: 1 };
+    case 'satin':
+      return { color, metalness: 0.05, roughness: 0.5, opacity: 1, clearcoat: 0.25, clearcoatRoughness: 0.22 };
     case 'matte':
       return { color, metalness: 0.02, roughness: 0.85, opacity: 1, clearcoat: 0 };
     case 'chrome':
@@ -101,7 +108,13 @@ function paintLook(color: [number, number, number], finish: string): MaterialLoo
   }
 }
 
-export function materialLook(id: MaterialId, paint: Values): MaterialLook {
+export function materialLook(id: MaterialId, paint: Values, overrides?: Record<string, PartPaint>): MaterialLook {
+  if (id.startsWith('paintpart_') || id.startsWith('paintpart2_')) {
+    const secondary = id.startsWith('paintpart2_'), trim = id.startsWith('paintpart_trim_');
+    const p = overrides?.[id.slice(trim ? 15 : secondary ? 11 : 10)];
+    if(trim && !p) return materialLook('trim_black',paint);
+    return paintLook(hexToRgb(p?.color ?? paint[secondary ? 'paint.secondaryColor' : 'paint.color'], [0.6, 0.1, 0.1]), p?.finish ?? s(paint, 'paint.finish', 'metallic'));
+  }
   const body = hexToRgb(paint['paint.color'], [0.6, 0.1, 0.1]);
   if (/_[LR]$/.test(id)) return materialLook(id.replace(/_[LR]$/, '') as MaterialId, paint);
   switch (id) {

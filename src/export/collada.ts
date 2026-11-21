@@ -4,6 +4,7 @@ import { materialLook } from '../parts';
 import { LIGHT_MATERIALS, materialName, num, xmlEscape } from './names';
 
 export interface ColladaOptions {
+  partPaint?: import('../core/design').CarDesign['partPaint'];
   /** Prefix for material symbols (the vehicle id), so materials are unique across mods. */
   materialPrefix: string;
   /** Paint values used for the preview colours inside the Collada effects (BeamNG ignores them; Blender shows them). */
@@ -72,7 +73,7 @@ export function writeCollada(meshes: MeshData[], opts: ColladaOptions): string {
   out.push('<library_effects>');
   for (const id of used) {
     const mn = xmlEscape(materialName(opts.materialPrefix, id));
-    const look = materialLook(id, paint);
+    const look = materialLook(id, paint, opts.partPaint);
     const c = look.color;
     const spec = 0.2 + 0.8 * look.metalness;
     out.push(

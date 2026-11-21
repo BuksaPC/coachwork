@@ -31,3 +31,30 @@ geom.ts (mesh builder, lathe/sweep/slab/extrude), wheels.ts, fixture-lib.ts, fix
 
 ## Catalogue (src/parts/catalog.ts)
 16 ordered categories (exclusive flags) and ~135 variants, each a FIXTURE_TYPES id plus parameters. Front lights, rear lights, and indicators/fog lights are non-exclusive. `installFixture(variantId, surface, existing)` places a variant semantically by ray casts at the nose, tail, flanks, wheel arches and roof (returns 1-2 instances with unique ids; `values._variant` records the variant, builders ignore it). Additional end-face lights are packed inboard, outboard, then below/above existing lights using their generated mesh footprints, and remain mirrored pairs without overlap. `fixtureCategoryOf` maps instances back; `variantPreviewMeshes` gives local-frame meshes for thumbnails. Widths are fractions of body width. `scripts/snapshot-parts.ts` renders one gallery sheet per category, `KIT=a|b|c npx vite-node scripts/snapshot-car.ts [types]` renders cars with many fixtures installed.
+
+## Part paint and artwork
+
+`paint-design.ts` owns optional additive `CarDesign.partPaint` (target → colour/finish), `artwork.layers`
+and `exportQuality`. Version-1 designs without these fields retain their original material settings.
+`normalizeDesign` validates the additions; JSON/autosave and ordinary undo/redo retain them.
+Finishes are gloss, metallic, pearl, matte, satin, chrome and carbon. Satin includes a rougher clearcoat;
+carbon is a dark clearcoated PBR finish, not a woven normal-map simulation.
+
+`paint-meshes.ts` assigns semantic targets without changing physical `MeshData.part`. Rims and calipers
+are per corner; fixture targets use the instance id and L/R suffix for independently paintable generated mirror copies. Lamps,
+glass, tyres and licence plates are not repainted by a fixture override. The fixed shell and door-frame
+skin are partitioned into roof, sill and A–D pillar **zones** around the cabin; these are colour zones,
+not additional mechanical cuts or separately breakable pillars. All shared source normals are retained.
+Lower-trim skin is paintable too; the underfloor/well skin has its own underbody target, while seals, recesses and panel-gap bottoms retain their materials.
+Similar-part application groups corner/side suffixes; the UI groups fixtures by fixture type.
+
+`paint-texture.ts` is a pure deterministic rasterizer used by the viewport, software thumbnails and export.
+Brush/eraser polylines, straight stripes, panel fills and text are stored in local panel coordinates, with
+colour, opacity, hardness, width, scale, rotation and symmetry. The eraser removes previous artwork, not
+panel paint. Mirror pairs use separate chart targets, not overlapping mirrored UVs. Centre-panel mirrors
+reflect within the chart, with coverage combined rather than doubling opacity along the mirror plane.
+Text uses an embedded 5×7 signwriter alphabet (A–Z, digits, spaces, dash, dot), independent of OS fonts.
+PNG/SVG uploads retain their source data URL and a bounded RGBA decode cache (longest edge ≤1024); SVG
+uploads must be self-contained paths/shapes, not scripts, external references or embedded documents.
+Image transforms remain editable; imported bitmap detail is limited by its source/cache resolution.
+The source SVG is retained but is not reinterpreted by the DOM-free export worker.

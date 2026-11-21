@@ -1,22 +1,32 @@
+import { rasterPaint } from '../parts/paint-texture';
 import type { BuiltCar } from '../core/contracts';
 import { computeNormals, meshBounds, type MaterialId, type MeshData } from '../core/mesh';
 import { materialLook } from '../parts';
 import { encodePng } from './png';
 
-/** BeamNG's own vehicle previews are 400x192. */
-export const PREVIEW_W = 400;
-export const PREVIEW_H = 192;
+/** Larger 16:9 selector thumbnail, supersampled before PNG encoding. */
+export const PREVIEW_W = 500;
+export const PREVIEW_H = 281;
 
 /**
  * Software rasteriser: z-buffer, Gouraud lambert shading, sky gradient, 3/4 front view (camera front-left, above).
  * Opaque meshes first, then translucent ones blended without depth write. Returns PNG bytes.
  */
 export function renderPreview(built: BuiltCar, width = PREVIEW_W, height = PREVIEW_H, view?: [number, number, number]): Uint8Array {
-  const rgb = renderPreviewRgb(built.meshes, built.design.paint, width, height, view);
+  const scale = width * height <= 600000 ? 2 : 1;
+  const hi = renderPreviewRgb(built.meshes, built.design.paint, width * scale, height * scale, view, built.design);
+  if (scale === 1) return encodePng(width, height, hi);
+  const rgb = new Uint8Array(width * height * 3);
+  for (let y=0;y<height;y++) for(let x=0;x<width;x++) for(let c=0;c<3;c++) {
+    const k=((y*2)*width*2+x*2)*3+c;
+    rgb[(y*width+x)*3+c]=Math.round((hi[k]+hi[k+3]+hi[k+width*6]+hi[k+width*6+3])/4);
+  }
   return encodePng(width, height, rgb);
 }
 
-export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['paint'], W: number, H: number, view: [number, number, number] = [0.75, -1, 0.42]): Uint8Array {
+export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['paint'], W: number, H: number, view: [number, number, number] = [0.75, -1, 0.42], design?: BuiltCar['design']): Uint8Array {
+  const texture = design?.artwork?.layers.length ? rasterPaint(design, meshes, 1024) : null;
+  const linear = (c: number) => c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4);
   const img = new Float32Array(W * H * 3);
   // sky gradient + ground tone
   for (let y = 0; y < H; y++) {
@@ -46,11 +56,11 @@ export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['
   const light = norm([0.4, -0.5, 0.8]);
   const zbuf = new Float32Array(W * H).fill(Infinity);
 
-  const order = [...meshes].sort((a, b) => Number(materialLook(a.material, paint).opacity < 1) - Number(materialLook(b.material, paint).opacity < 1));
+  const order = [...meshes].sort((a, b) => Number(materialLook(a.material, paint, design?.partPaint).opacity < 1) - Number(materialLook(b.material, paint, design?.partPaint).opacity < 1));
   const lookCache = new Map<MaterialId, ReturnType<typeof materialLook>>();
   for (const m of order) {
     let look = lookCache.get(m.material);
-    if (!look) lookCache.set(m.material, (look = materialLook(m.material, paint)));
+    if (!look) lookCache.set(m.material, (look = materialLook(m.material, paint, design?.partPaint)));
     const alpha = look.opacity;
     const p = m.positions;
     const nv = p.length / 3;
@@ -75,7 +85,7 @@ export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['
       shade[i] = 0.25 * hemi + 0.8 * Math.max(0, d) + 0.1;
     }
     const idx = m.indices;
-    const [lr, lg, lb] = look.color;
+    const [lr, lg, lb] = look.color.map(linear);
     for (let t = 0; t < idx.length; t += 3) {
       const a = idx[t],
         b = idx[t + 1],
@@ -102,15 +112,23 @@ export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['
           if (z >= zbuf[o]) continue;
           const s = w0 * shade[a] + w1 * shade[b] + w2 * shade[c];
           const k = o * 3;
+          let cr=lr,cg=lg,cb=lb;
+          if(texture && m.paintChart && m.uvs){
+            const q0=w0/sz[a],q1=w1/sz[b],q2=w2/sz[c],q=q0+q1+q2;
+            const u=(q0*m.uvs[a*2]+q1*m.uvs[b*2]+q2*m.uvs[c*2])/q;
+            const v=(q0*m.uvs[a*2+1]+q1*m.uvs[b*2+1]+q2*m.uvs[c*2+1])/q;
+            const ti=(Math.max(0,Math.min(texture.size-1,Math.floor(v*texture.size)))*texture.size+Math.max(0,Math.min(texture.size-1,Math.floor(u*texture.size))))*3;
+            cr=linear(texture.rgb[ti]/255);cg=linear(texture.rgb[ti+1]/255);cb=linear(texture.rgb[ti+2]/255);
+          }
           if (alpha >= 1) {
             zbuf[o] = z;
-            img[k] = lr * s;
-            img[k + 1] = lg * s;
-            img[k + 2] = lb * s;
+            img[k] = cr * s;
+            img[k + 1] = cg * s;
+            img[k + 2] = cb * s;
           } else {
-            img[k] = img[k] * (1 - alpha) + lr * s * alpha;
-            img[k + 1] = img[k + 1] * (1 - alpha) + lg * s * alpha;
-            img[k + 2] = img[k + 2] * (1 - alpha) + lb * s * alpha;
+            img[k] = img[k] * (1 - alpha) + cr * s * alpha;
+            img[k + 1] = img[k + 1] * (1 - alpha) + cg * s * alpha;
+            img[k + 2] = img[k + 2] * (1 - alpha) + cb * s * alpha;
           }
         }
       }

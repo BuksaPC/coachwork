@@ -64,19 +64,20 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-/** rgb: width*height*3 bytes (8-bit truecolour, no alpha). */
-export function encodePng(width: number, height: number, rgb: Uint8Array, deflate: Deflate = deflateImpl): Uint8Array {
-  const raw = new Uint8Array((width * 3 + 1) * height);
+/** RGB (3 channels) or RGBA (4 channels), 8-bit truecolour. */
+export function encodePng(width: number, height: number, rgb: Uint8Array, deflate: Deflate = deflateImpl, channels: 3 | 4 = 3, flipY = false): Uint8Array {
+  const raw = new Uint8Array((width * channels + 1) * height);
   for (let y = 0; y < height; y++) {
-    raw[y * (width * 3 + 1)] = 0;
-    raw.set(rgb.subarray(y * width * 3, (y + 1) * width * 3), y * (width * 3 + 1) + 1);
+    raw[y * (width * channels + 1)] = 0;
+    const sourceY = flipY ? height - 1 - y : y;
+    raw.set(rgb.subarray(sourceY * width * channels, (sourceY + 1) * width * channels), y * (width * channels + 1) + 1);
   }
   const ihdr = new Uint8Array(13);
   const dv = new DataView(ihdr.buffer);
   dv.setUint32(0, width);
   dv.setUint32(4, height);
   ihdr[8] = 8;
-  ihdr[9] = 2;
+  ihdr[9] = channels === 4 ? 6 : 2;
   const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflate(raw)), chunk('IEND', new Uint8Array(0))];
   const out = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
   let o = 0;

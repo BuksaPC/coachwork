@@ -1,3 +1,4 @@
+import type { PartPaint, PaintArtwork } from '../parts/paint-design';
 import type { DetailedDyno } from '../engine/cycle/types';
 /**
  * The saved design: the single source of truth. Everything visible or exported is rebuilt from this by
@@ -46,6 +47,9 @@ export interface CarDesign {
   engines: EngineVariant[]; // every variant is exported as a selectable engine part
   activeEngine: string; // EngineVariant.id used by the default config
   interior: Values; // src/parts interiorParamDefs
+  partPaint?: Record<string, PartPaint>;
+  artwork?: PaintArtwork;
+  exportQuality?: 'standard' | 'high';
   paint: Values; // src/parts paintParamDefs
 }
 

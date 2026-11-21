@@ -1,3 +1,5 @@
+import { normalizeArtwork, normalizePartPaint } from '../parts/paint-design';
+import { prepareBodyPaint, applyPaintMaterials } from '../parts/paint-meshes';
 /**
  * Builds everything from a CarDesign: body, engines, wheels, fixtures, interior, BeamNG structure.
  * Pure and synchronous so it can run in a Web Worker or a Node test.
@@ -131,6 +133,9 @@ export function normalizeDesign(input: unknown): CarDesign {
     }),
     activeEngine: engines.some((e) => e.id === d.activeEngine) ? String(d.activeEngine) : String(engines[0].id),
     interior: resolveParams(interiorParamDefs, d.interior),
+    ...(d.partPaint !== undefined ? { partPaint: normalizePartPaint(d.partPaint) } : {}),
+    ...(d.artwork !== undefined ? { artwork: normalizeArtwork(d.artwork) } : {}),
+    ...(d.exportQuality !== undefined ? { exportQuality: d.exportQuality === 'high' ? 'high' as const : 'standard' as const } : {}),
     paint: resolveParams(paintParamDefs, d.paint)
   };
 }
@@ -353,10 +358,12 @@ export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
     ].filter(Boolean);
     warnings.push(`Engine "${e.name}" doesn't fit: ${parts.join('; ')}.`);
   }
+  body.meshes = prepareBodyPaint(body.meshes, layout);
   const wheels = buildWheels(design, layout);
   const fixtures = buildFixtures(design, body.surface, body.panels);
   const interior = buildInterior(design, layout);
-  const meshes = uniqueNames([...body.meshes, ...fixtures, ...wheels.meshes, ...buildOpenWheelMeshes(design, layout, wheels, engineVariants.map(e => e.spec)), ...active.meshes, ...interior]);
+  const openWheel = prepareBodyPaint(buildOpenWheelMeshes(design, layout, wheels, engineVariants.map(e => e.spec)), layout);
+  const meshes = applyPaintMaterials(uniqueNames([...body.meshes, ...fixtures, ...wheels.meshes, ...openWheel, ...active.meshes, ...interior]), design);
   const vehicle = buildVehicle({
     design,
     body,

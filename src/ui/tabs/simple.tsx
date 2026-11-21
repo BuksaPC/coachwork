@@ -1,7 +1,7 @@
 import { bodyParamDefs } from '../../body';
 import { chassisParamDefs } from '../../beamng';
 import type { BeamNGVehicle } from '../../core/contracts';
-import { interiorParamDefs, paintParamDefs, wheelParamDefs } from '../../parts';
+import { interiorParamDefs, wheelParamDefs } from '../../parts';
 import { ValuesPanel } from '../components/ValuesPanel';
 import { buildStore } from '../state/app';
 import { useStore } from '../state/store';
@@ -9,7 +9,7 @@ import { useStore } from '../state/store';
 export const BodyTab = () => <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="body-params" />;
 export const WheelsTab = () => <ValuesPanel defs={wheelParamDefs} target={{ kind: 'wheels' }} id="wheels-params" empty="The parts module does not define wheel parameters yet." />;
 export const InteriorTab = () => <ValuesPanel defs={interiorParamDefs} target={{ kind: 'interior' }} id="interior-params" empty="The parts module does not define interior parameters yet." />;
-export const PaintTab = () => <ValuesPanel defs={paintParamDefs} target={{ kind: 'paint' }} id="paint-params" empty="The parts module does not define paint parameters yet." />;
+export { PaintTab } from './PaintTab';
 
 export function ChassisTab() {
   const car = useStore(buildStore, (s) => s.car);
