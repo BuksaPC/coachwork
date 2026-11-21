@@ -8,6 +8,11 @@ import { denseOffsets, toLayer, addWorld } from './sculpt';
 
 export type FalloffCurve = 'smooth' | 'linear' | 'sharp' | 'constant';
 export type MorphTransform = { kind: 'translate' | 'rotate' | 'scale' | 'normal'; delta: Vec3; axis?: 'x' | 'y' | 'z' | null; symmetric: boolean };
+/** How a morph treats character lines / arch lips: stop the falloff at them, carry them rigidly, or ignore them. */
+export type CreaseMode = 'stop' | 'carry' | 'ignore';
+export const CREASE_MODES: readonly CreaseMode[] = ['stop', 'carry', 'ignore'];
+export type MorphOptions = { creases?: CreaseMode; clamp?: boolean; creaseAngle?: number };
+export type MorphResult = { layer: SculptLayer; factor: number; folds: number; clamped: boolean };
 export type SelectionTool = 'paint' | 'box' | 'lasso';
 export const FEATURES = ['front arch lip', 'rear arch lip', 'fender top', 'beltline', 'character line', 'shoulder', 'sill', 'hood edge', 'roof rail', 'A pillar', 'B pillar', 'C pillar', 'nose face', 'tail face', 'roof panel', 'hood panel', 'door area', 'bumper'] as const;
 export type Feature = typeof FEATURES[number];
@@ -95,8 +100,28 @@ export function falloffWeight(distance: number, radius: number, curve: FalloffCu
   return curve === 'constant' ? 1 : curve === 'sharp' ? t * t * t : curve === 'smooth' ? t * t * (3 - 2 * t) : t;
 }
 
-/** Multi-source Dijkstra over physical edge lengths. The periodic v seam is connected, not the opposite skin. */
-export function softWeights(g: SurfaceGrid, selected: number[], radius: number, curve: FalloffCurve): Float64Array {
+const creaseCache = new WeakMap<object, Map<number, Uint8Array>>();
+/** Vertices on a crease: either end of a grid edge whose normals differ by more than `angleDeg` (character lines, arch lips). */
+export function creaseVertices(g: Pick<SurfaceGrid, 'U' | 'V' | 'nrm'>, angleDeg = 20): Uint8Array {
+  let byAngle = creaseCache.get(g.nrm);
+  if (!byAngle) creaseCache.set(g.nrm, byAngle = new Map());
+  const hit = byAngle.get(angleDeg);
+  if (hit) return hit;
+  const out = new Uint8Array(g.U * g.V), cos = Math.cos(angleDeg * Math.PI / 180), n = g.nrm;
+  for (let i = 0; i < out.length; i++) for (const j of neighbours(i, g.U, g.V)) {
+    if (j < i) continue;
+    if (n[i * 3] * n[j * 3] + n[i * 3 + 1] * n[j * 3 + 1] + n[i * 3 + 2] * n[j * 3 + 2] < cos) out[i] = out[j] = 1;
+  }
+  byAngle.set(angleDeg, out);
+  return out;
+}
+
+/** Multi-source Dijkstra over physical edge lengths. The periodic v seam is connected, not the opposite skin.
+ * creases 'stop': falloff never enters an unselected crease vertex, so lines are not smeared (and the weight there is 0).
+ * creases 'carry': a crease vertex takes the strongest weight of itself and its crease neighbours, so the line moves as one. */
+export function softWeights(g: SurfaceGrid, selected: number[], radius: number, curve: FalloffCurve, creases: CreaseMode = 'ignore', creaseAngle = 20): Float64Array {
+  const crease = creases === 'ignore' ? null : creaseVertices(g, creaseAngle);
+  const seeds = crease && creases === 'stop' ? new Set(selected) : null;
   const dist = new Float64Array(g.U * g.V).fill(Infinity);
   const heap: [number, number][] = [];
   const push = (item: [number, number]) => {
@@ -114,11 +139,57 @@ export function softWeights(g: SurfaceGrid, selected: number[], radius: number, 
     const [d, i] = pop();
     if (d !== dist[i] || d > radius) continue;
     for (const j of neighbours(i, g.U, g.V)) {
+      if (seeds && crease![j] && !seeds.has(j)) continue;
       const p = g.pos, nd = d + Math.hypot(p[i * 3] - p[j * 3], p[i * 3 + 1] - p[j * 3 + 1], p[i * 3 + 2] - p[j * 3 + 2]);
       if (nd < dist[j] && nd <= radius) { dist[j] = nd; push([nd, j]); }
     }
   }
-  return dist.map((d) => falloffWeight(d, radius, curve));
+  const w = dist.map((d) => falloffWeight(d, radius, curve));
+  if (crease && creases === 'carry') {
+    const src = Float64Array.from(w);
+    for (let i = 0; i < w.length; i++) if (crease[i]) for (const j of neighbours(i, g.U, g.V)) if (crease[j] && src[j] > w[i]) w[i] = src[j];
+  }
+  return w;
+}
+
+/** Count cells whose orientation flipped relative to `ref` (same criterion as the fold warning in build.ts). */
+export function countFolds(ref: ArrayLike<number>, pos: ArrayLike<number>, U: number, V: number, only?: Set<number>): number {
+  let folds = 0;
+  const cross = (p: ArrayLike<number>, a: number, b: number, c: number) => {
+    const x = p[b] - p[a], y = p[b + 1] - p[a + 1], z = p[b + 2] - p[a + 2], u = p[c] - p[a], v = p[c + 1] - p[a + 1], w = p[c + 2] - p[a + 2];
+    return [y * w - z * v, z * u - x * w, x * v - y * u];
+  };
+  for (let i = 0; i < U - 1; i++) for (let j = 0; j < V; j++) {
+    const j1 = (j + 1) % V;
+    if (only && !only.has(i * V + j) && !only.has((i + 1) * V + j) && !only.has(i * V + j1) && !only.has((i + 1) * V + j1)) continue;
+    const a = (i * V + j) * 3, b = ((i + 1) * V + j) * 3, c = (i * V + j1) * 3;
+    const n = cross(ref, a, b, c), m = cross(pos, a, b, c);
+    if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < -1e-10) folds++;
+  }
+  return folds;
+}
+
+/** Click-near feature snapping: the feature whose vertex set is closest to the picked ids (most overlap, then nearest in space). */
+export function nearestFeature(g: SurfaceGrid, ids: number[], side: 'L' | 'R' | 'C' = 'C', bPillar = 0.55): Feature | null {
+  if (!ids.length) return null;
+  const c = selectionCentroid(g, ids);
+  let best: Feature | null = null, score = Infinity;
+  for (const f of FEATURES) {
+    if (f.endsWith('panel') || f.endsWith('area') || f.endsWith('face')) continue; // handles grab lines, not whole panels
+    const set = smartSelect(g, f, side, false, bPillar);
+    if (!set.length) continue;
+    const inSet = new Set(set), overlap = ids.filter((i) => inSet.has(i)).length;
+    let d = Infinity;
+    for (const i of set) d = Math.min(d, Math.hypot(g.pos[i * 3] - c[0], g.pos[i * 3 + 1] - c[1], g.pos[i * 3 + 2] - c[2]));
+    const sc = d - overlap * 1e3;
+    if (sc < score) { score = sc; best = f; }
+  }
+  return best;
+}
+/** Replace a loose selection by the whole feature it is nearest to, so the feature moves as one clean curve. */
+export function snapToFeature(g: SurfaceGrid, ids: number[], side: 'L' | 'R' | 'C' = 'C', bPillar = 0.55): number[] {
+  const f = nearestFeature(g, ids, side, bPillar);
+  return f ? smartSelect(g, f, side, false, bPillar) : ids;
 }
 export function selectionCentroid(g: SurfaceGrid, ids: number[]): Vec3 {
   const valid = ids.filter((i) => Number.isInteger(i) && i >= 0 && i < g.U * g.V);
@@ -127,13 +198,15 @@ export function selectionCentroid(g: SurfaceGrid, ids: number[]): Vec3 {
   return out;
 }
 
-/** Cumulative transform evaluated from the drag-start shape; returns a BASE layer (sliders stay separate). */
-export function transformSelection(design: CarDesign, sb: ShapeBuild, selected: number[], radius: number, curve: FalloffCurve, transform: MorphTransform): SculptLayer {
-  if (sb.level !== SCULPT_LEVEL) throw new Error('Select & Morph needs level 2');
+/** Scale a transform towards identity: t=0 does nothing, t=1 is the full transform. */
+function scaleTransform(t: MorphTransform, f: number): MorphTransform {
+  const delta = t.kind === 'scale' ? t.delta.map((x) => 1 + (x - 1) * f) : t.delta.map((x) => x * f);
+  return { ...t, delta: delta as Vec3 };
+}
+
+function displacements(sb: ShapeBuild, selected: number[], weights: Float64Array, transform: MorphTransform): { idx: number[]; disp: number[] } {
   const g = sb.grid, { V } = g;
-  const weights = softWeights(g, selected, radius, curve);
   const center = selectionCentroid(g, selected);
-  const off = denseOffsets(design.body.sculpt, g.U * V);
   const delta = [...transform.delta] as Vec3;
   if (transform.axis) for (let c = 0; c < 3; c++) if (c !== 'xyz'.indexOf(transform.axis)) delta[c] = transform.kind === 'scale' ? 1 : 0;
   const idx: number[] = [], disp: number[] = [];
@@ -161,6 +234,40 @@ export function transformSelection(design: CarDesign, sb: ShapeBuild, selected: 
     if (transform.symmetric && mirror === i) d[0] = 0;
     idx.push(i); disp.push(d[0] * w, d[1] * w, d[2] * w);
   }
-  addWorld(off, sb.frames, idx, new Float64Array(disp));
-  return toLayer(off);
+  return { idx, disp };
+}
+
+/** New folds (cells flipped versus the drag-start surface) caused by the displacement. */
+function foldsOf(g: SurfaceGrid, idx: number[], disp: number[]): number {
+  const pos = Float64Array.from(g.pos);
+  idx.forEach((i, k) => { for (let c = 0; c < 3; c++) pos[i * 3 + c] += disp[k * 3 + c]; });
+  return countFolds(g.pos, pos, g.U, g.V, new Set(idx.flatMap((i) => [i, ...neighbours(i, g.U, g.V)])));
+}
+
+/** Like transformSelection, but with live fold checking: with opts.clamp the transform is scaled back (bisection) to the
+ * largest fraction that creates no new folds. `factor` < 1 / `clamped` tells the UI to show a warning. */
+export function morphSelection(design: CarDesign, sb: ShapeBuild, selected: number[], radius: number, curve: FalloffCurve, transform: MorphTransform, opts: MorphOptions = {}): MorphResult {
+  if (sb.level !== SCULPT_LEVEL) throw new Error('Select & Morph needs level 2');
+  const g = sb.grid;
+  const weights = softWeights(g, selected, radius, curve, opts.creases ?? 'ignore', opts.creaseAngle);
+  const run = (f: number) => displacements(sb, selected, weights, f === 1 ? transform : scaleTransform(transform, f));
+  let factor = 1, out = run(1), folds = foldsOf(g, out.idx, out.disp);
+  const fullFolds = folds;
+  if (opts.clamp && folds > 0) {
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 14; k++) {
+      const mid = (lo + hi) / 2;
+      const t = run(mid);
+      if (foldsOf(g, t.idx, t.disp) === 0) lo = mid; else hi = mid;
+    }
+    factor = lo; out = run(lo); folds = foldsOf(g, out.idx, out.disp);
+  }
+  const off = denseOffsets(design.body.sculpt, g.U * g.V);
+  addWorld(off, sb.frames, out.idx, new Float64Array(out.disp));
+  return { layer: toLayer(off), factor, folds: opts.clamp ? fullFolds : folds, clamped: factor < 1 };
+}
+
+/** Cumulative transform evaluated from the drag-start shape; returns a BASE layer (sliders stay separate). */
+export function transformSelection(design: CarDesign, sb: ShapeBuild, selected: number[], radius: number, curve: FalloffCurve, transform: MorphTransform, opts: MorphOptions = {}): SculptLayer {
+  return morphSelection(design, sb, selected, radius, curve, transform, opts).layer;
 }

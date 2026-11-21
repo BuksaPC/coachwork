@@ -1,10 +1,13 @@
 import { useState } from 'preact/hooks';
 import { buildShape, SCULPT_LEVEL, TOPOLOGY } from '../../body/build';
-import { FEATURES, editSelection, selectionDomain, selectionRing, smartSelect, type Feature, type FalloffCurve } from '../../body/select-morph';
+import { FEATURES, editSelection, selectionDomain, selectionRing, smartSelect, snapToFeature, CREASE_MODES, type CreaseMode, type Feature, type FalloffCurve } from '../../body/select-morph';
 import { saveMorph } from '../../body/sculpt-layers';
 import { buildStore, designStore, notify, ui } from '../state/app';
 import { applyNumericMorph } from '../state/morph-ops';
 import { useStore } from '../state/store';
+import { HELP_TEXT } from '../help-text';
+
+const tip = (id: string) => HELP_TEXT[id]?.what;
 
 export function SelectMorph() {
   const st = useStore(ui), d = useStore(designStore.state, (s) => s.design), m = st.morph;
@@ -37,9 +40,12 @@ export function SelectMorph() {
       <select aria-label="Feature side" value={side} onChange={(e) => setSide((e.target as HTMLSelectElement).value as typeof side)}><option value="L">L</option><option value="R">R</option><option value="C">L + R</option></select>
       <button class="btn small" onClick={(e) => select(smartSelect(shape().grid, feature, side, m.coarse, Number(d.body.values['cabin.bPillar'] ?? 0.55)), e)}>Select</button>
     </div>
+    <div class="morph-row"><button class="btn small" title={tip('morph.snapFeature')} disabled={!m.ids.length} onClick={() => patch({ ids: snapToFeature(shape().grid, m.ids, side, Number(d.body.values['cabin.bPillar'] ?? 0.55)) })}>Snap to nearest feature</button></div>
     <label class="param-label" for="morph-falloff">Soft falloff · {(m.falloff * 100).toFixed(0)} cm</label>
     <input id="morph-falloff" class="slider" type="range" min="0" max="1.5" step="0.01" value={m.falloff} onInput={(e) => patch({ falloff: value(e) })} />
     <select aria-label="Falloff curve" value={m.curve} onChange={(e) => patch({ curve: (e.target as HTMLSelectElement).value as FalloffCurve })}>{['smooth', 'linear', 'sharp', 'constant'].map((c) => <option value={c}>{c}</option>)}</select>
+    <select aria-label="Crease handling" title={tip('morph.creases')} value={m.creases ?? 'ignore'} onChange={(e) => patch({ creases: (e.target as HTMLSelectElement).value as CreaseMode })}>{CREASE_MODES.map((c) => <option value={c}>{c === 'stop' ? 'Stop at creases' : c === 'carry' ? 'Carry creases' : 'Ignore creases'}</option>)}</select>
+    <label class="check" title={tip('morph.clamp')}><input type="checkbox" checked={m.clamp ?? false} onChange={() => patch({ clamp: !(m.clamp ?? false) })} />Prevent folds (clamp)</label>
     <div class="seg small" role="radiogroup" aria-label="Morph transform">
       {(['translate', 'rotate', 'scale', 'normal'] as const).map((kind) => <button class={m.transform === kind ? 'on' : ''} role="radio" aria-checked={m.transform === kind} onClick={() => patch({ transform: kind })}>{kind === 'normal' ? 'Normal' : kind}</button>)}
     </div>

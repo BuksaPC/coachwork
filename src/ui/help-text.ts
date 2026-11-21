@@ -582,3 +582,10 @@ export function helpFor(def: Pick<ParamDef, 'id' | 'help'>): HelpText | undefine
   if (t) return def.help && def.help.length > SHORT_HELP && !/auto follows/i.test(def.help) ? { ...t, what: def.help } : t;
   return def.help ? { what: def.help } : undefined;
 }
+
+/* ---------------------------------------------------------------- Select & Morph (UI settings) */
+add({
+  'morph.creases': h('How a morph treats character lines and arch lips it passes over. Stop at creases ends the soft falloff at the line so it is not smeared; Carry creases moves the line along rigidly with the surface; Ignore lets the falloff run straight over it.', 'Stop at creases for most edits.', 'Only affects the morph being dragged or applied.'),
+  'morph.snapFeature': h('Replaces your current selection with the whole body feature it is nearest to (beltline, shoulder, arch lip, roof edge, sill...), so the feature moves as one clean curve instead of loose points.', 'Paint a few points on the line, then snap.', 'Uses the side picker (L, R or both) next to the feature list.'),
+  'morph.clamp': h('While dragging, checks the surface for folds and self-intersection and limits the transform just before it would fold. A warning shows in the viewport when this happens.', 'Leave on.', 'Turn off to allow a transform that folds the surface; the build will then warn about it.')
+});
