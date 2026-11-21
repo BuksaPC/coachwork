@@ -450,6 +450,19 @@ Assumptions that could not be confirmed without BeamNG:
 28. **Adaptive dampers** (`dampers.adaptive`): only a `$damp_mode_F/R` tuning variable (0 = comfort, 1 = sport) used as
     `$=$damp_bump_F*(1+$damp_mode_F*(sportScale-1))` in the damper beams; it is set in the tuning menu, not switched live. The vanilla electrics-driven
     adaptive damper approach is not implemented and unverified.
+29. **Fast/slow dampers** (`<axle>.damperFastBump/Rebound`, `dampers.splitSpeed`): the damper beam gets `beamDampFast`, `beamDampReboundFast` and
+    `beamDampVelocitySplit` (names taken from the vanilla examples listed above). Verify the split speed is a beam extension speed in m/s, that the
+    default 0.1 m/s is sensible for beams (not wheel speed), and that fast values below the slow ones are accepted.
+30. **Rising rate** (`<axle>.progressive`): a second `|BOUNDED` beam, `beamLimitSpring` only, with `shortBoundRange` at half the bump-stop distance,
+    `longBoundRange` = (droop + 1 m)·MR and `boundZone` 0.04. Verify the limit spring ramps in smoothly over `boundZone` and does not add force in
+    extension, and that it does not upset the bump-stop beam (same node pair).
+31. **Bump stop engagement** (`<axle>.bumpStopStart`) only shortens `shortBoundRange` of the existing bump-stop beam; the hard stop of the physical
+    travel then moves with it. Verify ride height and droop are unchanged.
+32. **Tyre pressure offset** is added to the wheel-tab pressure before it is written to `$tirepressure_F/R`; the tyre beams scale with it
+    (`wheelSideBeamSpring`). Verify very low pressures (<8 psi) do not make the tyre collapse.
+33. **Not generated (analysis only)**: Ackermann, anti-dive/anti-squat, roll-centre height, motion-ratio tuning and wing angle to downforce. BeamNG's
+    own aero comes from triangle `dragCoef` / `liftCoef`, which the generator does not tie to the wing angle. The handling model in docs/handling.md
+    estimates them from the design, so it can disagree with the game.
 
 ### Pure EV conventions and driver aids (gap items 4 and 3)
 

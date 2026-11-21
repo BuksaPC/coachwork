@@ -1,3 +1,4 @@
+import { HandlingPanel } from '../components/HandlingPanel';
 import { bodyParamDefs } from '../../body';
 import { chassisParamDefs } from '../../beamng';
 import type { BeamNGVehicle } from '../../core/contracts';
@@ -35,6 +36,7 @@ export function ChassisTab() {
           <div class="card-v mono">{car ? `${car.body.layout.trackFront.toFixed(2)} / ${car.body.layout.trackRear.toFixed(2)}` : '-'}<small> m</small></div>
         </div>
       </div>
+      <HandlingPanel car={car} />
       <ValuesPanel defs={chassisParamDefs} target={{ kind: 'chassis' }} id="chassis-params" empty="The BeamNG module does not define chassis parameters yet." />
     </div>
   );

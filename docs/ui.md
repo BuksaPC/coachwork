@@ -105,3 +105,11 @@ server or Playwright is needed for the cycle-model/worker/persistence unit tests
 - The filter box shows a match count and a Clear button; groups with hits are expanded.
 - Drivetrain tab: gearbox type is picked from tiles (`GearboxTiles`) that edit `gearbox.type`. The gear chart simulates the engine directly instead of waiting for the car build.
 - Charts: the Engine tab chart simulates synchronously from the edited values on every input; there is no debounce in that path (only the 3D car rebuild is debounced).
+## Handling panel and Summary tab
+
+The Chassis tab starts with a live `HandlingPanel` (key figures plus collapsible charts: understeer/oversteer, balance vs
+speed, yaw gain, ride table, tractive force, acceleration, gearing, g-g). The Summary tab (`SummaryTab.tsx`, key `=`) is the
+recap and spec sheet: render, dimensions, mass, engine, drivetrain, suspension, performance, key charts, warnings. Buttons:
+Print / save as PDF (`window.print()`, the `@media print` block in `styles.css` hides everything but the sheet), download
+the preview PNG, copy a plain-text spec sheet. Charts live in `components/handling-charts.tsx` (separate from `charts.tsx`)
+and are pure functions of an `Analysis` from `src/analysis`; `useAnalysis(car)` memoises the analysis (about 10 ms) per build.

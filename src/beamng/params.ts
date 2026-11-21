@@ -41,12 +41,18 @@ function axleDefs(axle: 'front' | 'rear'): ParamDef[] {
     { kind: 'number', id: `${p}springRate`, label: 'Spring rate (wheel)', group: A, min: 5, max: 400, step: 1, default: axle === 'front' ? 32 : 28, unit: 'N/mm', softMin: 12, softMax: 150, help: 'Wheel rate; converted to the spring beam rate through the motion ratio.' },
     { kind: 'number', id: `${p}damperBump`, label: 'Bump damping (wheel)', group: A, min: 200, max: 20000, step: 50, default: 2600, unit: 'N·s/m', softMin: 800, softMax: 9000 },
     { kind: 'number', id: `${p}damperRebound`, label: 'Rebound damping (wheel)', group: A, min: 200, max: 30000, step: 50, default: 4200, unit: 'N·s/m', softMin: 1200, softMax: 14000 },
+    { kind: 'boolean', id: `${p}antiRollBarOn`, label: 'Anti-roll bar fitted', group: A, default: true, help: 'Off removes the bar (same as 0 N/mm) without losing the rate you tuned.' },
     { kind: 'number', id: `${p}antiRollBar`, label: 'Anti-roll bar', group: A, min: 0, max: 200, step: 1, default: axle === 'front' ? 18 : 10, unit: 'N/mm', softMax: 80, help: 'Equivalent wheel rate between the two wheels; 0 removes the bar.' },
+    { kind: 'number', id: `${p}damperFastBump`, label: 'Fast bump damping', group: A, min: 0.2, max: 4, step: 0.05, default: 1, unit: '× slow', advanced: true, help: 'Damping above the split speed as a multiple of the slow bump rate (BeamNG beamDampFast). 1 = single-rate damper.' },
+    { kind: 'number', id: `${p}damperFastRebound`, label: 'Fast rebound damping', group: A, min: 0.2, max: 4, step: 0.05, default: 1, unit: '× slow', advanced: true, help: 'Damping above the split speed as a multiple of the slow rebound rate (beamDampReboundFast). 1 = single-rate damper.' },
     { kind: 'number', id: `${p}camber`, label: 'Camber', group: A, min: -10, max: 5, step: 0.1, default: axle === 'front' ? -0.8 : -1.2, unit: '°', softMin: -4, softMax: 1 },
     { kind: 'number', id: `${p}toe`, label: 'Toe-in', group: A, min: -3, max: 3, step: 0.05, default: axle === 'front' ? 0.05 : 0.15, unit: '°', softMin: -0.6, softMax: 0.8 },
     { kind: 'number', id: `${p}travelBump`, label: 'Bump travel', group: A, min: 0.02, max: 0.4, step: 0.005, default: 0.075, unit: 'mm', displayScale: 1000, softMin: 0.04, softMax: 0.2 },
     { kind: 'number', id: `${p}travelDroop`, label: 'Droop travel', group: A, min: 0.02, max: 0.4, step: 0.005, default: 0.09, unit: 'mm', displayScale: 1000, softMin: 0.04, softMax: 0.25 },
     { kind: 'number', id: `${p}bumpStop`, label: 'Bump stop stiffness', group: A, min: 0.5, max: 20, step: 0.1, default: 4, unit: '× spring', advanced: true },
+    { kind: 'number', id: `${p}bumpStopStart`, label: 'Bump stop engages at', group: A, min: 0.3, max: 1, step: 0.01, default: 1, unit: '% of bump travel', displayScale: 100, advanced: true, help: 'Below 100 % the bump stop engages earlier, leaving a smaller gap (shortBoundRange).' },
+    { kind: 'number', id: `${p}progressive`, label: 'Rising rate (progressive)', group: A, min: 0, max: 3, step: 0.05, default: 0, unit: '× spring', advanced: true, help: 'Extra spring rate added over the last half of bump travel by a soft secondary bound. 0 = linear spring.' },
+    { kind: 'number', id: `${p}tirePressureDelta`, label: 'Tyre pressure offset', group: A, min: -15, max: 25, step: 0.5, default: 0, unit: 'psi', advanced: true, help: 'Added to the wheel tab pressure for this axle ($tirepressure_F / _R).' },
     { kind: 'number', id: `${p}rideHeight`, label: 'Ride height offset', group: A, min: -0.1, max: 0.15, step: 0.005, default: 0, unit: 'mm', displayScale: 1000, softMin: -0.05, softMax: 0.08, help: 'Raises or lowers the spring seat (also a tuning variable in game).' }
   ];
   if (axle === 'front') defs.push({ kind: 'number', id: `${p}caster`, label: 'Caster', group: A, min: -2, max: 15, step: 0.1, default: 5, unit: '°', softMin: 2, softMax: 9 });
@@ -104,6 +110,7 @@ export const chassisParamDefs: ParamDef[] = [
   { kind: 'number', id: 'brakes.bias', label: 'Front brake bias', group: 'Brakes', min: 0.2, max: 0.9, step: 0.01, default: 0.66, unit: '', softMin: 0.5, softMax: 0.8 },
   { kind: 'boolean', id: 'dampers.adaptive', label: 'Adaptive dampers', group: 'Front suspension', default: false, help: 'Adds a Comfort/Sport damper mode tuning variable (both axles) that scales bump and rebound damping.' },
   { kind: 'number', id: 'dampers.sportScale', label: 'Sport mode damping', group: 'Front suspension', min: 1, max: 3, step: 0.05, default: 1.6, unit: '×', visible: (v) => v['dampers.adaptive'] === true, help: 'Damping multiplier at the Sport end of the mode slider (Comfort = 1×, the slider values above).' },
+  { kind: 'number', id: 'dampers.splitSpeed', label: 'Damper fast/slow split speed', group: 'Front suspension', min: 0.02, max: 0.5, step: 0.01, default: 0.1, unit: 'm/s', advanced: true, help: 'Beam speed above which the fast damping rates apply (beamDampVelocitySplit); only used when a fast ratio differs from 1.' },
   { kind: 'boolean', id: 'brakes.abs', label: 'ABS', group: 'Brakes', default: true },
   { kind: 'number', id: 'brakes.handbrake', label: 'Handbrake torque (rear, per wheel)', group: 'Brakes', min: 0, max: 6000, step: 50, default: 1500, unit: 'Nm' },
   { kind: 'number', id: 'steering.ratio', label: 'Steering ratio', group: 'Steering', min: 5, max: 30, step: 0.1, default: 14.5, unit: ':1', softMin: 10, softMax: 20 },
@@ -216,6 +223,12 @@ export function axleValues(v: Values, axle: 'front' | 'rear') {
     travelBump: g('travelBump') as number,
     travelDroop: g('travelDroop') as number,
     bumpStop: g('bumpStop') as number,
+    arbOn: (g('antiRollBarOn') as boolean | undefined) !== false,
+    fastBump: (g('damperFastBump') as number | undefined) ?? 1,
+    fastRebound: (g('damperFastRebound') as number | undefined) ?? 1,
+    bumpStopStart: (g('bumpStopStart') as number | undefined) ?? 1,
+    progressive: (g('progressive') as number | undefined) ?? 0,
+    pressureDelta: (g('tirePressureDelta') as number | undefined) ?? 0,
     rideHeight: g('rideHeight') as number
   };
 }

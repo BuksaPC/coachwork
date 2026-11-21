@@ -155,6 +155,17 @@ need in-game visual confirmation, as do other generated vehicles.
 - **Damper**: a BOUNDED beam with bump/rebound damping (variables).
 - **Bump stop and droop limiter**: a BOUNDED beam with `shortBoundRange` = bump travel·MR, `longBoundRange` = droop
   travel·MR, and limit spring = factor × spring.
+- **Extra settings (per axle)**, all defaulting to the old behaviour so saved designs export unchanged:
+  `antiRollBarOn` (off = no torsionbar and no `$arb_spring_*` variable, the rate is kept); `damperFastBump` /
+  `damperFastRebound` (× the slow rate; when either differs from 1 the damper beam gets `beamDampFast`,
+  `beamDampReboundFast` as `$=$damp_bump_F*ratio`, composed with the adaptive-damper scale, and
+  `beamDampVelocitySplit` from the global `dampers.splitSpeed`); `bumpStopStart` (fraction of bump travel at which
+  the bump stop engages: `shortBoundRange = travelBump·bumpStopStart·MR`); `progressive` (a second soft BOUNDED beam,
+  `beamLimitSpring = kBeam·progressive`, `shortBoundRange` at half the bump-stop distance, `longBoundRange` far
+  beyond droop so it never acts in extension: a rising rate); `tirePressureDelta` (psi added to the wheel-tab
+  pressure, giving `$tirepressure_F/R`). Existing: spring, bump/rebound, bump stop rate, travel, ride height,
+  camber, toe, caster, brake bias/torque/disc size, LSD preload and ramps. Not generated (see docs/handling.md):
+  Ackermann, anti-dive/squat, roll-centre height, wing angle to downforce.
 
 ### Alignment and steering
 
