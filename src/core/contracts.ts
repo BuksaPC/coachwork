@@ -89,6 +89,8 @@ export interface BodyResult {
   /** Control cage for display and handle dragging: positions xyz, edges as index pairs. */
   cage: { positions: Float32Array; edges: Uint32Array };
   warnings: string[];
+  /** Adaptive export only: triangle count of the outer skin the adaptive refinement controls (what the triangle budget caps), before sheet thickness, rolled edges and inner structure are added. */
+  skinTriangles?: number;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -409,19 +409,42 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   // ---- ride-height trim: the analytic motion ratio ignores link geometry, so settle the car once and add the
   // missing spring preload per axle (pure statics; carries over to BeamNG) ----
   if (input.trimRideHeight !== false) {
-    // A third (bounded) correction handles large-travel/lightweight layouts after shell densification.
-    for (let iter = 0; iter < 3; iter++) {
-      const r = simulateLoaded(loadVehicle(files, 'default.pc'), { seconds: 1.2, brakes: true });
+    // Per-axle root find on sag(t), t = extra preload in "sag units" (preload += kBeam * motionRatio * t). The analytic
+    // motion ratio is only a first guess and the response is non-linear (progressive spring, bump stop and shell flex
+    // shift the real gain), so a fixed-gain correction oscillated on heavy/rear-biased layouts. Take the analytic step
+    // until the root is bracketed, then regula falsi with bisection safeguard.
+    const base = new Map<SpringInfo, number>(preload);
+    type Pt = { t: number; sag: number };
+    const st: Record<string, { t: number; lo?: Pt; hi?: Pt; last?: Pt }> = { F: { t: 0 }, R: { t: 0 } };
+    let best: { worst: number; t: Record<string, number> } | undefined;
+    for (let iter = 0; iter < 12; iter++) {
+      const r = simulateLoaded(loadVehicle(files, 'default.pc'), { seconds: 2, brakes: true });
       if (!r.ok) break;
-      let worst = 0;
+      const sags: Record<string, number> = { F: r.axleSag.front, R: r.axleSag.rear };
+      const worst = Math.max(Math.abs(sags.F), Math.abs(sags.R));
+      if (!best || worst < best.worst) best = { worst, t: { F: st.F.t, R: st.R.t } };
+      if (worst < 0.002) break;
       for (const ax of [axles.F, axles.R]) {
-        const sag = ax.axle === 'F' ? r.axleSag.front : r.axleSag.rear;
-        worst = Math.max(worst, Math.abs(sag));
-        for (const sp of ax.springs) preload.set(sp, Math.max(0, (preload.get(sp) ?? 0) + sp.kBeam * sag * sp.motionRatio * 0.95));
+        const e = st[ax.axle];
+        const pt: Pt = { t: e.t, sag: sags[ax.axle] };
+        // sag decreases as t grows: sag > 0 means the car sits low, so the lower bracket end has positive sag
+        if (pt.sag > 0) e.lo = pt;
+        else e.hi = pt;
+        let next: number;
+        if (e.lo && e.hi) {
+          const w = e.lo.sag / (e.lo.sag - e.hi.sag);
+          next = e.lo.t + Math.min(0.85, Math.max(0.15, w)) * (e.hi.t - e.lo.t);
+        } else next = pt.t + pt.sag * 1.05 * (e.last && Math.sign(e.last.sag) === Math.sign(pt.sag) ? 2 : 1);
+        e.last = pt;
+        e.t = next;
       }
-      writePreload();
-      files[`${vid}_suspension.jbeam`] = writeJbeam([axles.F.part, axles.R.part]);
-      if (worst < 0.004) break;
+      const apply = (t: Record<string, number>) => {
+        for (const ax of [axles.F, axles.R]) for (const sp of ax.springs) preload.set(sp, Math.max(0, (base.get(sp) ?? 0) + sp.kBeam * sp.motionRatio * t[ax.axle]));
+        writePreload();
+        files[`${vid}_suspension.jbeam`] = writeJbeam([axles.F.part, axles.R.part]);
+      };
+      apply({ F: st.F.t, R: st.R.t });
+      if (iter === 11 && best) apply(best.t);
     }
   }
 

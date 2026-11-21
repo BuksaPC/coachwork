@@ -146,6 +146,7 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
     pushClear(m.positions, sb.cage.info.arches);
   }
   const result: BodyResult = { meshes, surface, panels, cage: cageOut(sb), warnings };
+  if (meshed.adaptive) result.skinTriangles = meshed.adaptive.triangles;
   if (level === SCULPT_LEVEL) cache.set(result, sb);
   return result;
 }

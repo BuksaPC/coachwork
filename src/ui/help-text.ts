@@ -21,7 +21,7 @@ const add = (o: Record<string, HelpText>) => Object.assign(T, o);
 
 add({
   'surface.adaptiveExport': h('Spend export triangles near cut-outs, arch lips, creases and high curvature, with L4 detail only where needed.', 'Off keeps uniform Standard L3 or High L4.'),
-  'surface.triangleBudget': h('Maximum body triangles for adaptive export, including glass and return flanges but excluding installed parts.', '240,000 is a useful starting point.', 'If the unrefined body already exceeds this budget, export reports its minimum required count.'),
+  'surface.triangleBudget': h('Maximum triangles for the adaptive outer body skin, including glass and return flanges but excluding installed parts. Sheet-metal thickness, rolled edges and inner structure are added on top of this.', '240,000 is a useful starting point.', 'If the unrefined body already exceeds this budget, export reports its minimum required count.'),
   'surface.fairStrength': h('Strength of the fair-surface operation on the selected sculpt or morph displacement layer.', 'Start at 50%.', 'Removes small dents while holding crease vertices and authored character lines. Each click is undoable.')
 });
 
