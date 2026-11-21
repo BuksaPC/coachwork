@@ -134,7 +134,7 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
   for (let i = 0; i < meshes.length; i++) {
     let m = meshes[i];
     if (!panelIds.has(m.part) || m.material.startsWith('glass') || m.material === 'rubber') continue;
-    if (bumpers.has(m.part) && (m.material === 'paint' || m.material === 'paint2')) {
+    if (bumpers.has(m.part) && sb.cage.info.values['details.bumperFinish'] === 'black' && (m.material === 'paint' || m.material === 'paint2')) {
       m = { ...m, name: `${m.part}_cover${m.material === 'paint2' ? '_secondary' : ''}`, material: 'trim_black' };
     }
     meshes[i] = thickenSheet(m, bumpers.has(m.part) ? 0.003 : 0.0012, true);

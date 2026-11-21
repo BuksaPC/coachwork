@@ -236,6 +236,7 @@ export const bodyParamDefs: ParamDef[] = [
     m('details.cornerRear', 'Rear corner radius', 0.02, 1.2, 0.26),
     { id: 'details.creaseSharpness', label: 'Crease sharpness (all)', min: 0, max: 2, step: 0.05, default: 1 },
     choice('details.windowSurround', 'Window surrounds', [['black', 'Black'], ['chrome', 'Chrome']], 'black'),
+    choice('details.bumperFinish', 'Bumper covers', [['paint', 'Body colour'], ['black', 'Unpainted black plastic']], 'paint'),
     mm('details.panelGap', 'Panel gap', 0.001, 0.025, 0.0045, [0.002, 0.008]),
     m('details.edgeTop', 'Nose top edge radius', 0.01, 0.5, 0.08),
     m('details.edgeTopRear', 'Tail top edge radius', 0.01, 0.5, 0.08),

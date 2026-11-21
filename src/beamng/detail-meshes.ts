@@ -58,7 +58,8 @@ export function buildAccessoryMeshes(design: CarDesign, layout: CarLayout, tires
       ends.push({pos, direction:v3.norm(v3.sub(ringCentre(offset+count),pos))});
     }
   }
-  if (!ends.length) ends.push({pos:[layout.width * 0.27, layout.length / 2 - 0.06, z], direction:[0,1,0]});
+  // No tip fixture: end the pipe tucked under the rear bumper, inside the rounded plan corners.
+  if (!ends.length) ends.push({pos:[layout.width * 0.2, layout.length / 2 - 0.2, z], direction:[0,1,0]});
   ends.forEach(({pos:end, direction},i) => {
     const pipe = new MB('exhaust');
     // Pass outside the tank, then rise to the installed outlet. Side pipes use the same routing rule.

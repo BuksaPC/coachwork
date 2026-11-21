@@ -86,6 +86,7 @@ describe('closed sheet-metal panels', () => {
 
   it('assigns rubber gaskets, style-selected surrounds and distinct plastic bumper covers', () => {
     const d = createDefaultDesign('sedan');
+    d.body.values['details.bumperFinish'] = 'black'; // painted covers are the default; black exercises the separate plastic material
     const black = buildBody(d);
     d.body.values['details.windowSurround'] = 'chrome';
     const chrome = buildBody(d);
