@@ -4,6 +4,8 @@ import { materialLook } from '../parts';
 import { LIGHT_MATERIALS, materialName, num, xmlEscape } from './names';
 
 export interface ColladaOptions {
+  /** Torque static-shape hierarchy; mesh names must end in _L<pixel size>. Not for vehicle flexbodies. */
+  lodHierarchy?: boolean;
   partPaint?: import('../core/design').CarDesign['partPaint'];
   /** Prefix for material symbols (the vehicle id), so materials are unique across mods. */
   materialPrefix: string;
@@ -92,6 +94,7 @@ export function writeCollada(meshes: MeshData[], opts: ColladaOptions): string {
   out.push('</library_materials><library_geometries>');
   for (const m of meshes) out.push(geometry(m, materialName(opts.materialPrefix, m.material)));
   out.push('</library_geometries><library_visual_scenes><visual_scene id="Scene" name="Scene">');
+  if (opts.lodHierarchy) out.push('<node id="base00" name="base00"><node id="start01" name="start01">');
   for (const m of meshes) {
     const id = xmlEscape(m.name);
     const mn = xmlEscape(materialName(opts.materialPrefix, m.material));
@@ -100,6 +103,7 @@ export function writeCollada(meshes: MeshData[], opts: ColladaOptions): string {
         `<instance_geometry url="#${id}-mesh"><bind_material><technique_common><instance_material symbol="${mn}" target="#${mn}-material"/></technique_common></bind_material></instance_geometry></node>`
     );
   }
+  if (opts.lodHierarchy) out.push('</node></node>');
   out.push('</visual_scene></library_visual_scenes><scene><instance_visual_scene url="#Scene"/></scene></COLLADA>\n');
   return out.join('\n');
 }

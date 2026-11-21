@@ -40,7 +40,7 @@ Files are keyed `vehicles/<vehicleId>/...`: `<id>.dae` (all meshes incl. inactiv
 9. `.dae` loads at ~20 MB for 300k triangles; check load time.
 
 ## Limitations
-No textures (colours/factors only), UV set 1 not written, no LODs, no .cdae pre-conversion, previews are a basic rasteriser, PNG is uncompressed unless `setDeflate` is used, BeamNG not available here so nothing is verified in game.
+No textures (colours/factors only), UV set 1 not written, no .cdae pre-conversion, previews are a basic rasteriser, PNG is uncompressed unless `setDeflate` is used, BeamNG not available here so nothing is verified in game.
 
 ## Body-gallery thumbnails
 
@@ -49,7 +49,7 @@ rasteriser with a fixed front-left view. It renders all new-car presets to commi
 assets at 320×180 and plugs in Node zlib compression to keep every image under 30 KB. The Node resolver in
 `scripts/body-node.mjs` loads extensionless TypeScript and stubs the browser-only AudioWorklet URL; no browser,
 listening Vite server, screenshot service or scratch bundle is involved. This does not alter mod preview defaults.
-UV set 1 is not written (paint explicitly uses UV0), no LODs, no .cdae pre-conversion. Previews are still a software rasteriser rather than the game renderer. PNG uses stored blocks unless `setDeflate` is installed; ZIP DEFLATE compresses the packaged textures. BeamNG is not installed here, so runtime appearance is unverified.
+UV set 1 is not written (paint explicitly uses UV0), no .cdae pre-conversion. Previews are still a software rasteriser rather than the game renderer. PNG uses stored blocks unless `setDeflate` is installed; ZIP DEFLATE compresses the packaged textures. BeamNG is not installed here, so runtime appearance is unverified.
 
 
 ## Paint and export quality
@@ -101,3 +101,36 @@ paint/black/chrome materials. They do not modify the body collision surface or p
 lamp covers use `glass_clear`, a dedicated low-opacity clear material independent of cabin glass tint; BeamNG
 uses the existing glass deform-material convention. Housing optical materials still get normal glowMaps and L/R
 splits. Cut-in grille infill retains its fixture-category slot; the recessed skin remains body geometry.
+
+
+## Underbody detail and decimated mesh assets
+
+The visible suspension uses `buildAxle` hardpoints on enclosed and open-wheel bodies: individual links,
+coil springs (leaf packs on leaf axles), dampers, uprights and driven halfshafts. The ICE accessory meshes
+are separate from engine-placement bounds. Tank visuals follow the fuel cage; longitudinal shafts follow
+the gearbox/differential hardpoints. Exhaust branches end at each installed tip's transformed inlet ring,
+including mirrored/quad tips; cars without tips receive an underfloor outlet. ICE accessories follow their
+ICE-only slots, so selecting an EV hides them while inactive ICE configs still have exportable meshes.
+Engine core plugs and head fasteners use the existing bore, cylinder count and bank geometry.
+
+Crash resolution adds bounded ring stations around pillars/sills and front/rear crumple regions. Shells
+remain triangulated, maintain at least 110 mm station separation and use at most 29 rings (232 nodes,
+plus optional ladder rails). Existing part-local panel, engine and suspension groups are preserved;
+shafts/exhaust get component-local support groups. Existing mass budgeting applies. The 2000 Hz stability allowance is 0.26 stiffness + 0.28 damping
+(well below the divergence index of 1); tuning-driven spring/damper beams remain protected. Ride-height
+trim uses up to three bounded corrections for lightweight/high-travel layouts.
+
+`<vehicleId>_lods.dae` contains independent static-shape LOD families for large meshes. Each family uses
+`<mesh>_lod_L300`, `_L100`, `_L25` with Torque's `base00/start01` hierarchy. Vertex-cluster decimation
+preserves materials, pins open borders and UV/hard-normal seams to prevent panel cracks, interpolates UVs, removes collapsed/duplicate
+triangles, and compacts vertex buffers. Each exported level has strictly fewer triangles than its parent.
+No small/animated meshes or source buffers are changed.
+
+**Runtime limitation:** these are spare static/parked-shape assets, not automatic vehicle flexbody LODs.
+BeamNG's [DAE LOD convention](https://docs.beamng.com/modding/levels/export_dae/) describes static shapes;
+the [BeamNG team explicitly distinguishes unsupported vehicle LODs](https://www.beamng.com/threads/lod-for-a-car-model.69217/).
+The documented [flexbody API](https://documentation.beamng.com/modding/vehicle/sections/flexbodies/)
+provides no distance-switch interface. The live vehicle DAE keeps its exact flexbody names and does not
+register LODs as extra simultaneous flexbodies (which would draw all levels on top of one another).
+Automatic distance switching/performance gains for drivable cars remain unimplemented pending a supported
+vehicle API. BeamNG is not installed here; in-game appearance and static LOD switching need runtime QA.

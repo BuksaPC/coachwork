@@ -11,6 +11,8 @@ import { localizeProp, type MeshData } from '../core/mesh';
 import { writeCollada, type ColladaOptions } from './collada';
 import { writeMaterials } from './materials';
 import { renderPreview } from './preview';
+import { buildMeshLods } from './lod';
+export { buildMeshLods, decimateMesh } from './lod';
 
 export { writeCollada, writeMaterials, renderPreview };
 export type { ColladaOptions };
@@ -24,6 +26,7 @@ export { materialName } from './names';
 export function exportMeshes(built: BuiltCar): MeshData[] {
   const out = built.meshes.filter((m) => !isPlateFixtureMesh(built.design.fixtures, m)).map(localizeProp); // prop meshes go out in their own frame
   const seen = new Set(out.map((m) => m.name));
+  for (const m of built.accessoryMeshes ?? []) if (!seen.has(m.name)) { seen.add(m.name); out.push(m); }
   for (const v of built.engineVariants)
     for (const m of v.meshes)
       if (!seen.has(m.name)) {
@@ -49,6 +52,8 @@ export function modFiles(built: BuiltCar): Record<string, string | Uint8Array> {
   validateFlexbodies(built, meshes);
   const files: Record<string, string | Uint8Array> = {};
   files[`${base}${id}.dae`] = writeCollada(meshes, { materialPrefix: id, paint: built.design.paint, partPaint: built.design.partPaint });
+  const lods = buildMeshLods(meshes);
+  if (lods.length) files[`${base}${id}_lods.dae`] = writeCollada(lods, { materialPrefix:id, paint:built.design.paint, partPaint:built.design.partPaint, lodHierarchy:true });
   files[`${base}main.materials.json`] = writeMaterials(built);
   if (built.design.artwork?.layers.length) {
     const texture = rasterPaint(built.design, meshes, built.design.exportQuality === 'high' ? 4096 : 2048);

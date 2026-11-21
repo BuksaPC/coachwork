@@ -13,15 +13,14 @@ import { SUSPENSION_TYPES } from '../src/beamng/params';
 import { validateFlexbodies, writeCollada } from '../src/export';
 
 describe('enclosed export compatibility', () => {
-  // Baselines: physics files + mesh positions/indices. Re-baselined after the intentional engine-damage-field and
-  // paint/export (UV/material) changes and the underfloor cap-material fix. Restoring just the old material
-  // region reproduces all three previous hashes; cage geometry and physics remain unchanged.
+  // Baselines: physics files + mesh positions/indices. Intentionally re-baselined for the in-game detail task:
+  // bounded denser crash rings, visible enclosed suspension, ICE accessories and cylinder-driven engine detail.
   for (const type of ['coupe', 'sedan', 'prototype']) it(type, () => {
     const car = buildCar(createDefaultDesign(type));
     const hash = createHash('sha256');
     for (const [name, data] of Object.entries(car.vehicle.files)) hash.update(name).update(data);
     for (const mesh of car.meshes) hash.update(mesh.name).update(new Uint8Array(mesh.positions.buffer)).update(new Uint8Array(mesh.indices.buffer));
-    expect(hash.digest('hex')).toBe(({ coupe: '58ba8bcabfa114fdfabec3068358dc0ff78a1076cca37e3ca03bb4ee510de661', sedan: '9c7b57aff9d53a87760be2d19f78c5a94834b2ff0db56ee3a6268a4296cb590e', prototype: '41cb0e24f1f9432e7258aa6657945b563d003f83da576e1bdc38c2d2e1a156fa' } as Record<string, string>)[type]);
+    expect(hash.digest('hex')).toBe(({ coupe: '5fc63de5361ef0060020cd2fabd1e8ac105480ee6bf2c2241b2eb8feb19b8e41', sedan: 'c25eb17b0d485488810241fc2344cd751f0e373850d0475ba63f6237adcf2ca3', prototype: '7b516d494f0d8c5d549c55084bc237bd7c5cdc974a1f03734565b601b047b9e0' } as Record<string, string>)[type]);
     expect(car.vehicle.issues.filter(i => i.level === 'error')).toEqual([]);
   });
 });

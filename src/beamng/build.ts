@@ -33,7 +33,8 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   const removedPanels = new Set(design.body.removedPanels ?? []);
   // Be defensive at this module boundary: older/synthetic body producers may still hand us meshes for a removed
   // panel. A removed panel must never acquire a part, nodes, slot, or flexbody in the exported vehicle.
-  const meshes = input.meshes.filter((m) => !removedPanels.has(m.part) && !isPlateFixtureMesh(design.fixtures, m));
+  const visibleNames = new Set(input.meshes.map(m => m.name));
+  const meshes = [...input.meshes, ...(input.accessoryMeshes ?? []).filter(m => !visibleNames.has(m.name))].filter((m) => !removedPanels.has(m.part) && !isPlateFixtureMesh(design.fixtures, m));
   const layout = body.surface.layout;
   const ctx = makeCtx(design, layout, { front: input.wheels.front, rear: input.wheels.rear }, input.engines);
   const { vid } = ctx;
@@ -197,6 +198,30 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
       else addFlex(ax.part, mesh, [`wheel_${corner}`, `wheelhub_${corner}`]);
       continue;
     }
+    if (mesh.part === 'fueltank') {
+      for (const tank of accessories.tankFor.values()) addFlex(tank, mesh, [`${vid}_fueltank`]);
+      continue;
+    }
+    if (mesh.part === 'exhaust' || mesh.part.startsWith('driveshaft_')) {
+      if (accessories.trans) {
+        const group = `${vid}_${mesh.name}`;
+        const candidates = mesh.part === 'exhaust' ? ctx.bodyNodes :
+          [...ctx.nodes.values()].filter(n => n.id === 'tra1' || n.part === axles[mesh.part.endsWith('F') ? 'F' : 'R'].part.name);
+        const supports = new Set<string>();
+        // Sample along the component: local supports prevent a rear crash dragging the entire pipe forward.
+        for (let i=0;i<mesh.positions.length;i+=Math.max(3,Math.floor(mesh.positions.length/72/3)*3)) {
+          const pos = Array.from(mesh.positions.slice(i,i+3)) as Vec3;
+          for (const n of anchors(candidates,pos,4)) supports.add(n.id);
+        }
+        if (mesh.part.startsWith('driveshaft_')) supports.add('tra1');
+        for (const p of [bodyS.part, axles.F.part, axles.R.part, accessories.trans.part]) for (const n of p.nodes) if (supports.has(n.id)) {
+          const groups = Array.isArray(n.props.group) ? n.props.group : [n.props.group];
+          n.props.group = [...groups, group];
+        }
+        addFlex(accessories.trans.part, mesh, [group]);
+      }
+      continue;
+    }
     if (mesh.part === 'engine') {
       addFlex(activeEngine.part, mesh, [activeEngine.group]);
       continue;
@@ -280,7 +305,9 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   if (propRows) bodyS.part.data.props = propRows;
 
   // ---- 2000 Hz stability budget (active configuration, then each inactive engine against it) ----
-  applyStabilityBudget(ctx);
+  // More local shell modes need a little more damping after densification. K + C <= 0.54 stays well
+  // below the explicit-integration limit of 1; tuning-driven springs/dampers remain protected.
+  applyStabilityBudget(ctx, 0.26, 0.28);
   engineBuilds.forEach((eb, i) => {
     if (i === activeIdx) return;
     const saved = new Map(ctx.nodes);
@@ -289,7 +316,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
     const parts = ctx.parts;
     accessories.select(input.engines[i] ?? activeSpec);
     ctx.parts = [eb.part, ...accessories.partsFor(input.engines[i] ?? activeSpec)];
-    applyStabilityBudget(ctx);
+    applyStabilityBudget(ctx, 0.26, 0.28);
     ctx.parts = parts;
     ctx.nodes.clear();
     for (const [id, n] of saved) ctx.nodes.set(id, n);
@@ -375,7 +402,8 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   // ---- ride-height trim: the analytic motion ratio ignores link geometry, so settle the car once and add the
   // missing spring preload per axle (pure statics; carries over to BeamNG) ----
   if (input.trimRideHeight !== false) {
-    for (let iter = 0; iter < 2; iter++) {
+    // A third (bounded) correction handles large-travel/lightweight layouts after shell densification.
+    for (let iter = 0; iter < 3; iter++) {
       const r = simulateLoaded(loadVehicle(files, 'default.pc'), { seconds: 1.2, brakes: true });
       if (!r.ok) break;
       let worst = 0;
