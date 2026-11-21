@@ -330,6 +330,7 @@ add({
   'details.cornerFront': h('Corner radius of the front body in plan view, in metres.', '0.2 to 0.6 m.', 'Rounder corners look softer.'),
   'details.cornerRear': h('Corner radius of the rear body in plan view, in metres.', '0.1 to 0.5 m.', 'Rounder corners look softer.'),
   'details.creaseSharpness': h('A global multiplier for how crisp all crease lines are.', '0.5 to 1.5.', 'Lower is softer, higher is sharper.'),
+  'details.windowSurround': h('Finish of the separate window surround beads; rubber gaskets remain black.', 'Black for modern styles, chrome for classic or luxury styles.', 'Cosmetic; follows the glass and its opening panel.'),
   'details.panelGap': h('Width of the gaps between body panels, in mm.', '3 to 6 mm.', 'Cosmetic.'),
   'details.edgeTop': h('Rounding radius of the top edge of the nose, in metres.', '0.05 to 0.2 m.', 'Cosmetic.'),
   'details.edgeTopRear': h('Rounding radius of the top edge of the tail, in metres.', '0.05 to 0.2 m.', 'Cosmetic.'),

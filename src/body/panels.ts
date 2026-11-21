@@ -470,7 +470,7 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
   }
   const glassMat: MaterialId = 'glass';
   for (const h of holes) {
-    ops.push({ type: 'hole', region: h.region, sealDepth: 0.022, sealMaterial: 'trim_black' });
+    ops.push({ type: 'hole', region: h.region, sealDepth: 0.022, sealMaterial: 'rubber' });
     let part = 'glass';
     if (h.doorOf) part = h.doorOf;
     else if (h.name === 'glass_rear') {
