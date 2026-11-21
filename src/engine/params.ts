@@ -137,7 +137,7 @@ export const engineParamDefs: ParamDef[] = [
 
   // ------------------------------------------------------------------------------------------------- Other
   choice({ id: 'misc.lube', label: 'Lubrication', group: 'Lubrication & cooling', default: 'wet', options: opt('wet:Wet sump', 'dry:Dry sump') }),
-  num({ id: 'misc.cooling', label: 'Cooling capacity', group: 'Lubrication & cooling', min: 0.4, max: 4, step: 0.05, default: 1, softMin: 0.7, softMax: 2.5, help: '1.0 is sized for a normal engine of this displacement' }),
+  num({ id: 'misc.cooling', label: 'Cooling capacity', group: 'Lubrication & cooling', min: 0, max: 4, step: 0.05, default: 1, softMin: 0.7, softMax: 2.5, help: '1.0 is sized for a normal engine of this displacement; 0 has no cooling and fails under sustained load' }),
   num({ id: 'misc.redline', label: 'Redline / rev limiter', group: 'ECU', min: 1500, max: 20000, step: 50, default: 6800, unit: 'rpm', softMin: 3000, softMax: 10000 }),
   num({ id: 'misc.flywheel', label: 'Flywheel mass', group: 'Rotating assembly', min: 1, max: 40, step: 0.5, default: 8, unit: 'kg', softMin: 3, softMax: 20 }),
   num({ id: 'misc.tune', label: 'Build / tune quality', group: 'ECU', min: 0.4, max: 1, step: 0.01, default: 0.85, softMin: 0.6, softMax: 1, unit: '%', displayScale: 100, help: 'Precision of assembly and calibration: power, friction and reliability' }),

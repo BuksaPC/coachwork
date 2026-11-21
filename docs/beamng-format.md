@@ -485,3 +485,55 @@ vehicleController TCS fields. Configuration field names and baseline gains come 
     threshold, zero-strength interventions and off-mode warning lamps, on both ICE and dual-motor EV designs.
     Verify `throttleFactor` reaches every EV root and the baseline yaw calibration suits each wheelbase/tyre setup.
     The local settle/drop simulator does not exercise these Lua controllers.
+
+### Engine failure / damage conventions
+
+`src/beamng/engine-damage.ts` maps the model's capacity envelopes to **existing native inputs**, never to runtime
+counters named like damage. The distinction between `maxRPM` (damage onset) and `revLimiterRPM` (ECU cut) is
+confirmed by BeamNG vehicle-systems staff in [Separate Max RPM and over-rev damage](https://www.beamng.com/threads/solved-separate-max-rpm-and-over-rev-damage.54303/).
+`maxOverRevDamage` is the cumulative budget, default 1500 in the native source excerpt reproduced in
+[Overrev without damage](https://www.beamng.com/threads/overrev-without-damage.52146/); it is not an rpm setting.
+That historic excerpt needs rechecking against the installed game version.
+
+- `mainEngine.maxRPM` receives the independent weakest mechanical speed (mean piston speed/TDC inertia,
+  valve float, long-crank torsion). Healthy/marginal builds never receive a lower value than the old exported
+  limit. `revLimiterRPM` keeps the selected ECU limit, so fitting a high limiter does not strengthen stock springs.
+  Destructive mechanical setups receive the researched `maxOverRevDamage:1500` budget. Healthy builds leave
+  that budget omitted exactly as before (inheriting the installed game's default). The torque table extends past both limits.
+- Healthy/marginal engines retain the old torque and all existing torque/thermal damage thresholds unchanged.
+  Failed configurations export their **intact** curve so the native engine can reach damage, rather than exporting
+  the editor's post-destruction zero curve. Impossible configurations export zero **gross combustion** torque,
+  without adding friction back, so they have no self-sustaining combustion output.
+- `maxTorqueRating` / `maxOverTorqueDamage` provide a coarse load-triggered damage proxy for PCP/weak pistons,
+  detonation, lean-out, bearing/oil load and belt overload. For a failed mode the rating is bounded by 90% of
+  intact torque at its first failed sample, with the prior rating as an upper bound; damage budget is at most 200.
+  This is **not** a native per-cylinder-pressure, knock, oil slosh or belt simulation.
+- `cylinderWallTemperatureDamageThreshold`, `headGasketDamageThreshold`, `pistonRingDamageThreshold`, and
+  `connectingRodDamageThreshold` are the researched Gallardo fields above. Thermal-risk overload reduces their
+  heat/damage accumulation reserves; failed gasket pressure also reduces the gasket's accumulation reserve as
+  a coarse fragility proxy. The numeric thresholds are **not pressure in bar**. Radiator area/coolant
+  still follow actual cooling hardware. Zero cooling gets zero area and a 0.1 L residual film allowance in native
+  coolant volume to avoid a zero-volume thermal calculation.
+- Native turbo `damageThresholdTemperature` retains 1400 for healthy hardware and drops (bounded below at 650)
+  with a failed compressor envelope. This is a thermal-risk proxy, **not** verified shaft-speed damage support.
+- No `overRevDamage`, `headGasketDamage`, `pistonRingDamage`, `rodBearingDamage`, `connectingRodDamage`,
+  `knockDamage`, `detonationDamage`, invented engine-block temperature key, or turbo overspeed flag is emitted.
+  Direct knock, high-g starvation and belt-slip inputs are not confirmed in the local vanilla research. An export
+  warning names these limitations. Retuning native boost does not recompute the source model's combustion margins.
+
+#### Verify in game — engine failure damage
+
+1. Check the installed version's `combustionEngine` still separates physical `maxRPM` from `revLimiterRPM` and
+   accepts the 1500 `maxOverRevDamage` budget. Test stock springs/high limiter and a long inline-12 under load,
+   then a money shift; compare onset rpm with the reported 250 rpm envelope, not an exact destruction time.
+2. Compare healthy presets with previous exports: normal-limit driving must not incur additional damage.
+   Confirm zero-g/normal oil and adequate radiator operation, and test cooling = 0 under sustained load.
+3. Test weak cast pistons/high boost and undersized injectors/pump against `maxTorqueRating` / thermal damage.
+   Confirm actual over-torque damage accumulation uses the intact curve and the lowered thresholds. Native modes
+   may label damage differently from Coachwork's cause; generic load/thermal proxies are not exact mode matching.
+4. Inspect gasket/ring/rod thermal threshold units and temperature accumulation in the installed thermal Lua.
+   Check the residual 0.1 L no-cooling volume, radiator-area-zero behaviour and fan airflow at idle/road speed.
+5. Check turbo thermal damage at the reduced threshold. Establish a real native shaft-speed limit, knock damage,
+   oil-pan/pickup high-g starvation and supercharger belt support before adding any direct keys/controllers for them.
+6. Confirm impossible zero-gross-torque engines stall / cannot propel the car, including variants with saved
+   detailed dynos. Verify native repairs/reset restore the intact curve and clear accumulated damage.

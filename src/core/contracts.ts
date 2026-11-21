@@ -94,7 +94,33 @@ export interface BodyResult {
 // ---------------------------------------------------------------------------------------------------------------
 // Engine (src/engine)
 
+export type EngineFailureMode = 'valveFloat' | 'rodPiston' | 'crankTorsion' | 'headGasket' | 'detonation'
+  | 'leanMelt' | 'oilStarvation' | 'overheating' | 'turboOverspeed' | 'turboSpool' | 'beltSlip' | 'bearing' | 'geometry';
+export type EngineFailureStatus = 'ok' | 'marginal' | 'willFail' | 'impossible';
+export interface EngineFailurePoint {
+  rpm: number; boostBar: number; throttle: number;
+  /** Normalised capacity reserve: 1 = unloaded, 0 = failure boundary, negative = overloaded. */
+  margins: Partial<Record<EngineFailureMode, number>>;
+}
+export interface EngineFailureFinding {
+  mode: EngineFailureMode; label: string; status: EngineFailureStatus; margin: number;
+  /** First sampled failure, not an elapsed time to destruction. */
+  failureRPM?: number; boostBar?: number; throttle?: number;
+  fix: string;
+}
+export interface EngineFailureAnalysis {
+  status: EngineFailureStatus; points: EngineFailurePoint[]; findings: EngineFailureFinding[];
+  firstFailure?: EngineFailureFinding;
+  /** Mechanical damage speed, independent of the ECU limiter. */
+  mechanicalRPM: number;
+  /** Intact hardware output for native BeamNG damage to act on; editor curves show a destructive pull. */
+  undamagedTorqueCurve?: [number, number][];
+  assumptions: string[];
+}
+
 export interface EngineSpec {
+  /** Additive deterministic WOT failure envelope; absent for EVs and older spec producers. */
+  failure?: EngineFailureAnalysis;
   /** Layout mechanics. NVH 0=smooth, 100=rough; raw RMS loads at 3000 rpm before balance shafts.
    * Loads scale with rpm squared. Cost index is relative hardware operations, not currency.
    */

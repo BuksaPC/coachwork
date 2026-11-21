@@ -97,3 +97,19 @@ the overlay disappears, a stale notice appears, and export uses the fast curve u
 changed/deleted/reloaded variants are ignored. Switching the edited variant displays only that variant's saved result.
 The quick chart and statistics continue to evaluate the fast model, even while a detailed sweep is running. No browser
 server or Playwright is needed for the cycle-model/worker/persistence unit tests.
+
+### Engine failure status and destruction sweep
+
+`components/EngineFailure.tsx` is a small Engine-tab-only panel; styling is isolated in `engine-failure.css`.
+It shows OK / marginal / will fail / impossible, first failed rpm/actual boost/full throttle, and repair findings
+grouped into destructive and wear severities. All reserves and the model's WOT/g-load/contact assumptions are
+available in a details disclosure. Existing engine/NVH warning strings remain in a separate collapsible list.
+
+The dyno shades the red failure region and marks its boundary, with an accessible SVG title/label and cursor
+failure readout. Torque, power, crank-hybrid overlay and saved detailed overlay all stop after destruction; a
+healthy chart is unchanged. The failure panel precedes the chart so the red marker has a text explanation.
+**Dyno to destruction** runs a bounded virtual rpm/boost ramp only on click, reports the first event, and never
+edits the design or starts a real-time simulation. Changing hardware clears its stale result. EVs omit the panel.
+See `engine.md` for capacities and assumptions, and `beamng-format.md` for the native damage approximations.
+Unit tests exercise status, fixes, button/reset and chart markers with a minimal DOM; no dev server/Playwright
+or visual browser verification was run for this change.

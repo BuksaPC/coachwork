@@ -3,6 +3,7 @@ import type { EngineVariant } from '../../core/design';
 import type { EngineSpec } from '../../core/contracts';
 import type { DetailedDyno } from './types';
 import { cycleInputKey } from './index';
+import { failureTorqueScale } from '../failure';
 /** Validate persisted/worker results before displaying or exporting them. No implicit re-simulation on load/export. */
 export function currentDyno(variant: EngineVariant): DetailedDyno | undefined {
   const d = variant.detailedDyno;
@@ -20,5 +21,12 @@ export function currentDyno(variant: EngineVariant): DetailedDyno | undefined {
 }
 export function detailedExportSpec(variant: EngineVariant, fast: EngineSpec): EngineSpec {
   const d = variant.useDetailedCurve ? currentDyno(variant) : undefined;
-  return d ? { ...fast, torqueCurve: d.torqueCurve, powerCurve: d.powerCurve, peakPower: d.peakPower, peakTorque: d.peakTorque } : fast;
+  if (!d || fast.failure?.status === 'impossible') return fast;
+  if (fast.failure?.status !== 'willFail') return { ...fast, torqueCurve: d.torqueCurve, powerCurve: d.powerCurve, peakPower: d.peakPower, peakTorque: d.peakTorque };
+  const failure = { ...fast.failure, undamagedTorqueCurve: d.torqueCurve };
+  const torqueCurve: [number, number][] = d.torqueCurve.map(([rpm, nm]) => [rpm, nm * failureTorqueScale(failure, rpm)]);
+  const powerCurve: [number, number][] = torqueCurve.map(([rpm, nm]) => [rpm, nm * rpm / 9549]);
+  const peakT = torqueCurve.filter(([rpm]) => rpm <= fast.redlineRPM).reduce((a, b) => b[1] > a[1] ? b : a, [0, 0]);
+  const peakP = powerCurve.filter(([rpm]) => rpm <= fast.redlineRPM).reduce((a, b) => b[1] > a[1] ? b : a, [0, 0]);
+  return { ...fast, failure, torqueCurve, powerCurve, peakTorque: { rpm: peakT[0], nm: peakT[1] }, peakPower: { rpm: peakP[0], kw: peakP[1] } };
 }
