@@ -119,14 +119,23 @@ export function addHole(design: CarDesign, shape: BodyHole['shape'], center: Bod
 }
 
 export function withHole(design: CarDesign, id: string, patch: Partial<BodyHole>): CarDesign {
-  return { ...design, body: { ...design.body, holes: design.body.holes.map((h) => (h.id === id ? { ...h, ...patch } : h)) } };
+  return { ...design, body: { ...design.body, holes: design.body.holes.map((h) => {
+    if (h.id !== id) return h;
+    let loop = patch.loop ?? h.loop;
+    if (!patch.loop && (patch.shape ?? h.shape) === 'polygon') {
+      loop = loop ?? [[h.center.u - 0.025, h.center.v - 0.02], [h.center.u + 0.025, h.center.v - 0.02], [h.center.u + 0.025, h.center.v + 0.02], [h.center.u - 0.025, h.center.v + 0.02]];
+      loop = loop.map(([u, v]) => [Math.max(0, Math.min(1, (patch.center?.u ?? h.center.u) + (u - h.center.u) * (patch.size ? patch.size[0] / h.size[0] : 1))), Math.max(0, Math.min(1, (patch.center?.v ?? h.center.v) + (v - h.center.v) * (patch.size ? patch.size[1] / h.size[1] : 1)))]);
+    }
+    return { ...h, ...patch, ...(loop ? { loop } : {}) };
+  }) } };
+
 }
 
 export function duplicateHole(design: CarDesign, id: string): { design: CarDesign; id: string } {
   const src = design.body.holes.find((h) => h.id === id);
   if (!src) return { design, id };
   const nid = uniqueId('hole', design.body.holes.map((h) => h.id));
-  const copy: BodyHole = { ...src, id: nid, center: { u: Math.min(1, src.center.u + 0.025), v: src.center.v }, size: [...src.size], loop: src.loop?.map((p) => [...p]) as [number, number][] | undefined };
+  const copy: BodyHole = { ...src, id: nid, center: { u: Math.min(1, src.center.u + 0.025), v: src.center.v }, size: [...src.size], loop: src.loop?.map(([u, v]) => [Math.min(1, u + 0.025), v]) as [number, number][] | undefined };
   return { design: { ...design, body: { ...design.body, holes: [...design.body.holes, copy] } }, id: nid };
 }
 

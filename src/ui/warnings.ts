@@ -16,6 +16,8 @@ const RULES: { area: string; tab: TabId; re: RegExp }[] = [
 ];
 
 export function classifyWarning(w: string): { area: string; tab: TabId } {
+  if (/^Body wheel clearance:/i.test(w)) return { area: 'Body', tab: 'body' };
+  if (/^Wheel clearance from (line|morph|base sculpt)/i.test(w)) return { area: 'Body', tab: 'sculpt' };
   for (const r of RULES) if (r.re.test(w)) return { area: r.area, tab: r.tab };
   return { area: 'Other', tab: 'summary' };
 }

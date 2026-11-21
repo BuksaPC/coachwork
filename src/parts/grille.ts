@@ -10,7 +10,7 @@ import { Kit, clamp, extrude, roundRectPoly, triangulate, type MB, type P2 } fro
 /** Values deliberately retain the old shape/style ids so saved catalogue fixtures still load. */
 export const GRILLE_SHAPES: [string, string][] = [
   ['rect', 'Rectangle'], ['rounded', 'Rounded rectangle'], ['oval', 'Oval'], ['hex', 'Hexagon'],
-  ['trapezoid', 'Trapezoid'], ['shield', 'Shield'], ['twin', 'Split kidney'],
+  ['trapezoid', 'Trapezoid'], ['shield', 'Shield'], ['scudetto', 'Deep triangular scudetto'], ['twin', 'Split kidney'],
   ['splitHorizontal', 'Split horizontal'], ['freeform', 'Freeform polygon'], ['bodyOpening', 'Body opening']
 ];
 export const GRILLE_PATTERNS: [string, string][] = [
@@ -23,6 +23,9 @@ export const GRILLE_TRIANGLE_BUDGET = 24000;
 
 export function grilleParams(width = 0.6, height = 0.16, style = 'mesh'): ParamDef[] {
   return [
+    bParam('cutIntoBody', 'Cut into body', 'Grille outline', false),
+    mm('cutDepth', 'Body opening depth', 'Grille outline', 0.015, 0.25, 0.07, 0.001),
+    bParam('terminateHoodLines', 'Terminate hood lines at shield top', 'Grille outline', false),
     cParam('shape', 'Outline shape', 'Grille outline', 'rect', GRILLE_SHAPES),
     { ...bParam('fitOpening', 'Fit position to body opening', 'Grille outline', true), visible: (v) => v.shape === 'bodyOpening' },
     mm('width', 'Width', 'Grille outline', 0.06, 2.8, width, 0.01),
@@ -80,6 +83,7 @@ export function grilleOutline(shape: string, width = 1, height = 0.4, radius = 0
     case 'oval': return [ellipse(hx, hy)];
     case 'hex': return [[[hx, 0], [hx * 0.55, hy], [-hx * 0.55, hy], [-hx, 0], [-hx * 0.55, -hy], [hx * 0.55, -hy]]];
     case 'trapezoid': return [[[hx, -hy], [hx * 0.8, hy], [-hx * 0.8, hy], [-hx, -hy]]];
+    case 'scudetto': return [[[0, -hy], [hx * 0.24, -hy * 0.65], [hx * 0.65, hy * 0.2], [hx * 0.96, hy * 0.75], [hx, hy * 0.9], [hx * 0.78, hy], [-hx * 0.78, hy], [-hx, hy * 0.9], [-hx * 0.96, hy * 0.75], [-hx * 0.65, hy * 0.2], [-hx * 0.24, -hy * 0.65]]];
     case 'shield': return [[[0, -hy], [hx * 0.8, -hy * 0.35], [hx, hy], [-hx, hy], [-hx * 0.8, -hy * 0.35]]];
     case 'rounded': return [roundRectPoly(hx, hy, Math.max(0.00001, radius), 0, 0, 4)];
     case 'twin': {
@@ -147,19 +151,21 @@ function makeGrille(k: Kit, v: Values): void {
   const style = v.style as string, surround = v.frameStyle as string;
   const frame = surround === 'none' ? 0 : (v.frame as number) * (surround === 'thick' ? 1.8 : 1);
   // The body is not boolean-cut by a fixture: recess the infill relative to a raised lip, never behind the skin.
-  const thick = v.thickness as number, z0 = 0.007, z1 = z0 + depth;
-  const lipZ = z1 + (v.recess as number);
+  const cut = v.cutIntoBody === true;
+  const floor = cut ? -(v.cutDepth as number) + 0.003 : 0;
+  const thick = v.thickness as number, z0 = floor + 0.007, z1 = z0 + depth;
+  const lipZ = cut ? 0.003 : z1 + (v.recess as number);
   const finish = v.material === 'legacy' ? (['bars', 'slats', 'eggcrate', 'solid', 'truck'].includes(style) ? v.finish as string : 'blackGloss') : v.material as string;
   const mb = k.m(material(finish));
   for (const outer of grilleOutline(v.shape as string, width, height, v.radius as number, v.freeformPoints, v.splitGap as number)) {
     const poly = inset(outer, frame), ix = triangulate(poly);
     const tris = Array.from({ length: ix.length / 3 }, (_, i) => [poly[ix[i * 3]], poly[ix[i * 3 + 1]], poly[ix[i * 3 + 2]]]);
-    if (frame > 0) ring(k.m(material(surround === 'chrome' || surround === 'body' ? surround : v.finish as string)), outer, poly, style === 'open' ? Math.min(-0.012, -(v.recess as number)) : -0.006, style === 'open' ? 0.012 : lipZ);
+    if (frame > 0) ring(k.m(material(surround === 'chrome' || surround === 'body' ? surround : v.finish as string)), outer, poly, cut ? floor : style === 'open' ? Math.min(-0.012, -(v.recess as number)) : -0.006, style === 'open' ? 0.012 : lipZ);
     // Open infill is genuinely open: no hidden backing plate. A narrow mounting edge remains when frame=none.
     if (surround === 'none') ring(mb, outer, inset(outer, Math.min(0.001, Math.min(width, height) * 0.02)), -0.002, 0);
     if (style === 'open') continue;
     // Opaque back panel prevents body paint showing through the whole opening.
-    extrude(k.m('trim_black'), poly, 0.001, 0.004);
+    extrude(k.m('trim_black'), poly, floor + 0.001, floor + 0.004);
     const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
     const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
     const w = maxX - minX, h = maxY - minY, cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;

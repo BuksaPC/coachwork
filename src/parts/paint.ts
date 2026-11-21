@@ -132,6 +132,8 @@ export function materialLook(id: MaterialId, paint: Values, overrides?: Record<s
       return { color: [0.03, 0.03, 0.033], metalness: 0.05, roughness: 0.55, opacity: 1 };
     case 'carbon':
       return { color: [0.045, 0.047, 0.055], metalness: 0.35, roughness: 0.28, opacity: 1, clearcoat: 1 };
+    case 'glass_clear':
+      return { color: [0.78, 0.84, 0.86], metalness: 0, roughness: 0.035, opacity: 0.1, clearcoat: 1 };
     case 'glass':
     case 'glass_tinted': {
       const tint = s(paint, 'paint.glassTint', 'light');

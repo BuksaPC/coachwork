@@ -1,0 +1,2 @@
+warnings=["Roof length has no effect while the independent roof-end pin is enabled.","Body wheel clearance: pushed 3182 vertices, maximum 23.1 mm. Causes: no added line/morph/sculpt correction; baseline slider/cage surface requires 3182 vertices, maximum 23.1 mm (steer/bump envelope)."]
+errors=[]

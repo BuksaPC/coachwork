@@ -1,3 +1,6 @@
+import { terminateHoodLines } from '../parts/body-integration';
+import { makeSurface } from './surface';
+import type { CarLayout } from '../core/contracts';
 import { applyBodyLines } from './lines';
 /**
  * Shape pipeline: sliders -> cage -> Catmull-Clark -> sculpt offsets -> wheel clearance -> final grid.
@@ -161,7 +164,7 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
   const params = lineParams(level);
   const lineN = design.body.lines?.length ? gridNormals(pos, U, V) : baseN;
   const lineContributions: { name: string; offsets: Float64Array }[] = [];
-  if (design.body.lines?.length && applyBodyLines({ U, V, pos, nrm: lineN, us: params.us, vs: params.vs }, design.body.lines,
+  if (design.body.lines?.length && applyBodyLines({ U, V, pos, nrm: lineN, us: params.us, vs: params.vs }, terminateHoodLines(design, makeSurface({ U, V, pos, nrm: lineN, us: params.us, vs: params.vs }, {} as CarLayout)),
     (line, offsets) => lineContributions.push({ name: `line "${line.name}"`, offsets }))) sculptApplied = true;
   if (cage.info.openWheels) constrainTub(pos, tubHalfWidth(cage.info.values, design.wheels));
   // Local orientation reversals are a conservative fold / self-intersection warning, not a solid validator.
@@ -188,7 +191,17 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
       max = Math.max(max, distance);
       if (distance > 1e-8) count++;
     }
-    warnings.push(`Sculpt wheel clearance: pushed ${count} vertices, maximum ${(max * 1000).toFixed(1)} mm.`);
+    const clearanceWarning = warnings.length;
+    const causes: string[] = [];
+    const baseline = new Float64Array(base), baseBefore = new Float64Array(base);
+    pushClear(baseline, cage.info.arches);
+    let baselineCount = 0, baselineMax = 0;
+    for (let i = 0; i < base.length; i += 3) {
+      const d = Math.hypot(baseline[i] - baseBefore[i], baseline[i + 1] - baseBefore[i + 1], baseline[i + 2] - baseBefore[i + 2]);
+      if (d > 1e-8) baselineCount++;
+      baselineMax = Math.max(baselineMax, d);
+    }
+    warnings.push('');
     // Counterfactual clearance: remove one feature, measure the extra correction it introduced.
     // This excludes baseline cage pushes and inactive/remote features, rather than blaming every slider.
     const diagnose = (name: string, displacement: (vertex: number, component: number) => number) => {
@@ -205,7 +218,7 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
         const increase = actual - other;
         if (increase > 1e-5) { count++; extra = Math.max(extra, increase); }
       }
-      if (count) warnings.push(`Wheel clearance from ${name}: ${count} vertices, up to ${(extra * 1000).toFixed(1)} mm extra correction (feature-off comparison).`);
+      if (count) { causes.push(`${name} (${count} vertices)`); warnings.push(`Wheel clearance from ${name}: ${count} vertices, up to ${(extra * 1000).toFixed(1)} mm extra correction (feature-off comparison).`); }
     };
     for (const line of lineContributions) diagnose(line.name, (v, c) => lineN[v * 3 + c] * line.offsets[v]);
     const sources = [{ name: 'base sculpt', layer: design.body.sculpt, weight: 1 },
@@ -219,6 +232,7 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
         return source.weight * (frames[q + c] * offsets[v * 3] + frames[q + 3 + c] * offsets[v * 3 + 1] + frames[q + 6 + c] * offsets[v * 3 + 2]);
       });
     }
+    warnings[clearanceWarning] = `Body wheel clearance: pushed ${count} vertices, maximum ${(max * 1000).toFixed(1)} mm. Causes: ${causes.length ? causes.join(', ') : 'no added line/morph/sculpt correction'}; baseline slider/cage surface requires ${baselineCount} vertices, maximum ${(baselineMax * 1000).toFixed(1)} mm (steer/bump envelope).`;
   }
   const nrm = sculptApplied || pushed ? gridNormals(pos, U, V) : baseN;
   const { us, vs } = lineParams(level);

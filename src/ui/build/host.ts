@@ -224,7 +224,7 @@ export class BuildHost {
     };
     const base = { ...hole, mirror: false };
     const paths = [one(base)];
-    if (hole.mirror && Math.abs(hole.center.v - 0.5) > 0.001) paths.push(one({ ...base, center: { u: hole.center.u, v: 1 - hole.center.v } }));
+    if (hole.mirror && Math.abs(hole.center.v - 0.5) > 0.001) paths.push(one({ ...base, center: { u: hole.center.u, v: 1 - hole.center.v }, ...(hole.recess?.faceLocal ? { rotation: -hole.rotation } : {}) }));
     return paths;
   }
 }

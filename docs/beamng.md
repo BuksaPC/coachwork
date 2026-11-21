@@ -498,3 +498,7 @@ The installable `bumper` fixture uses the same independently breakable eight-nod
 fixtures. Front/rear instances share the removable bumpers category slot, with separate per-instance groups and
 breakGroups. Existing body bumper panels are unchanged. Every bumper material mesh exports as a flexbody on
 its fixture cage; no additional material ids or custom BeamNG controllers are required.
+
+`glass_clear` (flush housing covers) participates in the same glass flexbody deform-material handling as glass
+and tinted glass. Cosmetic body pockets retain baseline panel bounds/hinges and the uncut structural surface;
+no pocket collision nodes or beams are added. Fixture optics/covers use their existing removable category slots.

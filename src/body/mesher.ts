@@ -15,7 +15,7 @@
  *   material - changes the material (black trim, liners, two-tone roof).
  * Glass panes are a separate pass: the region slightly enlarged, offset inward under the seal flanges.
  */
-import type { MaterialId, MeshData } from '../core/mesh';
+import { computeNormals, type Vec3, type MaterialId, type MeshData } from '../core/mesh';
 import type { SurfaceGrid } from './grid';
 
 export type UV = [number, number];
@@ -25,9 +25,17 @@ export type Region = { loops: UV[][] } | { fn: (u: number, v: number) => number 
 export type Op =
   | { type: 'hole'; region: Region; sealDepth: number; sealMaterial: MaterialId; name?: string }
   | { type: 'panel'; region: Region; part: string; gap: number; depth: number }
-  | { type: 'recess'; region: Region; depth: number; material: MaterialId }
+  | RecessOp
   /** cellwise: decided per grid cell (use only when the border lies on grid lines) — no clipping. */
   | { type: 'material'; region: Region; material: MaterialId; cellwise?: boolean };
+
+/** Optional profile maps both floor and return walls, preserving identical seam positions. */
+export interface RecessOp {
+  type: 'recess'; region: Region; depth: number; material: MaterialId;
+  name?: string;
+  profile?: (p: Vec3, n: Vec3, u: number, v: number, t: number) => Vec3;
+  wallSteps?: number;
+}
 
 export interface GlassPane {
   name: string;
@@ -323,16 +331,17 @@ export function buildMeshes(g: SurfaceGrid, ops: Op[], panes: GlassPane[], shell
       depth = op.depth;
       b = bucket('body_gaps', shellPart, 'trim_black');
     } else if (poly.kind === 2) {
-      const op = ops[poly.recessOp] as { depth: number; material: MaterialId };
+      const op = ops[poly.recessOp] as RecessOp;
       depth = op.depth;
-      b = bucket(`${part}_recess`, part, op.material);
+      b = bucket(op.name ? `${op.name}_${part}_floor` : `${part}_recess`, part, op.material);
     } else {
       const mat = poly.mat ?? 'paint';
       b = bucket(skinName(part, mat), part, mat);
     }
     const kc = poly.kind;
     const ids = poly.v.map((pv) => {
-      const p = depth ? [pv.p[0] - pv.n[0] * depth, pv.p[1] - pv.n[1] * depth, pv.p[2] - pv.n[2] * depth] : pv.p;
+      const op = poly.kind === 2 ? ops[poly.recessOp] as RecessOp : null;
+      const p = op?.profile ? op.profile(pv.p as Vec3, pv.n as Vec3, pv.u, pv.v, 1) : depth ? [pv.p[0] - pv.n[0] * depth, pv.p[1] - pv.n[1] * depth, pv.p[2] - pv.n[2] * depth] : pv.p;
       return b.vert(typeof pv.key === 'number' ? pv.key * 4 + kc : pv.key + '#' + kc, p, pv.n, pv.u, pv.v);
     });
     for (let k = 1; k + 1 < ids.length; k++) b.indices.push(ids[0], ids[k], ids[k + 1]);
@@ -364,18 +373,25 @@ export function buildMeshes(g: SurfaceGrid, ops: Op[], panes: GlassPane[], shell
         wb = bucket(op.name ?? `${part === shellPart ? 'body' : part}_seal`, part, op.sealMaterial);
       } else if (op.type === 'recess') {
         d = op.depth;
-        wb = bucket(`${part === shellPart ? 'body' : part}_seal`, part, 'trim_black');
+        wb = bucket(op.name ? `${op.name}_${part}_wall` : `${part === shellPart ? 'body' : part}_seal`, part, op.name ? op.material : 'trim_black');
       }
       if (!wb) continue;
       const pa = poly.v[k],
         pb = poly.v[(k + 1) % poly.v.length];
-      wall(wb, pa, pb, d);
+      if (op.type === 'recess' && op.profile) {
+        const steps = op.wallSteps ?? 1;
+        const at = (p: PV, t: number): PV => ({ ...p, p: op.profile!(p.p as Vec3, p.n as Vec3, p.u, p.v, t) });
+        for (let k = 0; k < steps; k++) wallBetween(wb, at(pa, k / steps), at(pb, k / steps), at(pa, (k + 1) / steps).p, at(pb, (k + 1) / steps).p);
+      } else wall(wb, pa, pb, d);
     }
   };
 
   const wall = (b: Bucket, a: PV, c: PV, d: number) => {
     const a2 = [a.p[0] - a.n[0] * d, a.p[1] - a.n[1] * d, a.p[2] - a.n[2] * d];
     const c2 = [c.p[0] - c.n[0] * d, c.p[1] - c.n[1] * d, c.p[2] - c.n[2] * d];
+    wallBetween(b, a, c, a2, c2);
+  };
+  const wallBetween = (b: Bucket, a: PV, c: PV, a2: number[], c2: number[]) => {
     // face normal of (a, a2, c)
     const e1 = [a2[0] - a.p[0], a2[1] - a.p[1], a2[2] - a.p[2]];
     const e2 = [c.p[0] - a.p[0], c.p[1] - a.p[1], c.p[2] - a.p[2]];
@@ -609,9 +625,9 @@ export function buildMeshes(g: SurfaceGrid, ops: Op[], panes: GlassPane[], shell
       depth = (ops[recessOp] as { depth: number }).depth;
       b = bucket('body_gaps', shellPart, 'trim_black');
     } else if (kind === 2) {
-      const op = ops[recessOp] as { depth: number; material: MaterialId };
+      const op = ops[recessOp] as RecessOp;
       depth = op.depth;
-      b = bucket(`${part}_recess`, part, op.material);
+      b = bucket(op.name ? `${op.name}_${part}_floor` : `${part}_recess`, part, op.material);
     } else {
       const m = mat ?? 'paint';
       b = bucket(skinName(part, m), part, m);
@@ -641,7 +657,9 @@ export function buildMeshes(g: SurfaceGrid, ops: Op[], panes: GlassPane[], shell
           py = pos[id * 3 + 1] - ny * depth,
           pz = pos[id * 3 + 2] - nz * depth;
         idx = b.positions.length / 3;
-        b.positions.push(px, py, pz);
+        const op = kind === 2 ? ops[recessOp] as RecessOp : null;
+        const mapped = op?.profile?.([pos[id * 3], pos[id * 3 + 1], pos[id * 3 + 2]], [g.nrm[id * 3], g.nrm[id * 3 + 1], g.nrm[id * 3 + 2]], us[Math.floor(id / V)], vs[id % V], 1);
+        b.positions.push(...(mapped ?? [px, py, pz]));
         b.normals.push(nx, ny, nz);
         const ii = (id / V) | 0;
         b.uvs.push(us[ii], cj === 1 && id % V === 0 ? 1 : vs[id % V]);
@@ -775,7 +793,10 @@ export function buildMeshes(g: SurfaceGrid, ops: Op[], panes: GlassPane[], shell
   const meshes: MeshData[] = [];
   for (const b of buckets.values()) {
     const m = b.mesh();
-    if (m) meshes.push(m);
+    if (m) {
+      if (ops.some((op) => op.type === 'recess' && op.profile && op.name && m.name.startsWith(op.name + '_'))) m.normals = computeNormals(m);
+      meshes.push(m);
+    }
   }
   meshes.push(...paneMeshes);
   return { meshes, partArea };

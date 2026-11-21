@@ -248,3 +248,14 @@ C-pillar angle, V-nose/centre height and front/rear shell bumper volumes. Legacy
 body warnings explain ignored/limited inputs. In Body Lines, **Crisp profile (fine export)** selects the sharper
 profile, L3 preview meshes and L4 export sampling. New quick presets are seeded from hood/door/beltline/arch cage roles, including
 **Hood V into centre point**; existing saved points are untouched. See [body surfacing](body.md#real-car-surfacing-controls-and-compatibility).
+
+### Closed pockets and fixture housings
+
+Panels offers **Add recess** alongside Add hole. Both share selection/dragging and undoable `withHole` operations;
+a recess is an optional `BodyHole.recess`, not a separate collection requiring save migration. The editor adds
+floor depth/angle, edge width/style, wall draft and inner material, plus face-local placement. Polygon outline
+points can be inserted, removed or edited numerically; resizing/moving also transforms those points.
+
+Lights expose **Recessed housing with flush lens**, outline/optics/depth/edge controls and a normalized polygon
+editor when the freeform housing is selected. Grille Designer's normal parameter panel now includes **Cut into
+body**, depth and optional hood-ridge termination. Its outline tiles include the deep triangular scudetto.

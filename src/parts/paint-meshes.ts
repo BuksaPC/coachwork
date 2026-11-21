@@ -120,7 +120,7 @@ export function paintTarget(m: MeshData, d: CarDesign): string | undefined {
   if (m.paintTarget)
     return m.paintTarget;
   const fixture = d.fixtures.find(f => m.name.startsWith(`fx_${f.id}_`));
-  if (fixture && !m.material.startsWith('light_') && !['glass', 'glass_tinted', 'rubber', 'plate'].includes(m.material))
+  if (fixture && !m.material.startsWith('light_') && !['glass', 'glass_tinted', 'glass_clear', 'rubber', 'plate'].includes(m.material))
     return `fixture_${fixture.id}${fixture.mirror ? '_' + ((fixture.anchor.v < .5) !== m.name.startsWith(`fx_${fixture.id}_m_`) ? 'L' : 'R') : ''}`;
   if (m.material === 'rim')
     return `rim_${m.part.replace('wheel_', '')}`;

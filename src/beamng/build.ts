@@ -26,7 +26,7 @@ import { isPlateFixtureMesh } from '../parts/light-meshes';
 import { lintVehicle, vehicleMass } from './lint';
 
 const G = 9.81;
-const GLASS = new Set(['glass', 'glass_tinted']);
+const GLASS = new Set(['glass', 'glass_tinted', 'glass_clear']);
 
 export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   const { design, body } = input;

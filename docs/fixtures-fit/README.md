@@ -31,3 +31,36 @@ are therefore stored here in the worktree; no files in the original recreation d
 52 test files passed; 2,115 tests passed and 26 expected-failure cases. This includes all-body fixture/coordinate
 checks, every new mesh style, bumper JBeam lint plus settle/drop checks, and existing wheel-clearance tests.
 Two workers avoid the unrelated body-bay loop's 30-second timeout under full parallel contention.
+
+## Body pocket revision
+
+The new [Alfa pocket spec](alfa159-pockets-spec.json) is also installed in `artifacts/spec.json`. It retains the
+supplied body-form sliders/lines and 18-inch wheels, adds swept teardrop headlight housings with three recessed
+round optics and flush clear covers, almond rear housings with twin red/reverse/indicator centres, a deep cut-in
+scudetto with chrome frame and vertical bars, and mirrored honeycomb lower intakes. The shield enables hood-ridge
+termination. Separate raised bumper fixtures were removed so the openings read as cuts in the shell; the number
+plate sits off-centre beside the shield, not over its point.
+
+| Front | Rear | Three-quarter | Side |
+|---|---|---|---|
+| [PNG](alfa159-pockets-front.png) | [PNG](alfa159-pockets-rear.png) | [PNG](alfa159-pockets-q34.png) | [PNG](alfa159-pockets-side.png) |
+
+All four images were inspected after iteration. The corresponding local paths are
+`artifacts/alfa159-{front,rear,q34,side}.png`; the loadable complete design is `artifacts/alfa159-design.json`.
+The [build log](alfa159-pockets.log) has no JBeam errors. Its wheel-clearance warning now explains that all
+3,182 adjusted L4 vertices / 23.1 mm maximum are baseline slider/cage envelope corrections: the lower scallop
+and hood ridge add no correction in feature-off comparisons. Body-form silhouette fidelity remains limited by
+the existing sliders; this change deliberately leaves the separate nose/tail/greenhouse controls alone.
+
+To reproduce, copy `artifacts/zz-recreate-v2.test.ts` temporarily to `tests/zz-recreate-v2.test.ts`, then run
+`RD="$PWD/artifacts/" npx vitest run tests/zz-recreate-v2.test.ts --configLoader runner --maxWorkers=1` and delete
+the temporary test afterward. The harness asserts that all requested fixtures really installed and produced
+body pockets; missed face placements are errors, not silent fallbacks. It uses Node zlib compression and the
+software preview renderer, no dev server or browser. Browser pointer interactions, lens appearance under real
+lighting and BeamNG's removal/damage behaviour still need interactive/in-game verification.
+
+Pocket revision verification: `npx tsc --noEmit && npx vitest run --configLoader runner --maxWorkers=2` completed
+successfully: **55 test files passed; 2,265 tests passed plus 26 expected-failure cases**. The temporary recreation
+harness was removed from `tests/`. The new pocket tests include exact node/beam/panel-bound invariance and
+positive/negative clearance attribution; the complete suite retains the existing wheel-clearance and simulator
+checks. The final local verification log is `artifacts/verification.log`.

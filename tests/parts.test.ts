@@ -280,8 +280,8 @@ describe('catalogue', () => {
     expect(FIXTURE_VARIANTS.length).toBeGreaterThanOrEqual(100);
     expect(new Set(FIXTURE_VARIANTS.map((v) => v.id)).size).toBe(FIXTURE_VARIANTS.length);
     const cats = new Set(FIXTURE_CATEGORIES.map((c) => c.id));
-    expect(FIXTURE_CATEGORIES.length).toBe(16);
-    for (const c of FIXTURE_CATEGORIES) expect(FIXTURE_VARIANTS.filter((v) => v.category === c.id).length, c.id).toBeGreaterThanOrEqual(4);
+    expect(FIXTURE_CATEGORIES.length).toBe(17);
+    for (const c of FIXTURE_CATEGORIES) expect(FIXTURE_VARIANTS.filter((v) => v.category === c.id).length, c.id).toBeGreaterThanOrEqual(c.id === 'intakes' ? 1 : 4);
     for (const v of FIXTURE_VARIANTS) {
       expect(cats.has(v.category)).toBe(true);
       expect(FIXTURE_TYPES.some((t) => t.id === v.type), v.id).toBe(true);

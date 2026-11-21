@@ -1,3 +1,4 @@
+import { PocketFacePlacement } from '../components/PocketFacePlacement';
 import { useState } from 'preact/hooks';
 import { bodyParamDefs } from '../../body';
 import type { BodyHole, HingeKind } from '../../core/design';
@@ -56,23 +57,36 @@ export function PanelsTab() {
       )}
       {cuts.length > 0 && <Slider id="gap-all" label="Panel gap" value={allGap} min={0} max={0.03} step={0.0005} unit="mm" scale={1000} onChange={(gap) => designStore.update((d) => ({ ...d, body: { ...d.body, cuts: effectiveCuts(d).map((c) => ({ ...c, gap })) } }), 'gap:all')} />}
 
-      <h3 class="sub">Holes ({design.body.holes.length})</h3>
+      <h3 class="sub">Holes & recesses ({design.body.holes.length})</h3>
       <div class="row-actions wrap">
         <select aria-label="New hole shape" value={shape} onChange={(e) => setShape((e.target as HTMLSelectElement).value as typeof shape)}><option value="circle">Circle</option><option value="rect">Rectangle</option><option value="slot">Slot</option></select>
-        <button class={`btn ${placing ? 'primary' : ''}`} data-testid="add-hole" onClick={() => ui.patch({ holePlace: placing ? null : shape, selection: null })}>{placing ? `Click body for ${placing} hole` : 'Add hole'}</button>
+        <button class={`btn ${placing ? 'primary' : ''}`} data-testid="add-hole" onClick={() => ui.patch({ holePlace: placing ? null : shape, holePlaceRecess: false, selection: null })}>{placing ? `Click body for ${placing} hole` : 'Add hole'}</button>
+        <button class="btn" data-testid="add-recess" onClick={() => ui.patch({ holePlace: shape, holePlaceRecess: true, selection: null })}>Add recess</button>
       </div>
       {design.body.holes.length === 0 && <div class="empty">No body openings. Choose a shape, then click Add hole and place it on the body.</div>}
       <ul class="list" data-testid="hole-list">
-        {design.body.holes.map((h) => <li key={h.id} class={sel?.kind === 'hole' && sel.id === h.id ? 'sel' : ''}><button class="list-main" onClick={() => ui.patch({ selection: { kind: 'hole', id: h.id }, holePlace: null })}><span class="name">{h.id}</span><span class="muted">{h.shape}{h.mirror ? ' · mirrored' : ''}</span></button></li>)}
+        {design.body.holes.map((h) => <li key={h.id} class={sel?.kind === 'hole' && sel.id === h.id ? 'sel' : ''}><button class="list-main" onClick={() => ui.patch({ selection: { kind: 'hole', id: h.id }, holePlace: null })}><span class="name">{h.id}</span><span class="muted">{h.recess ? 'recess · ' : ''}{h.shape}{h.mirror ? ' · mirrored' : ''}</span></button></li>)}
       </ul>
       {selectedHole && (
         <div class="selected-box" data-testid="hole-editor">
-          <label class="field"><span>Shape</span><select aria-label="Hole shape" value={selectedHole.shape} onChange={(e) => patchHole({ shape: (e.target as HTMLSelectElement).value as BodyHole['shape'] }, 'shape')}><option value="circle">Circle</option><option value="rect">Rectangle</option><option value="slot">Slot</option></select></label>
+          <label class="field"><span>Shape</span><select aria-label="Hole shape" value={selectedHole.shape} onChange={(e) => patchHole({ shape: (e.target as HTMLSelectElement).value as BodyHole['shape'] }, 'shape')}><option value="polygon">Polygon</option><option value="circle">Circle</option><option value="rect">Rectangle</option><option value="slot">Slot</option></select></label>
           <Slider id="width" label="Width" value={selectedHole.size[0]} min={0.02} max={1.5} step={0.005} unit="mm" scale={1000} onChange={(v) => patchHole({ size: [v, selectedHole.size[1]] }, 'width')} />
           <Slider id="height" label="Height" value={selectedHole.size[1]} min={0.02} max={1.5} step={0.005} unit="mm" scale={1000} onChange={(v) => patchHole({ size: [selectedHole.size[0], v] }, 'height')} />
           <Slider id="rotation" label="Rotation" value={selectedHole.rotation} min={-180} max={180} step={1} unit="°" onChange={(rotation) => patchHole({ rotation }, 'rotation')} />
           <Slider id="corner" label="Corner rounding" value={selectedHole.corner} min={0} max={1} step={0.01} unit="%" scale={100} onChange={(corner) => patchHole({ corner }, 'corner')} />
-          <Slider id="rim" label="Rolled rim depth" value={selectedHole.rim} min={0} max={0.08} step={0.001} unit="mm" scale={1000} onChange={(rim) => patchHole({ rim }, 'rim')} />
+          <label class="check"><input type="checkbox" checked={!!selectedHole.recess} onChange={(e) => patchHole({ recess: (e.target as HTMLInputElement).checked ? { depth: 0.05, material: 'black', edgeRadius: 0.004, draft: 5 } : undefined }, 'recess')} /> Closed body recess (not a through hole)</label>
+          {selectedHole.recess && <>
+            <PocketFacePlacement hole={selectedHole} />
+            {selectedHole.shape !== 'polygon' && <label class="check"><input type="checkbox" checked={selectedHole.recess.faceLocal === true} onChange={(e) => patchHole({ recess: { ...selectedHole.recess!, faceLocal: e.currentTarget.checked } }, 'face-local')} /> Face-local across / up footprint</label>}
+            <Slider id="recess-depth" label="Recess depth" value={selectedHole.recess.depth} min={0.004} max={0.3} step={0.001} unit="mm" scale={1000} onChange={(depth) => patchHole({ recess: { ...selectedHole.recess!, depth } }, 'depth')} />
+            <Slider id="back-angle" label="Back-plane angle" value={selectedHole.recess.backAngle ?? 0} min={-60} max={60} step={1} unit="°" onChange={(backAngle) => patchHole({ recess: { ...selectedHole.recess!, backAngle } }, 'back-angle')} />
+            <Slider id="edge-radius" label="Edge radius / chamfer" value={selectedHole.recess.edgeRadius ?? 0} min={0} max={0.05} step={0.001} unit="mm" scale={1000} onChange={(edgeRadius) => patchHole({ recess: { ...selectedHole.recess!, edgeRadius } }, 'edge')} />
+            <Slider id="draft" label="Wall draft" value={selectedHole.recess.draft ?? 0} min={0} max={45} step={1} unit="°" onChange={(draft) => patchHole({ recess: { ...selectedHole.recess!, draft } }, 'draft')} />
+            <label class="field"><span>Inner surface</span><select aria-label="Recess material" value={selectedHole.recess.material ?? 'black'} onChange={(e) => patchHole({ recess: { ...selectedHole.recess!, material: (e.target as HTMLSelectElement).value as 'body' | 'black' | 'chrome' } }, 'material')}><option value="body">Body colour</option><option value="black">Black</option><option value="chrome">Chrome</option></select></label>
+            <label class="field"><span>Edge style</span><select value={selectedHole.recess.edgeStyle ?? 'chamfer'} onChange={(e) => patchHole({ recess: { ...selectedHole.recess!, edgeStyle: (e.target as HTMLSelectElement).value as 'round' | 'chamfer' } }, 'edge-style')}><option value="round">Round</option><option value="chamfer">Chamfer</option></select></label>
+          </>}
+          {selectedHole.shape === 'polygon' && <section aria-label="Polygon outline points">{selectedHole.loop?.map(([u, v], i) => <div class="row-actions" key={i}><span>Point {i + 1}</span>{[u, v].map((value, axis) => <input class="numeric" type="number" aria-label={`Point ${i + 1} ${axis ? 'v' : 'u'}`} min={0} max={1} step={0.001} value={value} onInput={(e) => { const n = (e.target as HTMLInputElement).valueAsNumber; if (Number.isFinite(n)) patchHole({ loop: selectedHole.loop!.map((p, j) => j === i ? p.map((x, k) => k === axis ? Math.max(0, Math.min(1, n)) : x) as [number, number] : p) }, 'point'); }} />)}<button class="btn small" disabled={(selectedHole.loop?.length ?? 0) <= 3} onClick={() => patchHole({ loop: selectedHole.loop!.filter((_, j) => j !== i) }, 'point')}>Remove</button></div>)}<button class="btn" onClick={() => { const lp = selectedHole.loop!; const a = lp.at(-1)!, b = lp[0]; patchHole({ loop: [...lp, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]] }, 'point'); }}>Add point</button></section>}
+          {!selectedHole.recess && <Slider id="rim" label="Rolled rim depth" value={selectedHole.rim} min={0} max={0.08} step={0.001} unit="mm" scale={1000} onChange={(rim) => patchHole({ rim }, 'rim')} />}
           <label class="check"><input type="checkbox" checked={selectedHole.mirror} onChange={(e) => patchHole({ mirror: (e.target as HTMLInputElement).checked }, 'mirror')} /> Mirror to the other side</label>
           <div class="row-actions"><button class="btn" onClick={() => { const r = duplicateHole(design, selectedHole.id); designStore.commit(r.design); ui.patch({ selection: { kind: 'hole', id: r.id } }); }}>Duplicate</button><button class="btn danger" onClick={() => { designStore.commit(removeHole(design, selectedHole.id)); ui.patch({ selection: null }); }}>Delete</button></div>
           <span class="muted">Drag the outline in the 3D view to move it on the surface.</span>

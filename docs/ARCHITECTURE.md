@@ -61,3 +61,8 @@ includes the independently floor-mounted battery. `electric-installation.ts` reu
 The BeamNG engine part dispatches into `electric.ts`, while `variant-accessories.ts` keeps combustion-only
 transmission/tank slots under ICE engine parts. `driver-aids.ts` owns the combined vanilla ESC/TCS controller
 and numeric tuning variables. See [engine.md](engine.md) and [beamng.md](beamng.md).
+
+Opt-in body pockets and lamp/grille integration add a pure footprint stage before body panel meshing:
+`parts/body-integration.ts` supplies body recess regions / flush covers, sharing local outlines and fixture poses
+with the optical/infill builder. `body/recesses.ts` maps a clipped skin to closed floors/return walls. The public
+BodySurface and physical panel bounds stay uncut; cosmetic mesh detail does not alter structural nodes or beams.

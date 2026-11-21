@@ -22,6 +22,7 @@ export type MaterialId =
   | 'carbon'
   | 'glass'
   | 'glass_tinted'
+  | 'glass_clear' // optically clear housing cover, independent of cabin privacy tint
   | 'light_head' // headlight lens (emissive when lights on)
   | 'light_tail' // red tail lens
   | 'light_indicator' // amber

@@ -136,3 +136,33 @@ their orientation. New plate installs have a 45 mm stand-off to clear the stock 
 Software-rendered Golf/Alfa fit checks and the updated recreation spec are in
 [`fixtures-fit/`](fixtures-fit/README.md). These are preview-quality visual checks; mesh/export/unit tests cover
 all body types, styles, old opt-in defaults, face-coordinate round-trips, and lint-clean bumper mount groups.
+
+## Body-integrated fixtures (opt-in)
+
+Headlight and taillight values accept `housing: true`. `housingShape` is `teardrop` (angular swept-back), `almond`,
+`rectangle`, `trapezoid` or `polygon`; `housingPoints` is a simple normalized XY polygon JSON string, sharing the
+grille validator/fallback. `housingLamps` is `single`, `twin`, `triple`, `projector` or `led`. Width/height still size
+the whole footprint; `housingDepth` (default 65 mm) and `housingEdge` control the pocket. The builder places the
+optical assemblies on its floor, not above a black plate stuck to the skin. Optional tail reverse/indicator centres
+and head indicator strips keep dedicated light materials. Housing mode ignores the legacy over-grille stand-off.
+
+The body mesher clips a cover from the original surface at a 1 mm stand-off, including curved tail/side wraps.
+`glass_clear` is a dedicated 10%-opacity clear cover, independent of cabin/privacy glass tint, exported as
+translucent glass and protected from fixture repaint. Cover names `fx_<id>[_m]_flush_lens` use normal fixture
+category removal/host attachment. Pocket walls/floors remain body geometry when a fixture category is removed.
+The original `style` lamp assemblies are unchanged with housing off.
+
+`grille` and `side_intake` accept `cutIntoBody: true`, `cutDepth` (default 70 mm). Both use the *same* outline for
+skin trimming, closed floor/walls and their infill. The surround conforms to the skin; bars/mesh sit down inside
+the opening. `shape: 'scudetto'` adds a tall inverted triangle with rounded upper shoulders and a deep point,
+separate from the legacy five-sided `shield`. Existing patterns (including vertical `slats` and honeycomb) and
+chrome/body-colour frame finishes work unchanged. The catalogue adds **Recessed lower intake** in a stackable Lower & side intakes category, so it can coexist with the main grille; the old
+scudetto preset is retained unchanged, and its outline/cut mode can be edited explicitly.
+
+`terminateHoodLines` on a front cut-in grille optionally binds the noseward endpoints of nearby hood ridges to
+the top centre/shoulders. This is a rebuild-time endpoint adjustment: saved points are unchanged, remote/side
+lines are left alone, and dragging/resizing the shield moves the termination. Fixture frame, rotation3, local
+translation, positive non-uniform scale and mirroring feed both cuts and fixtures through the shared pose.
+These are surface-footprint cuts, not a general solid Boolean modeller; overlapping openings use body-op priority.
+
+See [the pocket Alfa recreation](fixtures-fit/README.md#body-pocket-revision) for updated specs and inspected views.
