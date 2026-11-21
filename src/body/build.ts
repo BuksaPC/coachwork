@@ -170,6 +170,7 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
   // Local orientation reversals are a conservative fold / self-intersection warning, not a solid validator.
   if (sculptApplied) {
     let folds = 0;
+    const blame = new Map<string, number>();
     for (let i = 0; i < U - 1; i++) for (let j = 0; j < V; j++) {
       const a = (i * V + j) * 3, b = ((i + 1) * V + j) * 3, c = (i * V + (j + 1) % V) * 3;
       const cross = (p: Float64Array) => {
@@ -178,9 +179,21 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
         return [y * w - z * v, z * u - x * w, x * v - y * u];
       };
       const n = cross(base), m = cross(pos);
-      if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < -1e-10) folds++;
+      if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < -1e-10) {
+        folds++;
+        // Attribute the fold to the body line that moves this cell most; otherwise to sculpt/morphs.
+        let who = 'sculpt or morph', best = 1e-5;
+        for (const lc of lineContributions) {
+          const mag = Math.abs(lc.offsets[i * V + j] ?? 0);
+          if (mag > best) { best = mag; who = lc.name; }
+        }
+        blame.set(who, (blame.get(who) ?? 0) + 1);
+      }
     }
-    if (folds > 8) warnings.push(`Morph folds ${folds} surface cells; possible severe self-intersection. Reduce the transform or slider.`);
+    if (folds > 8) {
+      const causes = [...blame].sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} (${n})`).join(', ');
+      warnings.push(`Surface folds ${folds} cells; possible self-intersection. Causes: ${causes}. Reduce the depth/sharpness, widen the line, or reduce the transform.`);
+    }
   }
   const beforeClear = sculptApplied ? new Float64Array(pos) : null;
   const pushed = pushClear(pos, cage.info.arches);
