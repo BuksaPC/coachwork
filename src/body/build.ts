@@ -159,7 +159,10 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
     }
   }
   const params = lineParams(level);
-  if (design.body.lines?.length && applyBodyLines({ U, V, pos, nrm: gridNormals(pos, U, V), us: params.us, vs: params.vs }, design.body.lines)) sculptApplied = true;
+  const lineN = design.body.lines?.length ? gridNormals(pos, U, V) : baseN;
+  const lineContributions: { name: string; offsets: Float64Array }[] = [];
+  if (design.body.lines?.length && applyBodyLines({ U, V, pos, nrm: lineN, us: params.us, vs: params.vs }, design.body.lines,
+    (line, offsets) => lineContributions.push({ name: `line "${line.name}"`, offsets }))) sculptApplied = true;
   if (cage.info.openWheels) constrainTub(pos, tubHalfWidth(cage.info.values, design.wheels));
   // Local orientation reversals are a conservative fold / self-intersection warning, not a solid validator.
   if (sculptApplied) {
@@ -186,6 +189,36 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
       if (distance > 1e-8) count++;
     }
     warnings.push(`Sculpt wheel clearance: pushed ${count} vertices, maximum ${(max * 1000).toFixed(1)} mm.`);
+    // Counterfactual clearance: remove one feature, measure the extra correction it introduced.
+    // This excludes baseline cage pushes and inactive/remote features, rather than blaming every slider.
+    const diagnose = (name: string, displacement: (vertex: number, component: number) => number) => {
+      const without = new Float64Array(beforeClear);
+      for (let v = 0; v < U * V; v++) for (let c = 0; c < 3; c++) without[v * 3 + c] -= displacement(v, c);
+      const unpushed = new Float64Array(without);
+      pushClear(without, cage.info.arches);
+      let count = 0, extra = 0;
+      for (let v = 0; v < U * V; v++) {
+        const i = v * 3;
+        const actual = Math.hypot(pos[i] - beforeClear[i], pos[i + 1] - beforeClear[i + 1], pos[i + 2] - beforeClear[i + 2]);
+        if (actual < 1e-8) continue;
+        const other = Math.hypot(without[i] - unpushed[i], without[i + 1] - unpushed[i + 1], without[i + 2] - unpushed[i + 2]);
+        const increase = actual - other;
+        if (increase > 1e-5) { count++; extra = Math.max(extra, increase); }
+      }
+      if (count) warnings.push(`Wheel clearance from ${name}: ${count} vertices, up to ${(extra * 1000).toFixed(1)} mm extra correction (feature-off comparison).`);
+    };
+    for (const line of lineContributions) diagnose(line.name, (v, c) => lineN[v * 3 + c] * line.offsets[v]);
+    const sources = [{ name: 'base sculpt', layer: design.body.sculpt, weight: 1 },
+      ...(design.body.morphs ?? []).map((m) => ({ name: `morph "${m.name}"`, layer: m.layer, weight: Math.max(-1, Math.min(1, m.value)) }))];
+    for (const source of sources) {
+      if (!source.weight || !Number.isFinite(source.weight) || source.layer?.topology !== TOPOLOGY) continue;
+      const offsets = offsetsAtLevel(source.layer, level);
+      if (!offsets) continue;
+      diagnose(source.name, (v, c) => {
+        const q = v * 9;
+        return source.weight * (frames[q + c] * offsets[v * 3] + frames[q + 3 + c] * offsets[v * 3 + 1] + frames[q + 6 + c] * offsets[v * 3 + 2]);
+      });
+    }
   }
   const nrm = sculptApplied || pushed ? gridNormals(pos, U, V) : baseN;
   const { us, vs } = lineParams(level);

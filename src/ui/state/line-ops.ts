@@ -5,7 +5,7 @@ import { uniqueId } from './design-ops';
 export function addBodyLine(design: CarDesign, preset?: number): { design: CarDesign; id: string } {
   const lines = design.body.lines ?? [];
   const id = uniqueId('line', lines.map((l) => l.id));
-  return { id, design: { ...design, body: { ...design.body, lines: [...lines, createBodyLine(id, preset)] } } };
+  return { id, design: { ...design, body: { ...design.body, lines: [...lines, createBodyLine(id, preset, design)] } } };
 }
 export function withBodyLine(design: CarDesign, id: string, patch: Partial<Omit<BodyLine, 'id'>>): CarDesign {
   return { ...design, body: { ...design.body, lines: (design.body.lines ?? []).map((l) => l.id === id ? { ...l, ...patch } : l) } };

@@ -94,6 +94,11 @@ export const bodyParamDefs: ParamDef[] = [
   ...group('Nose', [
     m('nose.height', 'Nose tip height', 0.05, 1.4, 0.33, [0.15, 0.8], 'Height of the forward-most point of the nose above the floor'),
     m('nose.length', 'Nose taper length', 0.1, 2.0, 0.7, [0.3, 1.2]),
+    mm('nose.vShape', 'V-nose centre point', 0, 0.5, 0, undefined, 'Projects the nose centre forward in plan view, fading toward the sides and along the hood to the cowl; zero preserves the saved shape.'),
+    mm('nose.faceHeightCentre', 'Centre face height', -0.25, 0.25, 0, undefined, 'Raises or lowers the upper centre of the nose face, with a smooth fade along the hood toward the cowl; zero preserves the saved shape.'),
+    mm('nose.bumperProtrusion', 'Front bumper protrusion', 0, 0.35, 0, undefined, 'Projects a bumper bar from the body shell below the lights, independent of installed bumper fixtures; zero preserves the saved shape.'),
+    mm('nose.bumperThickness', 'Front bumper thickness', 0.04, 0.4, 0.16, undefined, 'Vertical thickness of the shell bumper bar, with creased top and bottom edges; requires nonzero front bumper protrusion to affect the shape.'),
+    m('nose.bumperHeight', 'Front bumper centre height', 0.1, 1.2, 0.34, undefined, 'Height of the shell bumper bar centre above the floor; requires nonzero front bumper protrusion and does not move installed fixtures.'),
     pct('nose.bluntness', 'Bluntness', 0, 1, 0.45, undefined, 'Flat face (100%) or pointed nose (0%)'),
     deg('nose.hoodSlope', 'Hood slope', -10, 45, 7.5, [0, 25]),
     mm('nose.hoodBulge', 'Hood bulge', -0.05, 0.2, 0.04, [0, 0.08]),
@@ -111,6 +116,8 @@ export const bodyParamDefs: ParamDef[] = [
     deg('cabin.windscreenAngle', 'Windscreen angle', 12, 88, 27, [16, 70], 'Measured from horizontal'),
     m('cabin.aPillar', 'Windscreen base (from front axle)', -2.0, 3.0, 0.7, [-0.6, 1.6]),
     m('cabin.position', 'Cabin fore/aft', -1.5, 1.5, 0),
+    choice('cabin.roofAnchor', 'Roof anchoring', [['length', 'Legacy roof length'], ['end', 'Independent roof end']], 'length', 'Legacy roof length follows the windscreen header. Independent roof end fixes a position behind the front axle, subject to cabin and tail limits.'),
+    m('cabin.roofEnd', 'Roof end from front axle', 0.2, 5.5, 2.2, undefined, 'Independent pin: stays fixed when the windscreen moves. Select Independent roof end.'),
     m('cabin.roofLength', 'Roof length', 0.05, 4.0, 0.85, [0.3, 3.4]),
     mm('cabin.roofCrown', 'Roof arch', 0, 0.3, 0.045),
     mm('cabin.roofCamber', 'Roof crown (sideways)', 0, 0.25, 0.055),
@@ -160,6 +167,10 @@ export const bodyParamDefs: ParamDef[] = [
   ]),
   ...group('Rear', [
     choice('rear.tailType', 'Tail', TAIL_TYPES.map((t) => [t, t[0].toUpperCase() + t.slice(1)] as [string, string]), 'fastback'),
+    choice('rear.profile', 'Tail shape solver', [['legacy', 'Legacy (saved shape)'], ['shaped', 'Distinct tail profiles']], 'legacy', 'Enable hatch / kammback / vertical wagon silhouettes and C-pillar slope'),
+    { ...deg('rear.hatchAngle', 'C-pillar / hatch angle', 10, 90, 58, undefined, 'Auto follows rear glass; a separate angle rakes the thick outer C-pillar'), auto: true },
+    mm('rear.bumperProtrusion', 'Rear bumper protrusion', 0, 0.35, 0, undefined, 'Projects a bumper bar from the rear body shell, independent of installed bumper fixtures; zero preserves the saved rear surface.'),
+    mm('rear.bumperThickness', 'Rear bumper thickness', 0.04, 0.4, 0.16, undefined, 'Vertical thickness of the rear shell bumper bar, with creased top and bottom edges; requires nonzero rear bumper protrusion to affect the shape.'),
     deg('rear.windowAngle', 'Rear window angle', 5, 90, 22, [10, 85], 'Measured from horizontal'),
     m('rear.deckHeight', 'Deck height', 0.2, 2.0, 0.76, [0.35, 1.6]),
     m('rear.deckLength', 'Deck length (min)', 0, 2.0, 0.12),
@@ -167,7 +178,7 @@ export const bodyParamDefs: ParamDef[] = [
     pct('rear.taper', 'Rear plan taper', 0, 0.5, 0.1, [0, 0.3], 'Boat-tail narrowing toward the tail'),
     m('rear.tailLength', 'Rear taper length', 0.1, 2.0, 0.6),
     mm('rear.tailDrop', 'Deck drop toward tail', -0.1, 0.4, 0.0),
-    m('rear.bumperHeight', 'Rear bumper line', 0.1, 1.2, 0.36),
+    m('rear.bumperHeight', 'Rear bumper line / bar centre', 0.1, 1.2, 0.36, undefined, 'Rear bumper panel line height above the floor. With nonzero bumper protrusion this also locates the centre of the shell bumper bar.'),
     deg('rear.faceLean', 'Tail face lean', -20, 70, 12),
     deg('rear.chin', 'Rear undercut', -10, 70, 30),
     m('rear.tailHeight', 'Tail tip height', 0.05, 1.6, 0.5, undefined, 'Height of the rear-most point above the floor'),
@@ -546,6 +557,6 @@ const PRESETS: Record<string, Values> = {
 
 export function bodyPreset(type: string): Values {
   const base: Values = {};
-  for (const d of bodyParamDefs) base[d.id] = d.default;
+  for (const d of bodyParamDefs) base[d.id] = d.kind === 'number' && d.auto ? 'auto' : d.default;
   return { ...base, ...(PRESETS[type] ?? {}) };
 }

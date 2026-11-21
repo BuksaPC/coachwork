@@ -200,8 +200,8 @@ one artwork layer/update; cancellation, Escape, leaving Paint or a concurrent de
 transient result. Layer property changes use keyed ordinary undo coalescing. Pointer selection and draw
 hits read the rendered UVs, so painting does not require a worker projection round-trip.
 
-Export quality is saved in the Export tab: Standard L3 / 2048 atlas, High L4 / 4096 atlas. Live meshes stay
-L2 and live paint stays 1024. PNG/SVG image imports need browser image decoding/canvas; no browser/dev
+Export quality is saved in the Export tab: Standard L3 / 2048 atlas, High L4 / 4096 atlas. Live meshes are
+L2 (L3 for active crisp lines); live paint stays 1024. PNG/SVG image imports need browser image decoding/canvas; no browser/dev
 server was started for this change. The headless pointer-adapter tests cover selection, single-commit undo,
 frame throttling, stripe endpoints, orbit passthrough and stale/cancelled gestures.
 
@@ -241,3 +241,10 @@ body-opening grille switches it to manual anchoring as with viewport dragging.
 
 The Wheels tab has explicit era preset buttons; applying one is a single undoable edit. The ordinary Rim style
 choice includes 1970s steel with a domed hubcap alongside existing rim styles. Older saves retain their choices.
+### Body surfacing additions
+
+Generic body parameters expose independent roof-end anchoring, opt-in Distinct tail profiles, an auto/numeric
+C-pillar angle, V-nose/centre height and front/rear shell bumper volumes. Legacy modes preserve loaded shapes;
+body warnings explain ignored/limited inputs. In Body Lines, **Crisp profile (fine export)** selects the sharper
+profile, L3 preview meshes and L4 export sampling. New quick presets are seeded from hood/door/beltline/arch cage roles, including
+**Hood V into centre point**; existing saved points are untouched. See [body surfacing](body.md#real-car-surfacing-controls-and-compatibility).

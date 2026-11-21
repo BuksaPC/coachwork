@@ -31,7 +31,7 @@ export { holeOutline, movePillar, pillarHandles };
 export type { PillarHandle };
 
 export interface BuildBodyOptions {
-  /** 'preview' (default) for interactive editing, 'export' for one more subdivision level. */
+  /** Preview L2 / export L3 (High L4); active crisp lines promote these to L3 / L4. */
   quality?: 'preview' | 'export';
 }
 
@@ -50,7 +50,8 @@ export function defaultCuts(design: CarDesign): PanelCut[] {
 }
 
 export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyResult {
-  const level = opts.quality === 'export' ? SCULPT_LEVEL + (design.exportQuality === 'high' ? 2 : 1) : SCULPT_LEVEL;
+  const fineLines = design.body.lines?.some((l) => l.visible && l.profile === 'crisp' && l.depth !== 0 && l.points.length > 1);
+  const level = opts.quality === 'export' ? SCULPT_LEVEL + (design.exportQuality === 'high' || fineLines ? 2 : 1) : SCULPT_LEVEL + (fineLines ? 1 : 0);
   const sb = buildShape(design, level);
   const warnings = [...sb.warnings];
   const userCuts = Array.isArray(design.body.cuts) && design.body.cuts.length ? design.body.cuts : null;
