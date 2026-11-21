@@ -1,6 +1,7 @@
 import type { DetailedDyno } from '../../engine/cycle';
 import { useState } from 'preact/hooks';
 import type { EngineSpec } from '../../core/contracts';
+import { failureTorqueScale } from '../../engine/failure';
 
 function niceMax(v: number): number {
   if (!(v > 0)) return 1;
@@ -37,11 +38,13 @@ export function engineBoostCurve(spec: EngineSpec): [number, number][] | undefin
 export function hybridCombinedCurve(spec: EngineSpec): [number, number][] | undefined {
   const h = spec.hybrid;
   if (!h || h.placement !== 'crank' || !h.motorTorqueCurve?.length) return undefined;
-  return spec.torqueCurve.map(([r, t]) => [r, t + interp(h.motorTorqueCurve, r)] as [number, number]);
+  return spec.torqueCurve.map(([r, t]) => [r, t + interp(h.motorTorqueCurve, r) * (spec.failure ? failureTorqueScale(spec.failure, r) : 1)] as [number, number]);
 }
 
 export function EngineChart({ spec, unit, showBoost = false, showHybrid = false, detailed }: { detailed?: DetailedDyno; spec: EngineSpec; unit: 'kW' | 'hp'; showBoost?: boolean; showHybrid?: boolean }) {
   const k = unit === 'hp' ? 1.34102 : 1;
+  const failureRPM = spec.failure?.status === 'impossible' ? 0 : spec.failure?.firstFailure?.failureRPM;
+  const detailedScale = (rpm: number) => spec.failure ? failureTorqueScale(spec.failure, rpm) : 1;
   const boost = engineBoostCurve(spec);
   const combined = hybridCombinedCurve(spec);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -79,7 +82,7 @@ export function EngineChart({ spec, unit, showBoost = false, showHybrid = false,
         viewBox={`0 0 ${W} ${H}`}
         role="img"
         tabIndex={0}
-        aria-label="Torque and power curves. Use left and right arrow keys to read values at an engine speed."
+        aria-label={`Torque and power curves. ${failureRPM === undefined ? '' : `Failure zone from ${failureRPM} rpm. `}Use left and right arrow keys to read values at an engine speed.`}
         data-testid="engine-chart"
         style={{ touchAction: 'pan-y', cursor: 'crosshair' }}
         onPointerMove={(e) => setCursor(rpmAt(e))}
@@ -91,6 +94,12 @@ export function EngineChart({ spec, unit, showBoost = false, showHybrid = false,
           else if (e.key === 'Escape') setCursor(null);
         }}
       >
+        {failureRPM !== undefined && <g data-testid="engine-failure-zone">
+          <title>{spec.failure?.firstFailure?.label}: {failureRPM} rpm; curve stops after failure</title>
+          <rect x={sx(failureRPM)} y={T} width={Math.max(0, sx(xMax) - sx(failureRPM))} height={H - T - B} fill="#ef5555" fill-opacity="0.16" />
+          <line x1={sx(failureRPM)} x2={sx(failureRPM)} y1={T} y2={H - B} stroke="#ff7770" stroke-dasharray="4 3" />
+          <text x={sx(failureRPM) + 4} y={T + 25} fill="#ff8c85" font-size="10">✹ failure</text>
+        </g>}
         {yt.map((f) => (
           <g key={f}>
             <line class="grid" x1={L} x2={W - R} y1={syT(tMax * f)} y2={syT(tMax * f)} />
@@ -116,8 +125,8 @@ export function EngineChart({ spec, unit, showBoost = false, showHybrid = false,
         <path class="curve torque" d={path(spec.torqueCurve, sx, syT)} data-testid="torque-path" />
         <path class="curve power" d={path(power, sx, syP)} data-testid="power-path" />
         {detailed && <>
-          <path class="curve torque detailed" d={path(detailed.torqueCurve, sx, syT)} data-testid="detailed-torque-path" />
-          <path class="curve power detailed" d={path(detailed.powerCurve.map(([r, p]) => [r, p * k]), sx, syP)} data-testid="detailed-power-path" />
+          <path class="curve torque detailed" d={path(detailed.torqueCurve.map(([r, t]) => [r, t * detailedScale(r)]), sx, syT)} data-testid="detailed-torque-path" />
+          <path class="curve power detailed" d={path(detailed.powerCurve.map(([r, p]) => [r, p * k * detailedScale(r)]), sx, syP)} data-testid="detailed-power-path" />
         </>}
         <circle class="peak torque" cx={sx(spec.peakTorque.rpm)} cy={syT(spec.peakTorque.nm)} r="4" />
         <circle class="peak power" cx={sx(spec.peakPower.rpm)} cy={syP(spec.peakPower.kw * k)} r="4" />
@@ -144,9 +153,10 @@ export function EngineChart({ spec, unit, showBoost = false, showHybrid = false,
             <span>{rd.rpm} rpm</span>
             <span>{rd.nm.toFixed(0)} Nm</span>
             <span>{(rd.kw * k).toFixed(0)} {unit}</span>
+            {failureRPM !== undefined && rd.rpm >= failureRPM && <span>Failure zone: {spec.failure?.firstFailure?.label}</span>}
             {rd.boost !== null && <span>{rd.boost.toFixed(2)} bar</span>}
             {rd.sysNm !== null && <span>system {rd.sysNm.toFixed(0)} Nm</span>}
-            {detailed && <span>Detailed: {interp(detailed.torqueCurve, cursor!).toFixed(0)} Nm / {(interp(detailed.powerCurve, cursor!) * k).toFixed(0)} {unit}</span>}
+            {detailed && <span>Detailed: {(interp(detailed.torqueCurve, cursor!) * detailedScale(cursor!)).toFixed(0)} Nm / {(interp(detailed.powerCurve, cursor!) * k * detailedScale(cursor!)).toFixed(0)} {unit}</span>}
           </>
         ) : (
           <span class="dim">Hover, drag or use arrow keys on the chart to read values</span>

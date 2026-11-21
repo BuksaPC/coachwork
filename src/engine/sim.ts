@@ -16,6 +16,7 @@ import { boostAt } from './model/induction';
 import { fmepBar } from './model/friction';
 import { derivedInputs } from './model/derived';
 import { evaluate, fuelDensity, type PointResult } from './model/point';
+import { analyzeFailures, failureTorqueScale } from './failure';
 export { K } from './model/state';
 export { boostAt, type BoostPoint } from './model/induction';
 export { volumetricEfficiency } from './model/breathing';
@@ -144,9 +145,12 @@ export function simulateEngine(values: Values): EngineSpec {
   let maxPcp = 0;
   let maxRetard = 0;
   const pts: PointResult[] = [];
+  for (let rpm = 0; rpm <= tableTop; rpm += 250) pts.push(rpm === 0 ? { ...evaluate(s, 100), torque: 0 } : evaluate(s, rpm));
+  const failure = analyzeFailures(s, pts, values);
+  failure.undamagedTorqueCurve = pts.map((p, i) => [i * 250, Math.max(0, p.torque)]);
   for (let rpm = 0; rpm <= tableTop; rpm += 250) {
-    const p = rpm === 0 ? { ...evaluate(s, 100), torque: 0 } : evaluate(s, rpm);
-    const nm = Math.max(0, p.torque);
+    const p = pts[rpm / 250];
+    const nm = Math.max(0, p.torque) * failureTorqueScale(failure, rpm);
     torqueCurve.push([rpm, Math.round(nm * 10) / 10]);
     const kw = (nm * rpm) / 9549;
     powerCurve.push([rpm, Math.round(kw * 100) / 100]);
@@ -160,7 +164,6 @@ export function simulateEngine(values: Values): EngineSpec {
       }
       maxPcp = Math.max(maxPcp, p.pcpBar);
     }
-    pts.push(p);
   }
 
   // mass and size
@@ -272,8 +275,9 @@ export function simulateEngine(values: Values): EngineSpec {
   // thermal
   const dispL = c.dispL;
   const cap = c.cooling * c.x.radiator * (100 + 74 * dispL) * (c.x.oilCooler ? 1.08 : 1);
-  const heatLoad = peakP.kw * (s.diesel ? 0.9 : 1.0) * (1 + s.dynamics.coolingBurden);
-  const thermalRatio = heatLoad / cap;
+  const nominalPeakKw = Math.max(0, ...pts.filter(p => p.rpm <= redline).map(p => p.torque * p.rpm / 9549));
+  const heatLoad = (failure.firstFailure ? nominalPeakKw : peakP.kw) * (s.diesel ? 0.9 : 1.0) * (1 + s.dynamics.coolingBurden);
+  const thermalRatio = heatLoad / Math.max(.001, cap);
   const coolantLitres = Math.round((1.8 + 1.5 * dispL) * Math.sqrt(c.cooling * c.x.radiator) * 10) / 10;
   const oilLitres = Math.round((3.5 + 0.8 * dispL + (c.lube === 'dry' ? 3 : 0) + (c.x.oilCooler ? 0.4 : 0)) * 10) / 10;
   const thermal = { blockMassKg: Math.round(mass.block * 10) / 10, coolantLitres, oilLitres, radiatorArea: Math.round(c.cooling * c.x.radiator * (0.12 + 0.065 * dispL) * 1000) / 1000 };
@@ -378,7 +382,7 @@ export function simulateEngine(values: Values): EngineSpec {
       afr:p.afr, sparkRetardDeg:p.knockRetard, fmepBar:p.fmepBar, machIndex:p.machIndex,
       intakeClosingDeg:p.intakeClosingDeg, pcpBar:p.pcpBar, airKgS:p.mdotAir,
       backPressureBar:p.backPressureBar, compressorPowerW:p.boost.compressorW, turbinePowerW:p.boost.turbineW })),
-    derived: derivedInputs(s), nvh: s.dynamics.nvh,
+    derived: derivedInputs(s), nvh: s.dynamics.nvh, failure,
     torqueCurve, powerCurve, peakTorque: peakT, peakPower: peakP,
     displacementL: Math.round(c.dispLNominal * 1000) / 1000,
     cylinders: c.cyl, idleRPM: Math.round(s.idle / 10) * 10, maxRPM, redlineRPM: Math.round(redline),

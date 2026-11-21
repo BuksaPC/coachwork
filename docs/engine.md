@@ -203,8 +203,8 @@ bore correction: `window = 16.45*(.085/bore)^.4 m/s`, avoiding the previous doub
 engines. Low-speed heat-release phasing still recovers common-rail efficiency. The detailed Wiebe/p*dV solver shares
 only the oxidation half of that combined mixing/late-work envelope (`sqrt(completion)`), because it already
 integrates late expansion work; it never consumes fast-model torque. Block/piston/rod/crank material pressure envelopes and weakest-component piston-speed ratings
-remain independent **warnings**, as do valve-float and mechanical overspeed warnings. The old warning strings and every
-existing parameter ID are retained.
+remain independent diagnostics. Failure envelopes below now make destructive configurations lose their dyno output;
+the old warning strings and every existing parameter ID are retained.
 
 ### Debugging and performance
 
@@ -939,3 +939,61 @@ separate rotor range), finite simulation/geometry/sound, odd collectors, bank-an
 shaft and flywheel trade-offs, I12 torsional advice/material stiffness/packaging/damper, V24 1 L friction and
 heat-loss trends, a huge single, and lint-clean sample BeamNG exports. Existing real-engine, preset, detailed,
 sensitivity and turbo suites remain the compatibility checks.
+
+## Deterministic failure-mode analysis
+
+`failure.ts` adds optional `EngineSpec.failure` without changing saved-design structure; EVs and old spec producers
+can omit it. Each existing WOT rpm point at/above idle carries actual gauge boost, throttle = 1, and normalised
+capacity reserves (`1 - demand/capacity`). Positive is headroom, 0 or negative is failure; less than 15% reserve
+is **marginal** (wear). The summary is **OK**, **marginal**, **will fail**, or **impossible**, with one finding per
+applicable mode, first sampled rpm/actual boost/throttle, worst reserve through redline, and repair instructions.
+Samples above redline remain inspectable but do not condemn an otherwise healthy configured engine.
+
+Envelopes share the existing hardware/point intermediates, with no random probability:
+
+- **Valve float / over-rev:** existing spring/valvetrain/cam rating, including measured lift relative to its nominal
+  lobe. Destruction starts 4% above the sustained speed rating (rounding/brief overspeed reserve).
+- **Rods/pistons:** weakest-component mean-piston-speed rating and peak firing-pressure rating, plus piston + 1/3
+  rod TDC inertia (`m*r*omega²*(1+r/l)`, same mass proxies as layout dynamics). Projected rod area scales with
+  bore²; the reference 86 mm assembly has 50% inertial reserve over its sustained speed rating. Pressure has a
+  15% overload reserve. These are explicit engineering envelopes, not measured material fatigue curves.
+- **Crank torsion:** for more than six crank stations, 90% of the existing first-mode critical speed; no claim
+  that the included damper eliminates resonance.
+- **Gasket/block:** existing block-material firing-pressure rating, diesel/rotary factors and 15% overload reserve.
+- **Detonation:** residual octane deficit after actual sensor retard (retard/0.9 RON-equivalent); 8 uncorrected
+  RON-equivalent points exhaust the envelope. Boost cut suppresses combustion knock, not compression/inertial loads.
+- **Lean melt:** 25% injector/pump shortfall, or boosted equivalence ratio below 0.7. Diesels are not assigned a
+  spark-engine lean-melt failure: their fuel shortfall reduces power instead.
+- **Oil starvation:** wet/dry sump, piston speed, hot viscosity, and explicit sustained `misc.lateralG` (default
+  **0 g**, a straight dyno). Flat wet sumps have less high-g headroom. This is a sustained pickup/return proxy,
+  not an oil slosh simulation. Dry sump improves but does not grant unlimited g capability.
+- **Overheating:** existing brake-power heat-rejection proxy/cooling capacity, with 35% airflow/transient reserve.
+  `misc.cooling` now allows **0**, producing sustained overheating, finite results and zero radiator area.
+- **Turbo overspeed/choke:** actual compressor PR and flow/capacity, with a higher billet-wheel speed envelope.
+  The solver still limits flow rather than pretending the requested boost was delivered. A boosted configuration
+  whose turbo produces less than 0.01 bar everywhere in its usable range is **infeasible/impossible as configured**;
+  its core could still run NA after changing aspiration. Twincharge's blower is not condemned for an unspooled turbo.
+- **Belt slip:** blower shaft-work demand per litre; **bearing overload:** existing residual NVH, rpm² and bore².
+- **Impossible geometry:** explicit non-positive bore/stroke/displacement before normalisation; or estimated
+  TDC overlap lift exceeding chamber-height + `top.valvePocket` (default 2 mm). This is a conservative chamber/
+  sinusoidal-lobe estimate, not a CAD contact solver. Very high CR with unmanageable knock at the first WOT
+  operating sample also marks the setup impossible. These are full-load feasibility checks, not a simulated
+  cranking/part-throttle idle cycle. A limiter below required cam/layout idle is infeasible too.
+
+The editor's torque/power curves stop irreversibly at the first destructive sample; impossible setups have no
+usable torque. Healthy/marginal curves and their historical calibration hashes remain unchanged. Pre-failure raw
+points remain in `debug`/`engineDetails` for diagnosis. `failure.undamagedTorqueCurve` keeps intact output for
+BeamNG's native damage mechanisms; it is **not** the displayed sustainable curve. Opting into a persisted detailed
+curve preserves the same failure guard and supplies that intact curve to native export, so it does not bypass damage.
+
+`destructionSweep(values)` is an explicit button-only virtual abuse ramp: same point solver and envelopes,
+250 rpm steps up to 125% of original redline (20,000 rpm cap), with boost target increasing by up to 1 bar.
+It bypasses the original limiter but retains configured boost cut; it does not mutate/save a tune. It reports the
+first event (or no event in this bounded envelope), not seconds/laps until failure. `dynoToDestruction(analysis)`
+reads the first event from an existing configured-envelope analysis.
+
+Regression coverage: `tests/engine-failure.test.ts` and `tests/engine-failure-ui.test.ts`, including all 23 ICE
+presets and the 55 real-engine fixtures surviving their configured redlines, deliberately bad/impossible hardware,
+material/lift/sump/protection trends, deterministic finite output, editor status/chart/button, and lint-clean native
+export. Native runtime damage, stationary-dyno airflow, and true fatigue/contact/slosh behaviour remain untested
+in BeamNG; see the failure-damage Verify in game checklist in `beamng-format.md`.

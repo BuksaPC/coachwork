@@ -1,5 +1,6 @@
 import { currentDyno } from '../../engine/cycle/stored';
 import { DetailedDynoPanel } from '../components/DetailedDyno';
+import { EngineFailure } from '../components/EngineFailure';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { EngineSpec } from '../../core/contracts';
 import { ENGINE_PRESETS, engineParamDefs, simulateEngine } from '../../engine';
@@ -122,6 +123,7 @@ export function EngineTab() {
 
       {spec ? (
         <>
+          {spec.failure && <EngineFailure analysis={spec.failure} values={variant.values} />}
           <div class="chart-wrap">
             <div class="chart-head">
               <h3 class="sub">Torque and power</h3>
@@ -149,9 +151,9 @@ export function EngineTab() {
           <Reference spec={spec} />
           {!spec.electric && <FuelConversion variantId={variant.id} values={variant.values} />}
           {(spec.warnings.length > 0 || !!spec.nvh?.warnings.length) && (
-            <ul class="warnings" data-testid="engine-warnings">
+            <details><summary>Other engine warnings ({new Set([...spec.warnings, ...(spec.nvh?.warnings ?? [])]).size})</summary><ul class="warnings" data-testid="engine-warnings">
               {[...new Set([...spec.warnings, ...(spec.nvh?.warnings ?? [])])].map((w, i) => (<li key={i}>{w}</li>))}
-            </ul>
+            </ul></details>
           )}
         </>
       ) : (

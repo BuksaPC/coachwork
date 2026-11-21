@@ -13,6 +13,7 @@ import { addNode, anchors, v3, type BuildCtx } from './ctx';
 import { FLT_MAX, Part, type Props } from './jbeam';
 import type { DiffType, DriveType, GearboxType } from './params';
 import { buildElectricEngine } from './electric';
+import { engineDamageFields, turboDamageTemperature } from './engine-damage';
 
 const PSI_PER_BAR = 14.5038;
 
@@ -109,17 +110,18 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
   // ---- mainEngine ----
   const boostAt = (rpm: number) =>
     (spec.turbo ? interp(spec.turbo.boostCurve, rpm) : 0) + (spec.supercharger ? interp(spec.supercharger.boostCurve, rpm) : 0);
-  const curve = [...spec.torqueCurve].sort((a, b) => a[0] - b[0]);
+  const curve = [...(spec.failure?.status === 'willFail' ? spec.failure.undamagedTorqueCurve ?? spec.torqueCurve : spec.torqueCurve)].sort((a, b) => a[0] - b[0]);
   const torque: unknown[] = [['rpm', 'torque']];
   // EngineSpec gives NET torque; BeamNG subtracts friction + dynamicFriction·ω itself, so add them back (gross),
   // then divide out forced induction because BeamNG's turbo/supercharger devices add the boost on top.
   for (const [rpm, nm] of curve) {
     const assist = spec.hybrid?.placement === 'crank' ? interp(spec.hybrid.motorTorqueCurve, rpm) : 0;
-    const gross = nm + assist + spec.friction + spec.dynamicFriction * ((rpm * 2 * Math.PI) / 60);
+    const gross = spec.failure?.status === 'impossible' ? 0 : nm + assist + spec.friction + spec.dynamicFriction * ((rpm * 2 * Math.PI) / 60);
     torque.push([Math.round(rpm), Math.round((Math.max(0, rpm === 0 ? nm : gross) / (1 + Math.max(0, boostAt(rpm)))) * 10) / 10]);
   }
   const last = curve[curve.length - 1];
-  if (last && last[0] < spec.maxRPM + 1000) torque.push([Math.round(spec.maxRPM + 1500), 0]);
+  const physicalTop = Math.max(spec.maxRPM, spec.failure?.mechanicalRPM ?? spec.maxRPM);
+  if (last && last[0] < physicalTop + 1000) torque.push([Math.round(physicalTop + 1500), 0]);
   const fuel = energyType(spec.fuel);
   if (!fuel.supported) ctx.issues.push({ level: 'warning', where: `engine ${variant.id}`, message: `fuel "${spec.fuel}" uses gasoline energy storage scaled to ${Math.round(fuel.capacityScale * 100)}% energy per design litre` });
   const eta = Math.min(0.48, Math.max(0.15, 3.6 / ((spec.bsfcMin / 1000) * 43.4)));
@@ -151,7 +153,7 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
     oilVolume: spec.thermal.oilLitres,
     radiatorArea: spec.thermal.radiatorArea,
     radiatorEffectiveness: Math.round(16000 * Math.max(0.5, spec.thermal.radiatorArea / 0.37)),
-    coolantVolume: spec.thermal.coolantLitres,
+    coolantVolume: Math.max(.1, spec.thermal.coolantLitres),
     radiatorFanType: 'electric',
     radiatorFanTemperature: 100,
     radiatorFanMaxAirSpeed: 2.5,
@@ -171,6 +173,11 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
     soundConfigExhaust: 'soundConfigExhaust'
   };
   const variables: unknown[] = [['name', 'type', 'unit', 'category', 'default', 'min', 'max', 'title', 'description']];
+  Object.assign(mainEngine, engineDamageFields(spec, mainEngine));
+  if (spec.failure && ['willFail', 'impossible'].includes(spec.failure.status)) ctx.issues.push({
+    level: 'warning', where: `engine ${variant.id}`,
+    message: `${spec.failure.status === 'impossible' ? 'Impossible engine (no combustion torque)' : 'Engine failure envelope'}: ${spec.failure.firstFailure?.label}. Native over-rev, over-torque and thermal thresholds approximate damage; knock, oil starvation, belt slip and turbo overspeed have no confirmed direct per-mode inputs. Verify in game.`
+  });
   applyEcu(part, mainEngine, variables, spec);
   if (spec.ecu?.antiLag) ctx.issues.push({ level: 'warning', where: `engine ${variant.id}`, message: 'Anti-lag response is baked into model curves; no confirmed native anti-lag field or tuning toggle. Verify in game.' });
   if (spec.turbo) {
@@ -198,7 +205,7 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
       backPressureCoef: 0.00008,
       frictionCoef: t.frictionCoef ?? 60,
       inertia: r3(t.turboInertia ?? (1.5 + 8 * (1 - Math.min(1, Math.max(0, t.spoolFactor)))) / Math.sqrt(Math.max(1, t.count))),
-      damageThresholdTemperature: 1400,
+      damageThresholdTemperature: turboDamageTemperature(spec),
       pressureRatePSI: 50,
       pressurePSI: pressureMapFrom(flowCurve, flowMax),
       engineDef: engineDefFrom(flowCurve, flowMax, t.spoolFactor, spec.maxRPM)

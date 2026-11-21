@@ -2,6 +2,8 @@ export { engineParamDefs, engineGroupPresets } from './params';
 export { ENGINE_PRESETS } from './presets';
 export type { EnginePreset } from './presets';
 export { simulateEngine, engineDetails, engineMass } from './sim';
+export { dynoToDestruction } from './failure';
+export { destructionSweep } from './destruction';
 export { buildEngineMeshes } from './build';
 export { createEngineSound, buildFiringWaveform } from './sound';
 export type { EngineSoundController } from './sound';
