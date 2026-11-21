@@ -204,3 +204,29 @@ Export quality is saved in the Export tab: Standard L3 / 2048 atlas, High L4 / 4
 L2 and live paint stays 1024. PNG/SVG image imports need browser image decoding/canvas; no browser/dev
 server was started for this change. The headless pointer-adapter tests cover selection, single-commit undo,
 frame throttling, stripe endpoints, orbit passthrough and stale/cancelled gestures.
+
+## Reference images (tracing underlay)
+
+The viewport toolbar has a **Reference** button (and an **Ortho** toggle) that opens `components/ReferencePanel.tsx`.
+
+- Load PNG/JPEG blueprints or photos, one or more per view (Side, Front, Rear, Top; the view is guessed from the file name and can be changed). Each image has show/hide, opacity, flip left/right and up/down, "over the car / behind it", width in metres, H/V offset in cm and **Drag in view** (dragging the viewport moves the image instead of orbiting).
+- **Calibrate...** shows the image; click the front and rear wheel centres (Side), the front and rear axle centres (Top) or the two wheels (Front/Rear). The length defaults to the design's wheelbase (track for Front/Rear) and can be typed. `calibrateTwoPoints` in `src/ui/reference/reference.ts` gives metres per pixel, flips the image when the car faces the wrong way and sets the offset so the points land at the axle positions and wheel-radius height.
+- Plane coordinates per view (screen-right R, screen-up U): side R=+Y U=+Z (car faces left), front R=+X, rear R=-X, top R=+X U=+Y (front of the car at the bottom; use Flip up/down for a blueprint with the front at the top). The image sits on the plane through the car centre; "behind the car" moves it 6 m back along the view axis.
+- By default an image only shows when the camera looks along its view axis ("Only in matching view" off: always visible as a plane in 3D). **Orthographic** is a 1.5 degree field of view at a proportionally larger distance, so all editors keep working on the same perspective camera. It switches on when the first image is added.
+- Storage: optional `design.references` (see `ReferenceImage` in `src/core/design.ts`), saved in the .coachwork.json and normalised on load (bad entries dropped). Images are data URLs; the panel warns above 4 MB total. They are stripped from every request to the build worker (`stripReferences`), so they never reach the BeamNG export, and autosave falls back to saving without them if the browser quota is exceeded.
+
+## Sculpt tab layout
+
+Modes (Brush, Cage points, Pillars, Select & Morph, Lines) are a strong top segmented control (`.mode-seg`, role radiogroup "Sculpt mode"). Brush types (Grab, Smooth, Inflate, Flatten, Crease, Pinch) only render in Brush mode, under their own "Brush type" heading.
+
+## Engine fit notice
+
+`components/EngineFitNotice.tsx` shows "Engine doesn't fit: 1 cm too tall - fix" (text from `engineFitNotice` in `src/ui/warnings.ts`, derived from the active engine's build warning) at the top of the Body tab and in the status bar. Clicking calls `goToSection('engine', 'engine-installation')`: it switches to the Engine tab, scrolls to Installation and flashes it, where the one-click fixes are.
+
+## Status-bar warnings
+
+The warnings count opens `components/WarningsList.tsx`: warnings grouped by area (`groupWarnings`: Engine, Wheels & tyres, Drivetrain, Chassis, Fixtures, Panels, Interior, Paint, Body, Other) with an "Open <Tab> tab" button per group; engine "doesn't fit" lines jump to the installation section. Add a rule to `RULES` in `src/ui/warnings.ts` to classify new warning kinds.
+
+## Visual choice tiles
+
+`components/choice-tiles.tsx` maps a choice param id to SVG previews (`rim.style`, `tire.type`); `ChoiceControl` in ParamPanel renders those params as a tile grid instead of a drop-down. Add an entry to `CHOICE_TILES` to give another choice param tiles.

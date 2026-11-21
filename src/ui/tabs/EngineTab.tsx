@@ -241,8 +241,18 @@ function Installation({ variantName, electric }: { variantName: string; electric
     setBody(def.id, Math.max(def.min, Math.min(def.max, current + amount)));
   };
   const cm = Number(/(\d+) cm taller/.exec(fit ?? '')?.[1] ?? 0);
+  const box = useRef<HTMLDivElement>(null);
+  const focus = useStore(ui, (s) => s.focusSection);
+  useEffect(() => {
+    if (focus?.id !== 'engine-installation') return;
+    box.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    box.current?.classList.add('flash');
+    const t = setTimeout(() => box.current?.classList.remove('flash'), 1600);
+    ui.patch({ focusSection: null });
+    return () => clearTimeout(t);
+  }, [focus?.n]);
   return (
-    <div class="selected-box" data-testid="engine-installation">
+    <div class="selected-box" id="engine-installation" ref={box} data-testid="engine-installation">
       <h3 class="sub">Installation</h3>
       {electric ? <p>Compact drive unit on the {electric.placement === 'both' ? 'front and rear axles (AWD)' : `${electric.placement} axle`}. Battery mass is carried under the cabin. Motor placement is set in Electric drive.</p> : <div class="two">
         <label class="field"><span>Placement</span><select aria-label="Engine placement" value={String(design.body.values['layout.enginePlacement'])} onChange={(e) => setBody('layout.enginePlacement', (e.target as HTMLSelectElement).value)}>{placementDef?.kind === 'choice' && placementDef.options.map((o) => <option value={o.value} key={o.value}>{o.label}</option>)}</select></label>

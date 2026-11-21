@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { BodyGallery } from './components/BodyGallery';
 import { Icon } from './components/icons';
+import { EngineFitNotice } from './components/EngineFitNotice';
+import { WarningsList } from './components/WarningsList';
 import { BodyTab, ChassisTab, InteriorTab, PaintTab, WheelsTab } from './tabs/simple';
 import { DrivetrainTab } from './tabs/DrivetrainTab';
 import { EngineTab } from './tabs/EngineTab';
@@ -137,12 +139,8 @@ function StatusBar() {
       <button class={`warn-btn ${warnings.length ? 'has' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} data-testid="warnings-btn">
         {warnings.length} warning{warnings.length === 1 ? '' : 's'}
       </button>
-      {open && (
-        <ul class="warn-pop" data-testid="warnings-list">
-          {warnings.length === 0 && <li>No warnings.</li>}
-          {warnings.map((w, i) => <li key={i}>{w}</li>)}
-        </ul>
-      )}
+      {open && <WarningsList warnings={warnings} onNavigate={() => setOpen(false)} />}
+      <EngineFitNotice compact />
       <span class="mono" data-testid="build-time">{b.building ? 'building…' : b.car ? `built in ${b.ms.toFixed(0)} ms` : 'starting…'}</span>
       <span class="mono dim">{b.car ? `${Math.round(b.car.triangles).toLocaleString()} tris` : ''}</span>
       <span class="spacer" />

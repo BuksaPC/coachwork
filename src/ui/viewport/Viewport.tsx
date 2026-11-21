@@ -8,6 +8,8 @@ import { instanceOfMesh } from '../../parts/light-meshes';
 import { addHole, withHole } from '../state/design-ops';
 import { useStore } from '../state/store';
 import { SceneController, type ViewOptions } from './scene';
+import { ReferencePanel } from '../components/ReferencePanel';
+import { updateReference } from '../reference/reference';
 
 const VIEWS = [
   ['front34', '3/4'],
@@ -119,6 +121,47 @@ export function Viewport() {
     if (st.viewRequest) sc.current?.setView(st.viewRequest.preset);
   }, [st.viewRequest]);
 
+  useEffect(() => {
+    sc.current?.setReferences(design.references ?? [], st.referenceMatchOnly);
+  }, [design.references, st.referenceMatchOnly]);
+
+  useEffect(() => {
+    sc.current?.setOrthographic(st.ortho);
+  }, [st.ortho]);
+
+  // Dragging the picked reference image: capture the pointer before orbit/sculpt handlers see it.
+  useEffect(() => {
+    const el = host.current, s = sc.current, id = st.referenceAdjust;
+    if (!el || !s || !id) return;
+    let drag: { from: [number, number]; start: [number, number] } | null = null;
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const ref = designStore.design.references?.find((r) => r.id === id);
+      const p = s.referencePoint(id, e.clientX, e.clientY);
+      if (!ref || !p) return;
+      e.stopPropagation();
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      drag = { from: p, start: [...ref.offset] as [number, number] };
+    };
+    const move = (e: PointerEvent) => {
+      if (!drag) return;
+      const p = s.referencePoint(id, e.clientX, e.clientY);
+      if (!p) return;
+      const off: [number, number] = [drag.start[0] + p[0] - drag.from[0], drag.start[1] + p[1] - drag.from[1]];
+      designStore.update((d) => updateReference(d, id, { offset: off }), `ref:${id}:offset`);
+    };
+    const up = () => { if (drag) designStore.endCoalesce(); drag = null; };
+    el.addEventListener('pointerdown', down, true);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    return () => {
+      el.removeEventListener('pointerdown', down, true);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+    };
+  }, [st.referenceAdjust]);
+
   return (
     <div class="viewport" data-testid="viewport">
       <div class="gl-host" ref={host} />
@@ -136,7 +179,10 @@ export function Viewport() {
         <Toggle k="xray" label="X-ray" />
         <Toggle k="wheels" label="Wheels" />
         <Toggle k="grid" label="Grid" />
+        <Toggle k="ortho" label="Ortho" />
+        <Toggle k="referenceOpen" label="Reference" />
       </div>
+      {st.referenceOpen && <ReferencePanel />}
       {st.tab === 'sculpt' && st.sculptMode === 'brush' && <div class="vp-hint">Drag on the body to sculpt (Alt inverts). Orbit with the right mouse button, or drag empty space.</div>}
       {st.tab === 'sculpt' && st.sculptMode === 'cage' && (
         <div class="vp-hint">Click or shift-click points, drag a box on empty space to select. Drag a point to move it in the view plane; press X, Y or Z to lock an axis{st.axis ? ` (locked: ${st.axis.toUpperCase()})` : ''}. Right-drag orbits.</div>
@@ -151,7 +197,7 @@ export function Viewport() {
   );
 }
 
-function Toggle({ k, label }: { k: 'wireframe' | 'cage' | 'xray' | 'wheels' | 'grid'; label: string }) {
+function Toggle({ k, label }: { k: 'wireframe' | 'cage' | 'xray' | 'wheels' | 'grid' | 'ortho' | 'referenceOpen'; label: string }) {
   const on = useStore(ui, (s) => s[k]);
   return (
     <button class={on ? 'on' : ''} aria-pressed={on} onClick={() => ui.patch({ [k]: !on })}>

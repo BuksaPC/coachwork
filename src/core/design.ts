@@ -53,6 +53,30 @@ export interface CarDesign {
   artwork?: PaintArtwork;
   exportQuality?: 'standard' | 'high';
   paint: Values; // src/parts paintParamDefs
+  /** Tracing images shown in the editor only (src/ui/reference). Never read by the build or exported to BeamNG. */
+  references?: ReferenceImage[];
+}
+
+export type ReferenceView = 'side' | 'front' | 'rear' | 'top';
+export interface ReferenceImage {
+  id: string;
+  name: string;
+  view: ReferenceView;
+  /** PNG/JPEG data URL. */
+  dataUrl: string;
+  /** Natural size in pixels. */
+  width: number;
+  height: number;
+  opacity: number; // 0..1
+  visible: boolean;
+  flipX: boolean;
+  flipY: boolean;
+  /** Metres per image pixel. */
+  scale: number;
+  /** World position of the image centre in the view plane, metres: [horizontal, vertical]. */
+  offset: [number, number];
+  /** Draw over the car (default) or behind it. */
+  front: boolean;
 }
 
 export interface EngineVariant {

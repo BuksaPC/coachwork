@@ -354,3 +354,45 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .sculpt-modes { flex-wrap: wrap; }
 .line-name { flex: 1; min-width: 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .line-list { gap: 8px; }
+
+/* Sculpt: modes (what you edit) are a strong top segmented control; brush types are tiles under their own heading */
+.mode-seg { display: flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--accent); border-radius: 8px; overflow: hidden; background: var(--surface-0); }
+.mode-seg button { flex: 1 1 auto; background: none; border: 0; border-right: 1px solid var(--line-strong); padding: 7px 10px; cursor: pointer; color: var(--text); font-weight: 600; }
+.mode-seg button:last-child { border-right: 0; }
+.mode-seg button.on { background: var(--accent); color: var(--accent-ink); }
+.mode-seg button:hover:not(.on) { background: var(--surface-2); }
+.brush-types { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--line-strong); padding-top: 4px; }
+.brush-types .brushes button { border-radius: 14px; font-weight: 500; padding: 5px 4px; }
+
+/* Visual choice tiles (rim style, tyre type) */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+.tile { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 4px; background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius); cursor: pointer; color: var(--text-dim); font-size: 11px; line-height: 1.15; text-align: center; }
+.tile:hover:not(.on) { background: var(--surface-3); color: var(--text); }
+.tile.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+
+/* Engine fit notice (Body tab, status bar) */
+.fit-notice { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 8px 10px; border: 1px solid var(--warn); border-radius: 8px; background: rgba(240, 163, 90, 0.12); color: var(--text); cursor: pointer; font: inherit; }
+.fit-notice:hover { background: rgba(240, 163, 90, 0.22); }
+.fit-notice.compact { width: auto; padding: 1px 8px; font-size: 12px; border-radius: 4px; color: var(--warn); }
+.selected-box.flash { outline: 2px solid var(--accent); transition: outline-color 0.3s; }
+
+/* Warnings list */
+.warn-pop { min-width: 320px; }
+.warn-group header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.warn-group h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); }
+.warn-group ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.warn-pop .link { background: none; border: 0; padding: 0; color: var(--warn); text-align: left; cursor: pointer; text-decoration: underline; font: inherit; }
+
+/* Reference images */
+.ref-panel { position: absolute; top: 48px; right: 10px; width: 330px; max-height: calc(100% - 64px); overflow: auto; z-index: 30; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: rgba(20, 24, 29, 0.94); backdrop-filter: blur(8px); border: 1px solid var(--line-strong); border-radius: 10px; font-size: 12px; }
+.ref-head { display: flex; justify-content: space-between; align-items: center; }
+.ref-warn { color: var(--warn); margin: 0; }
+.ref-row { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--surface-1); }
+.ref-row-head { display: flex; gap: 6px; align-items: center; }
+.ref-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+.ref-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ref-grid label { display: flex; flex-direction: column; gap: 2px; color: var(--text-dim); }
+.ref-grid input.numeric { width: 100%; }
+.ref-thumb { position: relative; line-height: 0; border: 1px solid var(--line-strong); cursor: crosshair; }
+.ref-thumb img { width: 100%; height: auto; }
+.ref-pin { position: absolute; transform: translate(-50%, -50%); background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 11px; line-height: 1; padding: 3px 5px; border-radius: 50%; pointer-events: none; }

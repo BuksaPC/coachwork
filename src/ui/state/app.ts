@@ -6,6 +6,7 @@ import type { BrushKind } from '../../body';
 import { normalizeDesign } from '../../core/pipeline';
 import { BuildService } from '../build/service';
 import type { BuiltLite, ProjectedPoint } from '../build/types';
+import { stripReferences } from '../reference/reference';
 import { newCar } from './design-ops';
 import { DesignStore, Store } from './store';
 
@@ -51,6 +52,16 @@ export interface UiState {
   engineEditId: string | null;
   notice: { text: string; kind: 'info' | 'error' } | null;
   viewRequest: { preset: string; n: number } | null;
+  /** Reference-image panel (src/ui/reference). */
+  referenceOpen: boolean;
+  /** Near-orthographic camera so side/front/top blueprints line up when tracing. */
+  ortho: boolean;
+  /** Show images only when the camera looks straight at their view (otherwise always, as planes in 3D). */
+  referenceMatchOnly: boolean;
+  /** Dragging in the viewport moves this reference image instead of orbiting. */
+  referenceAdjust: string | null;
+  /** One-shot request to scroll a section into view after a tab switch. */
+  focusSection: { id: string; n: number } | null;
 }
 
 export const ui = new Store<UiState>({
@@ -76,7 +87,12 @@ export const ui = new Store<UiState>({
   holePlace: null,
   engineEditId: null,
   notice: null,
-  viewRequest: null
+  viewRequest: null,
+  referenceOpen: false,
+  ortho: false,
+  referenceMatchOnly: true,
+  referenceAdjust: null,
+  focusSection: null
 });
 
 export interface BuildState {
@@ -114,6 +130,10 @@ export function notify(text: string, kind: 'info' | 'error' = 'info'): void {
 
 export function setTab(tab: TabId): void {
   ui.patch({ tab, placeMode: false, holePlace: null });
+}
+/** Opens a tab and asks it to scroll a named section (e.g. the Engine tab's 'engine-installation') into view. */
+export function goToSection(tab: TabId, id: string): void {
+  ui.patch({ tab, placeMode: false, holePlace: null, focusSection: { id, n: (ui.get().focusSection?.n ?? 0) + 1 } });
 }
 export function requestView(preset: string): void {
   ui.patch({ viewRequest: { preset, n: (ui.get().viewRequest?.n ?? 0) + 1 } });
@@ -173,7 +193,12 @@ export function startApp(): void {
       try {
         localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(designStore.design));
       } catch {
-        /* storage unavailable */
+        try {
+          // large reference images can exceed the storage quota: keep the car, drop the tracing images
+          localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(stripReferences(designStore.design)));
+        } catch {
+          /* storage unavailable */
+        }
       }
     }, 500);
   });

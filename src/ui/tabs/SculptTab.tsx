@@ -23,7 +23,7 @@ export function SculptTab() {
   const set = (p: Partial<typeof b>) => ui.patch({ brush: { ...b, ...p } });
   return (
     <div class="stack sculpt-tools" data-testid="sculpt-tab">
-      <div class="seg sculpt-modes" role="radiogroup" aria-label="Sculpt mode">
+      <div class="mode-seg sculpt-modes" role="radiogroup" aria-label="Sculpt mode" data-testid="sculpt-modes">
         {(['brush', 'cage', 'pillars', 'morph', 'lines'] as const).map((m) => (
           <button key={m} role="radio" aria-checked={mode === m} class={mode === m ? 'on' : ''} onClick={() => ui.patch({ sculptMode: m, axis: null })}>
             {m === 'brush' ? 'Brush' : m === 'cage' ? 'Cage points' : m === 'pillars' ? 'Pillars' : m === 'morph' ? 'Select & Morph' : 'Lines'}
@@ -62,13 +62,19 @@ export function SculptTab() {
           </div>
         </div>
       )}
-      <div class="brushes" role="radiogroup" aria-label="Brush" hidden={mode !== 'brush'}>
-        {BRUSHES.map((x) => (
-          <button key={x.id} role="radio" aria-checked={b.kind === x.id} class={b.kind === x.id ? 'on' : ''} title={x.help} onClick={() => set({ kind: x.id })}>
-            {x.label}
-          </button>
-        ))}
-      </div>
+      {mode === 'brush' && (
+        <section class="brush-types" aria-labelledby="brush-types-h" data-testid="brush-types">
+          <h3 class="sub" id="brush-types-h">Brush type</h3>
+          <div class="brushes" role="radiogroup" aria-label="Brush">
+            {BRUSHES.map((x) => (
+              <button key={x.id} role="radio" aria-checked={b.kind === x.id} class={b.kind === x.id ? 'on' : ''} title={x.help} onClick={() => set({ kind: x.id })}>
+                {x.label}
+              </button>
+            ))}
+          </div>
+          <span class="muted">{BRUSHES.find((x) => x.id === b.kind)?.help}</span>
+        </section>
+      )}
       <div class="param" hidden={mode === 'pillars' || mode === 'morph' || mode === 'lines'}>
         <div class="param-head"><label class="param-label" for="br-r">Radius</label></div>
         <div class="num">
