@@ -1,3 +1,5 @@
+import { useState } from 'preact/hooks';
+import { fairSurface } from '../../body/fairing';
 import { BodyLines } from './BodyLines';
 import { SelectMorph } from './SelectMorph';
 import { bodyParamDefs, type BrushKind } from '../../body';
@@ -15,6 +17,8 @@ const BRUSHES: { id: BrushKind; label: string; help: string }[] = [
 ];
 
 export function SculptTab() {
+  const [fairTarget, setFairTarget] = useState('');
+  const morphs = useStore(designStore.state, s => s.design.body.morphs ?? []);
   const b = useStore(ui, (s) => s.brush);
   const mode = useStore(ui, (s) => s.sculptMode);
   const cageSel = useStore(ui, (s) => s.cageSel);
@@ -103,6 +107,16 @@ export function SculptTab() {
           <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="pillar-params" filter={(d) => /pillar/i.test(`${d.id} ${d.label} ${d.group}`)} empty="No pillar sliders are exposed by this body." />
         </>
       )}
+      <section class="stack" aria-label="Fair surface">
+        <h3 class="sub">Fair surface</h3>
+        <label class="field"><span>Layer</span><select value={fairTarget} onChange={e => setFairTarget(e.currentTarget.value)}>
+          <option value="">Base sculpt</option>
+          {morphs.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select></label>
+        <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="surface-fair" filter={d => d.id === 'surface.fairStrength'} />
+        <button class="btn" data-testid="fair-surface" onClick={() => designStore.update(d => fairSurface(d, Number(d.body.values['surface.fairStrength'] ?? 0.5), fairTarget || undefined))}>Fair surface</button>
+        <span class="muted">Remove displacement waviness; hold creases and character lines. One undo step per pass.</span>
+      </section>
       <p class="muted">Sculpting sits on top of the body sliders, so it follows when you change wheelbase or width.</p>
     </div>
   );

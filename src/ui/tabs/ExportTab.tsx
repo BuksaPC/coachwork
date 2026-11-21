@@ -1,3 +1,5 @@
+import { bodyParamDefs } from '../../body';
+import { ValuesPanel } from '../components/ValuesPanel';
 import { useEffect, useState } from 'preact/hooks';
 import { lintVehicle, type SettleResult } from '../../beamng';
 import * as exportMod from '../../export';
@@ -163,7 +165,8 @@ export function ExportTab() {
         <option value="standard">Standard — L3 subdivision, 2048 px paint atlas</option>
         <option value="high">High — L4 subdivision, 4096 px paint atlas (~4× body triangles)</option>
       </select></label>
-      <p class="muted">Preview stays L2. Export geometry is bounded by the fixed cage: about 140k / 550k shell triangles before panel edges and fixtures.</p>
+      <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="surface-export" filter={d => d.id === 'surface.adaptiveExport' || d.id === 'surface.triangleBudget'} />
+      <p class="muted">Adaptive export uses L3 away from features and L4 near features, within the body budget. Preview stays L2. Export geometry is bounded by the fixed cage: about 140k / 550k shell triangles before panel edges and fixtures.</p>
       <div class="row-actions wrap">
         <button class="btn primary" data-testid="download-zip" disabled={!idOk || !fresh || busy !== null || errors.length > 0} onClick={zip}>
           {busy === 'Package' ? <span class="spinner" aria-hidden="true" /> : null}Download mod (.zip)

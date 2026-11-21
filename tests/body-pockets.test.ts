@@ -24,8 +24,9 @@ const pocket = (shape: BodyHole['shape'] = 'rect'): BodyHole => ({ id: 'user', c
 const fixture = (type: string, values: FixtureInstance['values'], anchor: FixtureInstance['anchor']): FixtureInstance => ({ id: 'test', type, values, anchor, mirror: false, scale: [1,1,1], rotation: 0, offset: 0 });
 const digest = (meshes: MeshData[]) => { const h=createHash('sha256');for(const m of meshes){h.update(m.name);h.update(m.material);h.update(new Uint8Array(m.positions.buffer));h.update(new Uint8Array(m.indices.buffer));}return h.digest('hex'); };
 
-it('retains exact legacy body and installed-fixture geometry hashes from HEAD', () => {
-  const hashes = { coupe: 'e1ec1de29eada09c5b348dcf12d876bef6889ba5722bf1e342fef7174fa302d2', sedan: 'bfe7caa94e6d5c160a0efcacfbc3710effaa0402ef37cd7b4c544118c33ce1cc', wagon: '74cf0476b117897ea5661d831a53b28923ed3e5093caef0036b2d31c34bca9f3' };
+// Intentional surface-quality baseline: directional crease-normal splits and permanent sharpness 4.
+it('retains body and installed-fixture geometry hashes after the surface-quality update', () => {
+  const hashes = { coupe: 'd04159d4673f4533324edb33af69247396260cbb534072c3a7624cb128500181', sedan: 'da196bd60a157af61c12e1d424b23a15b0958a6628f3528c83d69433cdd0e80d', wagon: '6698cadcacf28b73f0f4552b7a10d20c3a6dc07a6f95a48244998df023805516' };
   for(const [type, hash] of Object.entries(hashes)) {const d=createDefaultDesign(type), b=buildBody(d);d.fixtures=defaultFixtures(type,b.surface);expect(digest([...b.meshes,...buildFixtures(d,b.surface,b.panels)])).toBe(hash);}
 });
 

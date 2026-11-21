@@ -249,5 +249,5 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
   }
   const nrm = sculptApplied || pushed ? gridNormals(pos, U, V) : baseN;
   const { us, vs } = lineParams(level);
-  return { cage, level, base, frames, grid: { U, V, pos, nrm, us, vs }, sculptApplied, pushed, warnings };
+  return { cage, level, base, frames, grid: { U, V, pos, nrm, us, vs, sharpU: sub.sharpU, sharpV: sub.sharpV }, sculptApplied, pushed, warnings };
 }

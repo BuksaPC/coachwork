@@ -60,6 +60,7 @@ export function Viewport() {
     const sel = st.selection;
     const opts: ViewOptions = {
       wireframe: st.wireframe,
+      surfaceView: st.surfaceView,
       cage: st.cage,
       xray: st.xray,
       wheels: st.wheels,
@@ -75,7 +76,7 @@ export function Viewport() {
     };
     void design;
     s.setOptions(opts);
-  }, [st.wireframe, st.cage, st.xray, st.wheels, st.grid, st.engineView, st.tab, st.selection, st.hoverFixture, st.sculptMode, st.cageSel, car]);
+  }, [st.surfaceView, st.wireframe, st.cage, st.xray, st.wheels, st.grid, st.engineView, st.tab, st.selection, st.hoverFixture, st.sculptMode, st.cageSel, car]);
 
   useEffect(() => {
     const s = sc.current;
@@ -175,6 +176,8 @@ export function Viewport() {
       </div>
       <div class="vp-bar vp-toggles" role="toolbar" aria-label="Display options">
         <Toggle k="wireframe" label="Wire" />
+        <button class={st.surfaceView === 'zebra' ? 'on' : ''} aria-pressed={st.surfaceView === 'zebra'} title="Reflection lines: inspect dents and waviness" onClick={() => ui.patch({ surfaceView: st.surfaceView === 'zebra' ? 'paint' : 'zebra' })}>Zebra</button>
+        <button class={st.surfaceView === 'curvature' ? 'on' : ''} aria-pressed={st.surfaceView === 'curvature'} title="Normal-change curvature estimate: blue flat, red tight" onClick={() => ui.patch({ surfaceView: st.surfaceView === 'curvature' ? 'paint' : 'curvature' })}>Curvature</button>
         <Toggle k="cage" label="Cage" />
         <Toggle k="xray" label="X-ray" />
         <Toggle k="wheels" label="Wheels" />

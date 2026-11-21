@@ -13,15 +13,14 @@ import { SUSPENSION_TYPES } from '../src/beamng/params';
 import { validateFlexbodies, writeCollada } from '../src/export';
 
 describe('enclosed export compatibility', () => {
-  // Baselines: physics files + mesh positions/indices. Re-baselined after the intentional engine-damage-field and
-  // paint/export (UV/material) changes and the underfloor cap-material fix. Restoring just the old material
-  // region reproduces all three previous hashes; cage geometry and physics remain unchanged.
+  // Baselines: physics files + mesh positions/indices. Intentionally re-baselined for directional
+  // crease-normal splits (vertex duplication/index changes) and permanent maximum-sharpness creases.
   for (const type of ['coupe', 'sedan', 'prototype']) it(type, () => {
     const car = buildCar(createDefaultDesign(type));
     const hash = createHash('sha256');
     for (const [name, data] of Object.entries(car.vehicle.files)) hash.update(name).update(data);
     for (const mesh of car.meshes) hash.update(mesh.name).update(new Uint8Array(mesh.positions.buffer)).update(new Uint8Array(mesh.indices.buffer));
-    expect(hash.digest('hex')).toBe(({ coupe: '58ba8bcabfa114fdfabec3068358dc0ff78a1076cca37e3ca03bb4ee510de661', sedan: '9c7b57aff9d53a87760be2d19f78c5a94834b2ff0db56ee3a6268a4296cb590e', prototype: '41cb0e24f1f9432e7258aa6657945b563d003f83da576e1bdc38c2d2e1a156fa' } as Record<string, string>)[type]);
+    expect(hash.digest('hex')).toBe(({ coupe: 'e5fe33abf6632ebf204d90562b893f22362947307af4cc0e4900664c6268d09f', sedan: 'e596f601ab133a39a24ddd4e6b1345de86adc7896bf6362bd58e998360fc0a74', prototype: '592f8248883917fa74b1fb83f99d4b290c803af19abf756d292fa4223f1af0b4' } as Record<string, string>)[type]);
     expect(car.vehicle.issues.filter(i => i.level === 'error')).toEqual([]);
   });
 });
