@@ -194,11 +194,6 @@ export function buildGeometry(c: EngineCfg): Geometry {
     k.box('block', 'engine_block', [-wide, yA, zc - crankHalf], [wide, yB, zc + 0.02]);
     k.box('block', 'engine_block', [-wide - 0.008, yA, zc - crankHalf], [wide + 0.008, yB, zc - crankHalf + 0.018]); // pan rail
     for (const r of rows) {
-      const pitch = r.row.cyls.length > 1 ? r.row.cyls[1].y - r.row.cyls[0].y : c.spacing;
-      for (const q of r.row.cyls) {
-        // cylinder barrel block
-        void pitch;
-      }
       // block part: one box for the whole row
       const len = r.yMax - r.yMin;
       r.box(k, 'block', 'engine_block', 0, (r.yMin + r.yMax) / 2, r.deck / 2 + 0.0, r.bw, len, r.deck);
@@ -206,6 +201,14 @@ export function buildGeometry(c: EngineCfg): Geometry {
       // cylinder ribs
       for (const q of r.row.cyls) {
         for (const s of [-1, 1]) r.box(k, 'block', 'engine_block', s * (r.bw / 2 + 0.004), q.y, r.deck * 0.45, 0.01, 0.012, r.deck * 0.7);
+      }
+      // Cast core/freeze plugs and head fasteners follow each model cylinder and its bank angle.
+      // Keep the existing envelope: these sit within the rib/deck overhang, so engine fit remains meaningful.
+      for (const q of r.row.cyls) for (const side of [-1,1]) {
+        const p = r.at(side * r.bw / 2, q.y, r.deck * 0.48);
+        k.cyl('core_plugs', 'metal_bare', p, add(p,mul(r.lr,side*0.003)), Math.min(bore*0.22,r.deck*0.14), undefined, 12);
+        const bolt = r.at(side*r.bw*0.36,q.y,r.deck+0.008);
+        k.cyl('head_bolts', 'metal_bare', bolt, add(bolt,mul(r.ar,0.006)), bore*0.065, undefined, 6);
       }
       // head
       r.box(k, 'head', 'engine_head', 0, (r.yMin + r.yMax) / 2, r.deck + r.headH / 2, r.bw + 0.004, len + 0.004, r.headH);

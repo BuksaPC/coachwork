@@ -329,6 +329,8 @@ export interface BuiltCar {
   wheels: WheelBuild;
   /** Every visible mesh in body coordinates (body panels, fixtures, wheels, active engine, interior). */
   meshes: MeshData[];
+  /** Shared ICE-only visuals, also exported when an electric variant is selected. */
+  accessoryMeshes?: MeshData[];
   vehicle: BeamNGVehicle;
   warnings: string[];
 }

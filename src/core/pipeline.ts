@@ -8,6 +8,7 @@ import { prepareBodyPaint, applyPaintMaterials } from '../parts/paint-meshes';
 import { normalizeMorphs, normalizeSelections } from '../body/sculpt-layers';
 import { classWheelValues } from './proportions';
 import { openWheelStarter } from './open-wheel-presets';
+import { buildAccessoryMeshes } from '../beamng/detail-meshes';
 import { buildOpenWheelMeshes } from '../beamng/open-wheel';
 import { currentDyno, detailedExportSpec } from '../engine/cycle/stored';
 import { BODY_TYPES, bodyParamDefs, bodyPreset, buildBody } from '../body';
@@ -393,7 +394,9 @@ export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
   const fixtures = buildFixtures(design, body.surface, body.panels);
   const interior = buildInterior(design, layout);
   const openWheel = prepareBodyPaint(buildOpenWheelMeshes(design, layout, wheels, engineVariants.map(e => e.spec)), layout);
-  const meshes = applyPaintMaterials(uniqueNames([...body.meshes, ...fixtures, ...wheels.meshes, ...openWheel, ...active.meshes, ...interior]), design);
+  const ice = active.spec.electric ? engineVariants.find(e => !e.spec.electric) : active;
+  const accessoryMeshes = buildAccessoryMeshes(design, layout, wheels, ice?.spec, ice?.meshes ?? [], fixtures);
+  const meshes = applyPaintMaterials(uniqueNames([...body.meshes, ...fixtures, ...wheels.meshes, ...openWheel, ...active.meshes, ...interior, ...(active.spec.electric ? [] : accessoryMeshes)]), design);
   const vehicle = buildVehicle({
     design,
     body,
@@ -401,8 +404,9 @@ export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
     wheels,
     meshes,
     engineMeshes: engineVariants.map((e) => e.meshes),
+    accessoryMeshes,
     trimRideHeight: quality === 'export'
   });
   warnings.push(...vehicle.issues.filter((i) => i.level === 'warning').map((i) => `${i.where}: ${i.message}`));
-  return { design, body, engine: active.spec, engineVariants, wheels, meshes, vehicle, warnings };
+  return { design, body, engine: active.spec, engineVariants, wheels, meshes, accessoryMeshes, vehicle, warnings };
 }

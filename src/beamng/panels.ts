@@ -23,8 +23,8 @@ export interface PanelBuild {
   latch?: LatchBuild;
 }
 
-const FIXED_PARTS = new Set(['body', 'glass', 'engine', 'interior', 'steer', 'aero']);
-export const isPanelPart = (p: string) => !FIXED_PARTS.has(p) && !/^(wheel|hub|suspension|cycle_fender)_/.test(p);
+const FIXED_PARTS = new Set(['body', 'glass', 'engine', 'interior', 'steer', 'aero', 'fueltank', 'exhaust']);
+export const isPanelPart = (p: string) => !FIXED_PARTS.has(p) && !/^(wheel|hub|suspension|cycle_fender|driveshaft)_/.test(p);
 
 const PANEL_MASS: Record<string, number> = { door: 22, hood: 14, trunk: 12, bumper_front: 10, bumper_rear: 10, fender: 4, roof: 9, custom: 5 };
 

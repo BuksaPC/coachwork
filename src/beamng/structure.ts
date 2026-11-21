@@ -14,6 +14,8 @@ import { Part, type Props } from './jbeam';
 const RING_V = [0.035, 0.13, 0.25, 0.37];
 const RING_NAMES = ['f', 's', 'w', 't'];
 export const RING_SIZE = 8;
+/** Bounded density: at most 232 shell nodes, before optional ladder rails. */
+export const MAX_BODY_STATIONS = 29;
 
 export interface BodyStructure {
   part: Part;
@@ -55,6 +57,20 @@ export function buildBodyStructure(ctx: BuildCtx, surface: BodySurface, biwMass:
     if (best > 0 && bd < spacing * 0.45) ys[best] = k;
   }
   ys = [...ys].sort((a, b) => a - b);
+  // Add resolution in crumple zones and around A/B/C pillars and door sills. Keep a minimum station
+  // separation to avoid tiny beams and retain the same triangulated ring topology and total mass budget.
+  const cabinMid = (layout.cabin.min[1] + layout.cabin.max[1]) / 2;
+  const extra = [layout.cabin.min[1], cabinMid, layout.cabin.max[1]].flatMap(y => [y-0.13,y,y+0.13]);
+  for (let i=0;i<ys.length-1;i++) {
+    const mid = (ys[i]+ys[i+1])/2;
+    if (mid < firewallY || mid > layout.cabin.max[1]) extra.push(mid);
+  }
+  // Door-sill reinforcement stations between the pillars, after the crash-critical stations.
+  extra.push((layout.cabin.min[1]+cabinMid)/2,(cabinMid+layout.cabin.max[1])/2);
+  for (const y of extra) if (ys.length < MAX_BODY_STATIONS && y > ys[0]+0.1 && y < ys[ys.length-1]-0.1 && ys.every(p => Math.abs(p-y) >= 0.11)) {
+    ys.push(y);
+    ys.sort((a,b) => a-b);
+  }
   const firewallIndex = ys.reduce((bi, y, i) => (Math.abs(y - firewallY) < Math.abs(ys[bi] - firewallY) ? i : bi), 0);
   const cabinRange: [number, number] = [layout.cabin.min[1], layout.cabin.max[1]];
 

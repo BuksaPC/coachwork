@@ -1,11 +1,11 @@
-/** Visible suspension is derived from buildAxle's actual hardpoints, never a second geometry model. */
+/** Visible suspension (enclosed cars and open-wheel cars alike) is derived from buildAxle's actual hardpoints, never a second geometry model. */
 import type { CarLayout, EngineSpec, TireSpec } from '../core/contracts';
 import type { CarDesign } from '../core/design';
 import { meshBounds, type MeshData, type Vec3 } from '../core/mesh';
 import { num, resolveParams, str } from '../core/params';
 import { bodyParamDefs } from '../body/params';
 import { openWheels } from '../body/open-wheel';
-import { MB, bar } from '../parts/geom';
+import { MB, bar, tube, frameFromZ } from '../parts/geom';
 import { buildAxle, type AxleBuild } from './chassis';
 import { addNode, anchors, makeCtx, nearest, v3, type BuildCtx } from './ctx';
 import { Part } from './jbeam';
@@ -13,7 +13,6 @@ import { electricDrive } from './electric';
 import type { DriveType } from './params';
 
 export function buildOpenWheelMeshes(design: CarDesign, layout: CarLayout, tires: { front: TireSpec; rear: TireSpec }, engines: EngineSpec[] = []): MeshData[] {
-  if (!openWheels(design.body.values)) return [];
   const ctx = makeCtx(design, layout, tires, engines);
   // Match the exporter: selectable EV variants can drive a different axle from the combustion drivetrain.
   const drive = ctx.drivetrain.drive as DriveType;
@@ -35,7 +34,44 @@ export function buildOpenWheelMeshes(design: CarDesign, layout: CarLayout, tires
       const mechanical = new RegExp(`^${P}(h[1345]|bc[12]|ab2|ax)[lrct]*$`);
       if (mechanical.test(b.a) || mechanical.test(b.b)) add(b.a, b.b, String(b.props.name ?? '').includes('pushrod') ? 0.015 : 0.012);
     }
-    for (const s of ax.springs) add(s.beam.a, s.beam.b, 0.026);
+    for (const s of ax.springs) {
+      const a = ctx.nodes.get(s.beam.a)!.pos, b = ctx.nodes.get(s.beam.b)!.pos;
+      pairs.delete(`${s.beam.a}_${s.beam.b}`);
+      const axis = v3.sub(b,a), [u,v] = frameFromZ(axis);
+      const length = v3.len(axis);
+      const radius = Math.min(0.045,length*0.18);
+      const spring = new MB('metal_bare');
+      const path: Vec3[] = [];
+      for (let i=0;i<=96;i++) {
+        const t=i/96, angle=t*Math.PI*2*7;
+        path.push(v3.add(v3.add(a,v3.scale(axis,0.08+t*0.84)),v3.add(v3.scale(u,Math.cos(angle)*radius),v3.scale(v,Math.sin(angle)*radius))));
+      }
+      let springPart = `suspension_${A}_${s.beam.a}_${s.beam.b}`;
+      if (ax.type === 'solid_axle_leaf') {
+        const side = s.corner.endsWith('L') ? 'l' : 'r';
+        const mount = ctx.nodes.get(`${P}x1${side}`)!.pos;
+        // Stacked bowed leaves between the actual axle clamp and spring-eye hardpoint.
+        const delta = v3.sub(mount,a);
+        const width = 0.028;
+        for (let leaf=0;leaf<4;leaf++) {
+          const rows: Vec3[][] = [];
+          for (let i=0;i<=12;i++) {
+            const t=i/12;
+            const p=v3.add(a,v3.scale(delta,t));
+            p[2] += Math.sin(t*Math.PI)*0.035-leaf*0.006;
+            rows.push([[-width,-0.0025],[width,-0.0025],[width,0.0025],[-width,0.0025]].map(([x,z])=>[p[0]+x,p[1],p[2]+z] as Vec3));
+          }
+          spring.grid(rows,{closedJ:true});
+          spring.cap([...rows[0]].reverse()); spring.cap(rows[rows.length-1]);
+        }
+        springPart = `suspension_${A}_${s.beam.a}_${P}x1${side}`;
+      } else tube(spring,path,0.005,6);
+      out.push(spring.build(`spring_${s.corner}`, springPart)!);
+      const damper = new MB('trim_black');
+      bar(damper,a,v3.add(a,v3.scale(axis,0.6)),0.02,10);
+      bar(damper,v3.add(a,v3.scale(axis,0.55)),b,0.009,8);
+      out.push(damper.build(`damper_${s.corner}`, `suspension_${A}_${s.beam.a}_${s.beam.b}`)!);
+    }
     for (const side of ['l', 'r']) {
       const upright = new MB('metal_bare');
       bar(upright, ctx.nodes.get(`${P}h1${side}`)!.pos, ctx.nodes.get(`${P}h4${side}`)!.pos, 0.027, 8);
