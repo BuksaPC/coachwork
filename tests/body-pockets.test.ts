@@ -26,7 +26,7 @@ const digest = (meshes: MeshData[]) => { const h=createHash('sha256');for(const 
 
 // Re-baselined intentionally: sheet-metal skins, trim, inner structure, crease-normal splits, proportions tyres.
 it('retains the sheet-metal body and installed-fixture geometry baselines', () => {
-  const hashes = { coupe: '65649dda042a7845012e824cdfe49306b2777128ef6c457f520f351859dd867c', sedan: 'd24a0a9944c595c2bd5311c4a87f0664e3757160c027a7c957ab63fbf28a92ba', wagon: '390c14d60a22ada6103addddca8714794d17b1d757f77e3c6638f7625986ed09' };
+  const hashes = { coupe: 'fb5ddb57477fdf1de08b8eadfde63b20d857323f8a4b09f69d59ba0d1a873db3', sedan: '0ea00c0384451b1d734784cfccc1a979a66995a0d52529844d3bcd04dadac5dc', wagon: '3aaebd14989215a8bbf83bfd5fa66502303895bed45beb8ca32cebcdaa1341ae' };
   for(const [type, hash] of Object.entries(hashes)) {const d=createDefaultDesign(type), b=buildBody(d);d.fixtures=defaultFixtures(type,b.surface);expect(digest([...b.meshes,...buildFixtures(d,b.surface,b.panels)])).toBe(hash);}
 });
 

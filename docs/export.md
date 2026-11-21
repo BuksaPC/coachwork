@@ -40,8 +40,7 @@ Files are keyed `vehicles/<vehicleId>/...`: `<id>.dae` (all meshes incl. inactiv
 9. `.dae` loads at ~20 MB for 300k triangles; check load time.
 
 ## Limitations
-No textures (colours/factors only), UV set 1 not written, no .cdae pre-conversion, previews are a basic rasteriser, PNG is uncompressed unless `setDeflate` is used, BeamNG not available here so nothing is verified in game.
-UV set 1 not written, no LODs, no .cdae pre-conversion, previews are a basic rasteriser (AO/glass/grime but no PBR reflections), PNG is uncompressed unless `setDeflate` is used, BeamNG not available here so nothing is verified in game.
+UV set 1 not written, no .cdae pre-conversion, previews are a basic rasteriser (AO/glass/grime but no PBR reflections), PNG is uncompressed unless `setDeflate` is used, BeamNG not available here so nothing is verified in game.
 
 ## Body-gallery thumbnails
 
