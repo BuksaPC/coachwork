@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
+import { GrilleDesigner } from '../components/GrilleDesigner';
+import { fixtureRotation } from '../../parts/fixture-transform';
 import { FIXTURE_TYPES } from '../../parts';
 import { FIXTURE_CATEGORIES, FIXTURE_VARIANTS, fixtureCategoryOf, type FixtureVariant } from '../../parts/catalog';
 import type { FixtureInstance } from '../../core/design';
@@ -14,7 +16,8 @@ function Slider({ label, value, min, max, step, unit, onChange, scale = 1, id }:
       <div class="param-head"><label class="param-label" for={`f-${id}`}>{label}</label></div>
       <div class="num">
         <input id={`f-${id}`} class="slider" type="range" {...{ min, max, step, value }} onInput={(e) => onChange(+(e.target as HTMLInputElement).value)} onChange={() => designStore.endCoalesce()} />
-        <span class="numeric mono ro">{(value * scale).toFixed(step * scale < 1 ? 2 : 0)}</span>
+        <input class="numeric mono" type="number" aria-label={`${label} numeric`} min={min * scale} max={max * scale} step={step * scale} value={+(value * scale).toFixed(4)}
+          onInput={(e) => { const n = (e.target as HTMLInputElement).valueAsNumber / scale; if (Number.isFinite(n)) onChange(Math.max(min, Math.min(max, n))); }} onChange={() => designStore.endCoalesce()} />
         <span class="unit mono">{unit}</span>
       </div>
     </div>
@@ -44,6 +47,7 @@ export function FixturesTab() {
   const design = useStore(designStore.state, (s) => s.design);
   const sel = useStore(ui, (s) => s.selection);
   const place = useStore(ui, (s) => s.placeMode);
+  const transform = useStore(ui, (s) => s.fixtureTransform);
   const catSel = useStore(ui, (s) => s.fixtureCategory);
   const [busy, setBusy] = useState<string | null>(null);
   const selected = sel?.kind === 'fixture' ? design.fixtures.find((f) => f.id === sel.id) : undefined;
@@ -67,7 +71,7 @@ export function FixturesTab() {
       const created = await service.install(v.id, base.fixtures);
       if (!created.length) return notify('That fixture could not be placed on this body.', 'error');
       designStore.commit({ ...base, fixtures: [...base.fixtures, ...created] });
-      ui.patch({ selection: { kind: 'fixture', id: created[0].id }, placeMode: false });
+      ui.patch({ selection: { kind: 'fixture', id: created[0].id }, placeMode: true });
     } catch (e) {
       notify(`Install failed: ${e instanceof Error ? e.message : e}`, 'error');
     } finally {
@@ -75,7 +79,7 @@ export function FixturesTab() {
     }
   };
   const removeCat = (id: string) => designStore.commit(removeFixturesWhere(design, (f) => safeCat(f) === id));
-  const patch = (p: Parameters<typeof withFixture>[2], key?: string) => selected && designStore.update((d) => withFixture(d, selected.id, p), key ? `${key}:${selected.id}` : undefined);
+  const patch = (p: Parameters<typeof withFixture>[2], key?: string) => selected && designStore.update((d) => withFixture(d, selected.id, p.anchor && selected.values.shape === 'bodyOpening' ? { ...p, values: { ...selected.values, fitOpening: false } } : p), key ? `${key}:${selected.id}` : undefined);
 
   const groups: { name: string; items: FixtureInstance[] }[] = [];
   for (const f of design.fixtures) {
@@ -167,16 +171,23 @@ export function FixturesTab() {
             <button class="btn" onClick={() => { const r = duplicateFixture(design, selected.id); designStore.commit(r.design); ui.patch({ selection: { kind: 'fixture', id: r.id } }); }}>Duplicate</button>
             <button class="btn danger" onClick={() => { designStore.commit(removeFixture(design, selected.id)); ui.patch({ selection: null, hoverFixture: null }); }}>Delete</button>
           </div>
+          <p class="muted">Drag the part to slide over any body panel. Hold Alt while dragging for free 3D movement. Each drag is one undo step.</p>
+          <div class="row-actions" role="toolbar" aria-label="Fixture gizmo">
+            {(['translate', 'rotate', 'scale'] as const).map((mode) => <button class={`btn ${transform === mode ? 'primary' : ''}`} aria-pressed={transform === mode} onClick={() => ui.patch({ fixtureTransform: mode })}>{mode === 'translate' ? 'Offset gizmo' : mode === 'rotate' ? 'Rotate gizmo' : 'Scale gizmo'}</button>)}
+          </div>
           <label class="check"><input type="checkbox" checked={selected.mirror} disabled={type ? !type.mirrorable : false} onChange={(e) => patch({ mirror: (e.target as HTMLInputElement).checked })} /> Mirror to the other side</label>
           <Slider id="u" label="Position along car" value={selected.anchor.u} min={0} max={1} step={0.002} unit="%" scale={100} onChange={(u) => patch({ anchor: { ...selected.anchor, u } }, 'fx-u')} />
           <Slider id="v" label="Position around body" value={selected.anchor.v} min={0} max={1} step={0.002} unit="%" scale={100} onChange={(v) => patch({ anchor: { ...selected.anchor, v } }, 'fx-v')} />
           <Slider id="offset" label="Offset from surface" value={selected.offset} min={-0.1} max={0.3} step={0.002} unit="mm" scale={1000} onChange={(offset) => patch({ offset }, 'fx-o')} />
-          <Slider id="rotation" label="Rotation" value={selected.rotation} min={-180} max={180} step={1} unit="°" onChange={(rotation) => patch({ rotation }, 'fx-r')} />
+          {(['X', 'Y', 'Z'] as const).map((axis, i) => <Slider key={`offset${axis}`} id={`offset${axis}`} label={`Local offset ${axis}`} value={selected.localOffset?.[i] ?? 0} min={-5} max={5} step={0.001} unit="mm" scale={1000}
+            onChange={(v) => patch({ localOffset: [0, 1, 2].map((k) => k === i ? v : selected.localOffset?.[k] ?? 0) as [number, number, number] }, `fx-offset${i}`)} />)}
+          {(['X', 'Y', 'Z'] as const).map((axis, i) => <Slider key={`rotation${axis}`} id={`rotation${axis}`} label={`Rotation ${axis}`} value={fixtureRotation(selected)[i]} min={-180} max={180} step={1} unit="°"
+            onChange={(v) => { const r = fixtureRotation(selected).map((x, k) => k === i ? v : x) as [number, number, number]; patch({ rotation3: r, rotation: r[2] }, `fx-r${i}`); }} />)}
           {(['X', 'Y', 'Z'] as const).map((axis, i) => (
-            <Slider key={axis} id={`scale${axis}`} label={`Scale ${axis}`} value={selected.scale[i]} min={0.2} max={3} step={0.01} unit="x"
+            <Slider key={axis} id={`scale${axis}`} label={`Scale ${axis}`} value={selected.scale[i]} min={0.01} max={10} step={0.01} unit="x"
               onChange={(s) => patch({ scale: selected.scale.map((x, k) => (k === i ? s : x)) as [number, number, number] }, `fx-s${i}`)} />
           ))}
-          {type && <ValuesPanel defs={type.paramDefs} target={{ kind: 'fixture', id: selected.id }} id="fixture-params" />}
+          {type && (['grille', 'side_intake'].includes(type.id) ? <GrilleDesigner fixture={selected} defs={type.paramDefs} /> : <ValuesPanel defs={type.paramDefs} target={{ kind: 'fixture', id: selected.id }} id="fixture-params" />)}
         </div>
       )}
     </div>

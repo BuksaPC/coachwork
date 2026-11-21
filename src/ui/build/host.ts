@@ -1,5 +1,7 @@
 import { simulateCycle } from '../../engine/cycle';
 /** Runs inside the worker (or on the main thread as a fallback): builds cars and answers queries about the last build. */
+import { resolveGrillePlacement } from '../../parts/grille';
+import { fixtureFrame } from '../../parts/fixtures';
 import { installFixture } from '../../parts/catalog';
 import * as bodyMod from '../../body';
 import type { BrushStroke } from '../../body';
@@ -40,6 +42,7 @@ export class BuildHost {
     }));
     const lite: BuiltLite = {
       design,
+      fixtureFrames: Object.fromEntries(design.fixtures.map((saved) => { const f = resolveGrillePlacement(design, car.body.surface, saved); return [f.id, fixtureFrame(car.body.surface, f.anchor.u, f.anchor.v)]; })),
       meshes,
       body: {
         panels: car.body.panels,
@@ -105,7 +108,8 @@ export class BuildHost {
       }
       case 'project': {
         const s = this.last?.car.body.surface;
-        return { result: s ? s.project(req.p) : null, ms: 0, transfer: [] };
+        const p = s?.project(req.p);
+        return { result: p && s ? { ...p, fixtureFrame: fixtureFrame(s, p.u, p.v) } : null, ms: 0, transfer: [] };
       }
       case 'package': {
         const bytes = exportMod.packageMod(this.ensure(req.design, req.rev));

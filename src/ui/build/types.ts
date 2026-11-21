@@ -1,3 +1,4 @@
+import type { FixtureFrame } from '../../parts/fixture-transform';
 import type { DetailedDyno } from '../../engine/cycle';
 import type { BeamNGVehicle, Box3, CarLayout, EngineSpec, PanelInfo, SurfacePoint, TireSpec } from '../../core/contracts';
 import type { BodyHole, CarDesign, FixtureInstance, SculptLayer, Values } from '../../core/design';
@@ -8,6 +9,8 @@ import type { SettleResult } from '../../beamng';
 /** The cloneable subset of BuiltCar the UI keeps (the BodySurface has functions and stays in the build host). */
 export interface BuiltLite {
   design: CarDesign;
+  /** Unrotated surface frames for body-relative fixture editing (optional for old build producers). */
+  fixtureFrames?: Record<string, FixtureFrame>;
   meshes: MeshData[];
   body: { panels: PanelInfo[]; cage: { positions: Float32Array; edges: Uint32Array }; warnings: string[]; bounds: Box3; layout: CarLayout };
   engine: EngineSpec;
@@ -17,6 +20,8 @@ export interface BuiltLite {
   warnings: string[];
   triangles: number;
 }
+
+export type ProjectedPoint = SurfacePoint & { fixtureFrame?: FixtureFrame };
 
 /** Serializable viewport handle returned by the optional body pillar editor. */
 export interface PillarHandle {
@@ -51,7 +56,7 @@ export interface BuildBackend {
   pillar(design: CarDesign, rev: number, handleId: string, delta: Vec3, symmetric: boolean, begin: boolean): Promise<Values>;
   holeOutline(design: CarDesign, rev: number, hole: BodyHole): Promise<Vec3[][]>;
   install(variantId: string, existing: FixtureInstance[]): Promise<FixtureInstance[]>;
-  project(p: Vec3): Promise<SurfacePoint | null>;
+  project(p: Vec3): Promise<ProjectedPoint | null>;
   packageMod(design: CarDesign, rev: number): Promise<Uint8Array>;
   settle(design: CarDesign, rev: number): Promise<SettleResult>;
   preview(design: CarDesign, rev: number): Promise<Uint8Array | null>;

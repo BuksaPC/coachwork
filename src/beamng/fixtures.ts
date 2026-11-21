@@ -3,7 +3,7 @@
  * installed fixtures as the default part (and BeamNG's usual "empty" choice), so players can remove them in the
  * parts menu. Aero pieces (spoilers, splitters, canards, diffusers, skirts, flares, bars) get their own small node
  * box with breakable mounts so they can be knocked off; other fixtures (lights, badges, grilles, ...) flex with the
- * body and only move their flexbody rows into the fixture part.
+ * nearest body/panel group and only move their flexbody rows into the fixture part.
  */
 import { addFixtureLights } from './lights';
 import { instanceOfMesh } from '../parts/light-meshes';
@@ -11,7 +11,8 @@ import type { FixtureInstance } from '../core/design';
 import type { MeshData, Vec3 } from '../core/mesh';
 import { meshBounds } from '../core/mesh';
 import { fixtureCategoryOf } from '../parts/catalog';
-import { MATERIALS, addNode, anchors, v3, type BuildCtx, type MaterialKey } from './ctx';
+import { MATERIALS, addNode, anchors, v3, type BuildCtx, type MaterialKey, type NodeInfo } from './ctx';
+import type { PanelBuild } from './panels';
 import { activeModeOf, addActiveWing } from './activeaero';
 import { FLT_MAX, Part, type Props } from './jbeam';
 
@@ -19,9 +20,11 @@ export interface FixtureBuild {
   part: Part;
   slot: string;
   category: string;
-  /** Node group the category's breakable aero meshes use (null: they flex with the body). */
+  /** First breakable aero group in this category (null if all meshes use existing skin groups). */
   group: string | null;
   meshes: Set<string>;
+  /** Physical group per mesh, including independently attached mirrored halves. */
+  groupOf: Map<string, string>;
   /** Meshes that get their own breakable node box (aero). */
   aeroMeshes: Set<string>;
 }
@@ -35,9 +38,27 @@ export function fixtureOfMesh(fixtures: FixtureInstance[], meshName: string): Fi
   return instanceOfMesh(fixtures, meshName);
 }
 
-export function buildFixtures(ctx: BuildCtx, meshes: MeshData[]): FixtureBuild[] {
+export function buildFixtures(ctx: BuildCtx, meshes: MeshData[], panels: PanelBuild[] = [], bodyGroup = `${ctx.vid}_body`): FixtureBuild[] {
   const fixtures = ctx.design.fixtures ?? [];
   if (!fixtures.length) return [];
+  // Use the actual exported skin rather than catalogue type or saved anchor: free offsets may put a grille on
+  // a door, and panel nodes are deliberately inset from (and much sparser than) their visible mesh.
+  const panelOf = new Map(panels.map((p) => [p.partName, p]));
+  const skin = meshes.filter((m) => !m.prop && !fixtureOfMesh(fixtures, m.name) && (m.part === 'body' || panelOf.has(m.part)));
+  const attachment = (ms: MeshData[]): { group: string; nodes: NodeInfo[] } => {
+    const b = meshBounds(ms), center = v3.scale(v3.add(b.min, b.max), 0.5);
+    let best = Infinity, panel: PanelBuild | undefined;
+    for (const m of skin) {
+      const distance = distanceToMesh(center, m);
+      // Prefer a real panel at coincident seams/overlapping legacy body skins.
+      if (distance < best - 1e-7 || (Math.abs(distance - best) <= 1e-7 && panelOf.has(m.part))) {
+        best = distance;
+        panel = panelOf.get(m.part);
+      }
+    }
+    return panel ? { group: panel.group, nodes: panel.part.nodes.map((n) => ctx.nodes.get(n.id)!).filter(Boolean) }
+      : { group: bodyGroup, nodes: ctx.bodyNodes };
+  };
   const byCat = new Map<string, { inst: FixtureInstance; meshes: MeshData[] }[]>();
   for (const inst of fixtures) {
     const own = meshes.filter((m) => fixtureOfMesh(fixtures, m.name) === inst);
@@ -52,23 +73,27 @@ export function buildFixtures(ctx: BuildCtx, meshes: MeshData[]): FixtureBuild[]
   for (const [cat, list] of byCat) {
     const slot = `${ctx.vid}_fx_${cat}`;
     const part = new Part(slot, slot, { name: `${cat.replace(/_/g, ' ')} (installed)`, authors: ctx.design.meta.author || 'Coachwork', value: 200 });
-    const fb: FixtureBuild = { part, slot, category: cat, group: null, meshes: new Set(), aeroMeshes: new Set() };
+    const fb: FixtureBuild = { part, slot, category: cat, group: null, meshes: new Set(), aeroMeshes: new Set(), groupOf: new Map() };
     for (const { inst, meshes: ms } of list) {
       for (const m of ms) fb.meshes.add(m.name);
       const breakable = ms.some((m) => m.part === 'aero') || BREAKABLE.test(inst.type) || BREAKABLE.test(cat);
-      addFixtureLights(ctx, part, ms);
-      if (!breakable) continue;
-      // one node box per mirrored half: split meshes by side of the centreline when the instance is mirrored
+      // Attach each mirrored half independently; aero additionally gets one node box per half.
       const halves = inst.mirror ? [ms.filter((m) => !m.name.startsWith(`fx_${inst.id}_m_`)), ms.filter((m) => m.name.startsWith(`fx_${inst.id}_m_`))] : [ms];
       halves.forEach((h, hi) => {
         if (!h.length) return;
+        const mount = attachment(h);
+        if (!breakable) {
+          addFixtureLights({ ...ctx, bodyNodes: mount.nodes }, part, h);
+          for (const m of h) fb.groupOf.set(m.name, mount.group);
+          return;
+        }
         const group = `${slot}_${safeId(inst.id)}${hi ? '_m' : ''}`;
-        const boxIds = aeroBox(ctx, part, group, h, mat.strength * crash, mat.panel);
+        const boxIds = aeroBox(ctx, part, group, h, mount.nodes, mat.strength * crash, mat.panel);
+        addFixtureLights({ ...ctx, bodyNodes: boxIds.map((id) => ctx.nodes.get(id)!) }, part, h);
         if (/spoiler|wing/.test(inst.type)) addActiveWing(ctx, part, safeId(inst.id), activeModeOf(inst.values.active), group, boxIds);
         for (const m of h) fb.aeroMeshes.add(m.name);
         fb.group = fb.group ?? group;
-        (fb as FixtureBuild & { groupOf?: Map<string, string> }).groupOf ??= new Map();
-        for (const m of h) (fb as FixtureBuild & { groupOf: Map<string, string> }).groupOf.set(m.name, group);
+        for (const m of h) fb.groupOf.set(m.name, group);
       });
     }
     out.push(fb);
@@ -77,11 +102,11 @@ export function buildFixtures(ctx: BuildCtx, meshes: MeshData[]): FixtureBuild[]
 }
 
 export function groupOfFixtureMesh(fb: FixtureBuild, mesh: string): string | null {
-  return (fb as FixtureBuild & { groupOf?: Map<string, string> }).groupOf?.get(mesh) ?? null;
+  return fb.groupOf.get(mesh) ?? null;
 }
 
 /** Eight nodes on the (slightly shrunk) bounds of the piece, braced into a rigid box, mounted with breakable beams. */
-function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], strength: number, density: number): string[] {
+function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], mountNodes: NodeInfo[], strength: number, density: number): string[] {
   const b = meshBounds(ms);
   const min: Vec3 = [...b.min],
     max: Vec3 = [...b.max];
@@ -105,10 +130,10 @@ function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], stren
       }
   const rigid: Props = { beamSpring: 801000, beamDamp: 200, beamDeform: Math.round(8000 * strength), beamStrength: FLT_MAX };
   for (let a = 0; a < ids.length; a++) for (let c = a + 1; c < ids.length; c++) part.beam(ids[a], ids[c], rigid);
-  // mount the four nodes nearest the body; breakable so the piece can be knocked off
-  const near = [...ids].sort((p, q) => distToBody(ctx, p) - distToBody(ctx, q)).slice(0, 4);
+  // Mount the four nodes nearest the supporting panel/body; breakable so the piece can be knocked off.
+  const near = [...ids].sort((p, q) => distToNodes(ctx.nodes.get(p)!.pos, mountNodes) - distToNodes(ctx.nodes.get(q)!.pos, mountNodes)).slice(0, 4);
   for (const id of near)
-    for (const t of anchors(ctx.bodyNodes, ctx.nodes.get(id)!.pos, 3))
+    for (const t of anchors(mountNodes, ctx.nodes.get(id)!.pos, 3))
       part.beam(id, t.id, { beamSpring: 601000, beamDamp: 300, beamDeform: Math.round(6000 * strength), beamStrength: Math.round(14000 * strength), breakGroup: `${group}_mount` });
   // top face collides and has drag
   const top = ids.filter((_, k) => k % 2 === 1); // z = max
@@ -118,11 +143,39 @@ function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], stren
   return ids;
 }
 
-function distToBody(ctx: BuildCtx, id: string): number {
-  const p = ctx.nodes.get(id)!.pos;
+function distToNodes(p: Vec3, nodes: NodeInfo[]): number {
   let d = Infinity;
-  for (const n of ctx.bodyNodes) d = Math.min(d, v3.dist(n.pos, p));
+  for (const n of nodes) d = Math.min(d, v3.dist(n.pos, p));
   return d;
+}
+
+/** Squared point-to-triangle distance, including edges and degenerate triangles. No three.js in generators. */
+function distanceToMesh(p: Vec3, mesh: MeshData): number {
+  const vertex = (i: number): Vec3 => [mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2]];
+  const edgeDistance = (a: Vec3, b: Vec3) => {
+    const ab = v3.sub(b, a), length = v3.dot(ab, ab);
+    const t = length ? Math.max(0, Math.min(1, v3.dot(v3.sub(p, a), ab) / length)) : 0;
+    const delta = v3.sub(p, v3.add(a, v3.scale(ab, t)));
+    return v3.dot(delta, delta);
+  };
+  let distance = Infinity;
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    const a = vertex(mesh.indices[i]), b = vertex(mesh.indices[i + 1]), c = vertex(mesh.indices[i + 2]);
+    const ab = v3.sub(b, a), ac = v3.sub(c, a), ap = v3.sub(p, a);
+    const aa = v3.dot(ab, ab), cc = v3.dot(ac, ac), cross = v3.dot(ab, ac);
+    const det = aa * cc - cross * cross;
+    if (det > 1e-16) {
+      const u = (cc * v3.dot(ap, ab) - cross * v3.dot(ap, ac)) / det;
+      const v = (aa * v3.dot(ap, ac) - cross * v3.dot(ap, ab)) / det;
+      if (u >= 0 && v >= 0 && u + v <= 1) {
+        const delta = v3.sub(ap, v3.add(v3.scale(ab, u), v3.scale(ac, v)));
+        distance = Math.min(distance, v3.dot(delta, delta));
+        continue;
+      }
+    }
+    distance = Math.min(distance, edgeDistance(a, b), edgeDistance(b, c), edgeDistance(c, a));
+  }
+  return distance;
 }
 
 function hash(s: string): string {

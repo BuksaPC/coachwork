@@ -1,12 +1,11 @@
 /** App-wide singletons: design store, UI state, build state and the build controller. */
-import type { SurfacePoint } from '../../core/contracts';
 import type { FalloffCurve, MorphTransform, SelectionTool } from '../../body/select-morph';
 import type { SculptLayer } from '../../core/design';
 import type { CarDesign } from '../../core/design';
 import type { BrushKind } from '../../body';
 import { normalizeDesign } from '../../core/pipeline';
 import { BuildService } from '../build/service';
-import type { BuiltLite } from '../build/types';
+import type { BuiltLite, ProjectedPoint } from '../build/types';
 import { newCar } from './design-ops';
 import { DesignStore, Store } from './store';
 
@@ -39,6 +38,7 @@ export interface UiState {
   engineView: boolean;
   brush: { kind: BrushKind; radius: number; strength: number; symmetric: boolean; invert: boolean };
   placeMode: boolean;
+  fixtureTransform: 'translate' | 'rotate' | 'scale';
   hoverFixture: string | null;
   fixtureCategory: string | null;
   sculptMode: 'brush' | 'cage' | 'pillars' | 'morph' | 'lines';
@@ -64,6 +64,7 @@ export const ui = new Store<UiState>({
   engineView: true,
   brush: { kind: 'grab', radius: 0.35, strength: 0.5, symmetric: true, invert: false },
   placeMode: false,
+  fixtureTransform: 'translate',
   hoverFixture: null,
   fixtureCategory: null,
   sculptMode: 'brush',
@@ -182,7 +183,7 @@ export function startApp(): void {
   (window as unknown as { __coachwork: unknown }).__coachwork = { designStore, ui, buildStore, service };
 }
 
-export async function projectPoint(p: [number, number, number]): Promise<SurfacePoint | null> {
+export async function projectPoint(p: [number, number, number]): Promise<ProjectedPoint | null> {
   return service.project(p);
 }
 

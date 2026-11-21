@@ -175,7 +175,7 @@ export function materialLook(id: MaterialId, paint: Values): MaterialLook {
     case 'plate':
       return { color: [0.93, 0.93, 0.9], metalness: 0, roughness: 0.4, opacity: 1 };
     case 'grille_mesh':
-      return { color: [0.04, 0.04, 0.045], metalness: 0.6, roughness: 0.5, opacity: 1 };
+      return { color: [0.04, 0.04, 0.045], metalness: 0.6, roughness: 0.18, opacity: 1 };
     default:
       return { color: [0.5, 0.5, 0.5], metalness: 0.5, roughness: 0.5, opacity: 1 };
   }
