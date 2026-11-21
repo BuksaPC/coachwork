@@ -1,4 +1,4 @@
-import type { Values } from '../core/design';
+import type { CarDesign, Values } from '../core/design';
 import { computeNormals, type MeshData } from '../core/mesh';
 import { materialLook } from '../parts';
 import { num } from './names';
@@ -8,7 +8,7 @@ import { num } from './names';
  * Blender's OBJ importer defaults to Forward=-Z, Up=Y; in the import dialog set Forward = Y and Up = Z (or rotate 90 deg
  * about X afterwards) to keep the car upright. One `o` object + `g` group per mesh; material per MaterialId.
  */
-export function writeObj(meshes: MeshData[], paint: Values = {}, mtlName = 'coachwork.mtl'): { obj: string; mtl: string } {
+export function writeObj(meshes: MeshData[], paint: Values = {}, mtlName = 'coachwork.mtl', design?: CarDesign): { obj: string; mtl: string } {
   const lines: string[] = ['# Coachwork OBJ export. Z-up, metres, car faces -Y. Blender import: Forward = Y, Up = Z.', `mtllib ${mtlName}`];
   let vo = 1;
   for (const m of meshes) {
@@ -30,9 +30,10 @@ export function writeObj(meshes: MeshData[], paint: Values = {}, mtlName = 'coac
   }
   const mtl: string[] = ['# Coachwork materials'];
   for (const id of [...new Set(meshes.map((m) => m.material))].sort()) {
-    const l = materialLook(id, paint);
+    const l = materialLook(id, paint, design?.partPaint);
     mtl.push(`newmtl ${id}`, `Kd ${num(l.color[0])} ${num(l.color[1])} ${num(l.color[2])}`, `Ks ${num(0.2 + 0.8 * l.metalness)} ${num(0.2 + 0.8 * l.metalness)} ${num(0.2 + 0.8 * l.metalness)}`, `Ns ${num((1 - l.roughness) * 128)}`, `d ${num(l.opacity)}`);
     if (l.emissive) mtl.push(`Ke ${num(l.emissive[0])} ${num(l.emissive[1])} ${num(l.emissive[2])}`);
+    if(design?.artwork?.layers.length && meshes.some(m=>m.material===id&&m.paintChart))mtl.push('Kd 1 1 1', 'map_Kd paint.color.png');
     mtl.push('illum 2', '');
   }
   return { obj: lines.join('\n') + '\n', mtl: mtl.join('\n') + '\n' };

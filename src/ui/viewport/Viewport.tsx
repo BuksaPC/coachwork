@@ -1,3 +1,4 @@
+import { attachPaintEditor } from './paint-editor';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { editSelection } from '../../body/select-morph';
 import type { BrushStroke } from '../../body';
@@ -34,10 +35,12 @@ export function Viewport() {
       return;
     }
     sc.current = scene;
+    const cleanupPaint = attachPaintEditor(scene);
     const cleanup = attachInteractions(scene);
     const cur = buildStore.get().car;
     if (cur) scene.setCar(cur);
     return () => {
+      cleanupPaint();
       cleanup();
       scene.dispose();
       sc.current = null;

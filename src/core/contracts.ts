@@ -287,6 +287,7 @@ export interface MaterialLook {
   roughness: number;
   opacity: number;
   clearcoat?: number;
+  clearcoatRoughness?: number;
   emissive?: [number, number, number];
 }
 

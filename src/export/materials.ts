@@ -38,23 +38,45 @@ export function writeMaterials(built: BuiltCar): string {
   };
   for (const id of usedMaterials(built)) {
     const name = materialName(prefix, id);
-    const look = materialLook(id, built.design.paint);
+    const look = materialLook(id, built.design.paint, built.design.partPaint);
     const [r, g, b] = look.color.map(r3);
     const stage: Json = {
       baseColorFactor: [r, g, b, r3(look.opacity)],
+      instanceDiffuse: false,
       metallicFactor: r3(look.metalness),
       roughnessFactor: r3(look.roughness),
+      clearCoatFactor: r3(look.clearcoat ?? 0),
+      clearCoatRoughnessFactor: r3(look.clearcoatRoughness ?? 0.05),
       useAnisotropic: true
     };
     const extra: Json = {};
-    if (look.clearcoat) {
-      stage.clearCoatFactor = r3(look.clearcoat);
-      stage.clearCoatRoughnessFactor = 0.05;
+    const textured = built.design.artwork?.layers.length && built.meshes.some(m => m.material === id && m.paintChart);
+    if (textured) {
+      stage.baseColorMap = `vehicles/${prefix}/paint.color.png`;
+      stage.colorPaletteMap = `vehicles/${prefix}/paint_palette.color.png`;
+      stage.colorPaletteMapUseUV = 0;
+      stage.baseColorFactor = [1, 1, 1, 1];
+      const target = built.meshes.find(m => m.material === id)?.paintTarget;
+      stage.instanceDiffuse = !id.startsWith('paintpart_trim_') && !(target && built.design.partPaint?.[target]);
     }
-    if (id === 'paint') {
+    if (id === 'paint2' && !textured) {
+      stage.baseColorFactor = [1, 1, 1, 1];
+      stage.instanceDiffuse = true;
+      stage.colorPaletteMap = `vehicles/${prefix}/paint2_palette.color.png`;
+      stage.colorPaletteMapUseUV = 0;
+    }
+    if (id === 'paint' && !textured) {
       stage.baseColorFactor = [1, 1, 1, 1]; // instanceDiffuse multiplies by the config's paint colour
       stage.instanceDiffuse = true;
       extra.dynamicCubemap = true;
+    }
+    if (stage.instanceDiffuse) {
+      // Colour slots remain editable in game; the authored finish stays identical to the editor,
+      // including fixed-colour ink. Avoid multiplying every PBR factor by the preset a second time.
+      stage.paletteMetallic = false;
+      stage.paletteRoughness = false;
+      stage.paletteClearCoat = false;
+      stage.paletteClearCoatRoughness = false;
     }
     if (look.metalness > 0.5 || look.clearcoat) extra.dynamicCubemap = true;
     if (look.opacity < 1) {

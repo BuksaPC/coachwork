@@ -180,3 +180,27 @@ edits the design or starts a real-time simulation. Changing hardware clears its 
 See `engine.md` for capacities and assumptions, and `beamng-format.md` for the native damage approximations.
 Unit tests exercise status, fixes, button/reset and chart markers with a minimal DOM; no dev server/Playwright
 or visual browser verification was run for this change.
+## Paint editor
+
+The Paint tab (`tabs/PaintTab.tsx`) has a part picker, inherited/override colour and seven finishes,
+**Apply to all similar**, and **Restore inherited paint**. Select mode also picks a paint target directly
+in 3D, including rims, calipers and fixture instances. Global paint/trim controls remain below.
+
+Body-panel charts support Brush, Eraser, Stripe, Fill, Text and uploaded PNG/SVG decals. Width, hardness,
+opacity, ink colour, scale, rotation and mirror are editable. Twin racing-stripe and side-stripe shortcuts
+add vector layers. Select a layer in the list to edit its properties; Move repositions a selected text/image
+on the hit panel; × removes a layer. Drawing is clipped to a panel (release and start another gesture to
+cross a mechanical panel seam). Fill/stripe shortcuts require a chart; rim/fixture painting is colour/finish
+only. Text uses the documented signwriter alphabet, rather than browser-dependent fonts.
+
+`state/paint.ts` owns transient tool settings. `viewport/paint-editor.ts` captures left gestures before
+orbit controls; right-drag and empty space retain orbit. Each gesture previews at most once per animation
+frame via `SceneController.previewPaint`, without rebuilding geometry or touching history. Release commits
+one artwork layer/update; cancellation, Escape, leaving Paint or a concurrent design edit discards the
+transient result. Layer property changes use keyed ordinary undo coalescing. Pointer selection and draw
+hits read the rendered UVs, so painting does not require a worker projection round-trip.
+
+Export quality is saved in the Export tab: Standard L3 / 2048 atlas, High L4 / 4096 atlas. Live meshes stay
+L2 and live paint stays 1024. PNG/SVG image imports need browser image decoding/canvas; no browser/dev
+server was started for this change. The headless pointer-adapter tests cover selection, single-commit undo,
+frame throttling, stripe endpoints, orbit passthrough and stale/cancelled gestures.

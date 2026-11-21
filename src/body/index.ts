@@ -50,7 +50,7 @@ export function defaultCuts(design: CarDesign): PanelCut[] {
 }
 
 export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyResult {
-  const level = opts.quality === 'export' ? SCULPT_LEVEL + 1 : SCULPT_LEVEL;
+  const level = opts.quality === 'export' ? SCULPT_LEVEL + (design.exportQuality === 'high' ? 2 : 1) : SCULPT_LEVEL;
   const sb = buildShape(design, level);
   const warnings = [...sb.warnings];
   const userCuts = Array.isArray(design.body.cuts) && design.body.cuts.length ? design.body.cuts : null;

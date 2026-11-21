@@ -1,5 +1,6 @@
 import { LineEditor } from './line-editor';
 import { designStore } from '../state/app';
+import { rasterPaint } from '../../parts/paint-texture';
 import * as THREE from 'three';
 import { FixtureEditor } from './fixture-editor';
 import { MorphEditor } from './morph-editor';
@@ -35,6 +36,8 @@ export interface Hit {
   part: string;
   meshName: string;
   distance: number;
+  paintTarget?: string;
+  paintPoint?: [number, number];
 }
 
 const REDUCED = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -49,6 +52,7 @@ export class SceneController {
   readonly lines: LineEditor;
   readonly fixtures: FixtureEditor;
   private morphPreview = false;
+  private paintTexture: THREE.DataTexture | null = null;
   private root = new THREE.Group();
   private meshes = new Map<string, THREE.Mesh>();
   private mats = new Map<string, THREE.MeshPhysicalMaterial>();
@@ -186,12 +190,14 @@ export class SceneController {
     this.morph.dispose();
     this.lines.dispose();
     this.fixtures.dispose();
+    this.paintTexture?.dispose();
+    for (const m of [...this.mats.values(), ...this.xmats.values()]) m.dispose();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
 
-  private material(id: MaterialId, look: MaterialLook, xray: boolean): THREE.MeshPhysicalMaterial {
+  private material(id: string, look: MaterialLook, xray: boolean): THREE.MeshPhysicalMaterial {
     const map = xray ? this.xmats : this.mats;
     let m = map.get(id);
     if (!m) {
@@ -202,7 +208,7 @@ export class SceneController {
     m.metalness = look.metalness;
     m.roughness = look.roughness;
     m.clearcoat = look.clearcoat ?? 0;
-    m.clearcoatRoughness = 0.06;
+    m.clearcoatRoughness = look.clearcoatRoughness ?? 0.05;
     if (look.emissive) {
       m.emissive.setRGB(look.emissive[0], look.emissive[1], look.emissive[2], THREE.SRGBColorSpace);
       m.emissiveIntensity = 1;
@@ -217,9 +223,36 @@ export class SceneController {
     return m;
   }
 
+  /** Transient paint preview: no geometry rebuild or undo entries during a gesture. */
+  previewPaint(design: BuiltLite['design']) {
+    if (!this.car) return;
+    this.car = {...this.car, design};
+    this.updatePaintTexture();
+    this.refreshMaterials();
+    this.dirty = true;
+  }
+
+  private updatePaintTexture() {
+    this.paintTexture?.dispose();
+    this.paintTexture = null;
+    if (this.car!.design.artwork?.layers.length) {
+      const tex = rasterPaint(this.car!.design, this.car!.meshes, 1024);
+      const rgba = new Uint8Array(tex.size * tex.size * 4);
+      for (let i=0;i<tex.size*tex.size;i++) { rgba[i*4]=tex.rgb[i*3]; rgba[i*4+1]=tex.rgb[i*3+1]; rgba[i*4+2]=tex.rgb[i*3+2]; rgba[i*4+3]=255; }
+      this.paintTexture = new THREE.DataTexture(rgba,tex.size,tex.size,THREE.RGBAFormat);
+      this.paintTexture.colorSpace = THREE.SRGBColorSpace;
+      this.paintTexture.magFilter = THREE.LinearFilter;
+      this.paintTexture.minFilter = THREE.LinearMipmapLinearFilter;
+      this.paintTexture.generateMipmaps = true;
+      this.paintTexture.anisotropy = Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
+      this.paintTexture.needsUpdate = true;
+    }
+  }
+
   setCar(car: BuiltLite) {
     const first = !this.car;
     this.car = car;
+    this.updatePaintTexture();
     const seen = new Set<string>();
     for (const m of car.meshes) {
       seen.add(m.name);
@@ -236,6 +269,8 @@ export class SceneController {
         }
         (geo.index.array as Uint32Array).set(m.indices);
         geo.index.needsUpdate = true;
+        const uv = geo.getAttribute('uv') as THREE.BufferAttribute | undefined;
+        if (uv && m.uvs) { (uv.array as Float32Array).set(m.uvs); uv.needsUpdate = true; }
         geo.computeBoundingSphere();
         geo.computeBoundingBox();
       } else {
@@ -249,7 +284,7 @@ export class SceneController {
         mesh.geometry = toGeometry(m);
       }
       mesh.matrixAutoUpdate = true; mesh.position.set(0, 0, 0); mesh.quaternion.identity(); mesh.scale.set(1, 1, 1); mesh.updateMatrix();
-      mesh.userData = { part: m.part, material: m.material };
+      mesh.userData = { part: m.part, material: m.material, paintTarget: m.paintTarget, paintChart: m.paintChart };
       mesh.name = m.name;
     }
     for (const [name, mesh] of [...this.meshes]) {
@@ -279,9 +314,13 @@ export class SceneController {
     for (const mesh of this.meshes.values()) {
       const id = mesh.userData.material as MaterialId;
       const part = String(mesh.userData.part);
-      const look = materialLook(id, paint);
+      const look = materialLook(id, paint, this.car.design.partPaint);
       const xray = this.opts.xray && SHELL.test(part);
-      mesh.material = this.material(id, look, xray);
+      const material = this.material(mesh.userData.paintChart ? `${id}__atlas` : id, look, xray);
+      material.map = mesh.userData.paintChart ? this.paintTexture : null;
+      if (material.map) material.color.setRGB(1,1,1);
+      material.needsUpdate = true;
+      mesh.material = material;
       mesh.visible = this.isVisible(part);
     }
     this.updateOverlay();
@@ -500,7 +539,9 @@ export class SceneController {
     const n = h.face.normal.clone();
     // faces are double-sided: orient the normal toward the camera
     if (n.dot(this.raycaster.ray.direction) > 0) n.negate();
-    return { point: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z], part: String(h.object.userData.part), meshName: h.object.name, distance: h.distance };
+    const chart = h.object.userData.paintChart as [number,number,number,number] | undefined;
+    const paintPoint: [number,number] | undefined = chart && h.uv ? [(h.uv.x-chart[0])/chart[2],(h.uv.y-chart[1])/chart[3]] : undefined;
+    return { paintTarget: h.object.userData.paintTarget as string | undefined, paintPoint, point: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z], part: String(h.object.userData.part), meshName: h.object.name, distance: h.distance };
   }
 
   pickAny(x: number, y: number) {

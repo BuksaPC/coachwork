@@ -47,7 +47,10 @@ Design a car in 3D, its body, engine, chassis and drivetrain, then export it as 
 - **Drivetrain:** FWD, RWD or AWD. Manual, sequential, DCT, automatic or CVT gearboxes with up to 10 gears.
   Open, limited-slip, viscous or locked differentials.
 - **Handling analysis:** live understeer/oversteer, balance and yaw-gain charts, ride and damping, tractive force, 0-100, top speed and braking estimates on the Chassis tab, and a printable Summary tab ([docs/handling.md](docs/handling.md)). Extra suspension settings: anti-roll bar switch, fast/slow damping, rising rate, bump stop gap, per-axle tyre pressure.
-- **Export:** a mod zip, or written straight into BeamNG's mods folder. It contains the jbeam physics structure,
+- **Paint:** independent panel, rim, caliper and fixture colours/finishes, with similar-part application. Draw
+  brush strokes, erase, add stripes, fill panels or place editable text and PNG/SVG decals directly on the body.
+  Non-mirrored panel UV charts and paint textures are shared by the editor and export.
+- **Export:** Standard L3 or High L4 subdivision, PBR materials and a supersampled 500×281 preview. A mod zip, or written straight into BeamNG's mods folder. It contains the jbeam physics structure,
   the Collada meshes, materials, configs with tuning variables and a preview image. There is also an OBJ export
   for Blender.
 

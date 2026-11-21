@@ -550,3 +550,22 @@ That historic excerpt needs rechecking against the installed game version.
    oil-pan/pickup high-g starvation and supercharger belt support before adding any direct keys/controllers for them.
 6. Confirm impossible zero-gross-torque engines stall / cannot propel the car, including variants with saved
    detailed dynos. Verify native repairs/reset restore the intact curve and clear accumulated damage.
+#### Paint/export quality — additional Verify in game checks
+
+32. **Palette and part paint**: change all three paint slots on a car with inherited paint, an independently
+    coloured hood/rim/caliper/fixture, a two-tone roof and white/black artwork. Confirm fixed part colours and
+    opaque decals stay fixed, inherited primary/secondary regions track the picker, and soft/partly opaque ink
+    blends correctly. The exported finish factors are fixed by the design (palette PBR multipliers disabled);
+    in-game paint sliders change colour, not the authored finish. Verify the initial `.pc` paints load. Atlas materials explicitly use UV0 (`colorPaletteMapUseUV: 0`); there is no second UV set.
+33. **PBR comparison**: compare gloss, metallic, pearl, matte, satin, chrome and carbon under daylight and tunnel
+    lighting with vanilla vehicles. Check clearcoat roughness, glass transparency from both sides, chrome
+    reflections, rubber response and independent dim/bright light-material swaps. Carbon is currently a dark
+    clearcoated finish, not a woven surface; pearl is an approximate PBR factor look, not an interference shader.
+34. **Texture orientation/filtering**: inspect asymmetric text/image decals, mirrored door artwork, narrow stripes
+    and chart boundaries at close range and in distant mips. Confirm `paint.color.png` and RGBA palette PNG are
+    cooked/loaded correctly, with no upside-down images, texture bleeding, purple checkerboards or stale cache.
+35. **Standard/High geometry**: compare L3/L4 on a strongly sculpted car; inspect smooth panel seams, crease hard
+    edges, door opening/detachment and wheel clearance through steering/suspension travel. Check spawn/load
+    time and frame rate with L4 (~550k raw shell triangles before panel edges and fixtures). No LODs yet.
+36. **Vehicle selector**: verify 500×281 `default.png` and per-config thumbnails are not cropped or distorted on
+    the installed game version. Local software previews are supersampled, but are not BeamNG-rendered images.

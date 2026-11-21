@@ -1,3 +1,5 @@
+import { rasterPaint } from '../parts/paint-texture';
+import { encodePng } from './png';
 /**
  * Export module: BuiltCar -> Collada, main.materials.json, preview PNGs, zip / unpacked folder, OBJ.
  * See docs/export.md for the researched BeamNG requirements.
@@ -46,8 +48,14 @@ export function modFiles(built: BuiltCar): Record<string, string | Uint8Array> {
   const meshes = exportMeshes(built);
   validateFlexbodies(built, meshes);
   const files: Record<string, string | Uint8Array> = {};
-  files[`${base}${id}.dae`] = writeCollada(meshes, { materialPrefix: id, paint: built.design.paint });
+  files[`${base}${id}.dae`] = writeCollada(meshes, { materialPrefix: id, paint: built.design.paint, partPaint: built.design.partPaint });
   files[`${base}main.materials.json`] = writeMaterials(built);
+  if (built.design.artwork?.layers.length) {
+    const texture = rasterPaint(built.design, meshes, built.design.exportQuality === 'high' ? 4096 : 2048);
+    files[`${base}paint.color.png`] = encodePng(texture.size, texture.size, texture.exportRgb, undefined, 3, true);
+    files[`${base}paint_palette.color.png`] = encodePng(texture.size, texture.size, texture.palette, undefined, 4, true);
+  }
+  if (meshes.some(m => m.material === 'paint2')) files[`${base}paint2_palette.color.png`] = encodePng(1,1,new Uint8Array([0,255,0,255]),undefined,4);
   const preview = renderPreview(built);
   files[`${base}default.png`] = preview;
   for (const [path, text] of Object.entries(built.vehicle.files)) {

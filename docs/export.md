@@ -4,6 +4,7 @@ Turns a `BuiltCar` into a BeamNG.drive mod: `.dae`, `main.materials.json`, previ
 
 ## API
 `writeCollada(meshes, {materialPrefix, paint?})`, `writeMaterials(built)`, `modFiles(built)`, `packageMod(built)`, `writeModToDirectory(dir, built)`, `writeObj(meshes, paint?)` -> `{obj, mtl}`, `renderPreview(built, w=400, h=192, view?: [x,y,z])` -> PNG bytes, `setDeflate(fn)` (plug node:zlib / CompressionStream-based compressor; default is stored blocks), `exportMeshes`, `validateFlexbodies`, `usedMaterials`.
+`writeCollada(meshes, {materialPrefix, paint?})`, `writeMaterials(built)`, `modFiles(built)`, `packageMod(built)`, `writeModToDirectory(dir, built)`, `writeObj(meshes, paint?)` -> `{obj, mtl}`, `renderPreview(built, w=500, h=281)` -> PNG bytes, `setDeflate(fn)` (plug node:zlib / CompressionStream-based compressor; default is stored blocks), `exportMeshes`, `validateFlexbodies`, `usedMaterials`.
 
 ## Mod layout
 Files are keyed `vehicles/<vehicleId>/...`: `<id>.dae` (all meshes incl. inactive engine variants), `main.materials.json`, `default.png`, `<config>.png` for each `<config>.pc`, plus all `built.vehicle.files` (jbeam, .pc, info*.json). Unpacked mods: the user picks `<BeamNG user folder>/mods/unpacked/<modname>`; we write `vehicles/<id>/...` inside it (same tree as the zip).
@@ -48,3 +49,43 @@ rasteriser with a fixed front-left view. It renders all new-car presets to commi
 assets at 320×180 and plugs in Node zlib compression to keep every image under 30 KB. The Node resolver in
 `scripts/body-node.mjs` loads extensionless TypeScript and stubs the browser-only AudioWorklet URL; no browser,
 listening Vite server, screenshot service or scratch bundle is involved. This does not alter mod preview defaults.
+UV set 1 is not written (paint explicitly uses UV0), no LODs, no .cdae pre-conversion. Previews are still a software rasteriser rather than the game renderer. PNG uses stored blocks unless `setDeflate` is installed; ZIP DEFLATE compresses the packaged textures. BeamNG is not installed here, so runtime appearance is unverified.
+
+
+## Paint and export quality
+
+`CarDesign.exportQuality` defaults to Standard (L3 body, 2048 atlas); High selects L4 and 4096.
+The viewport remains L2/1024. Both exported geometries use the mesher's crease-aware normals, not a
+post-export blanket recomputation that would destroy hard edges or introduce panel seam shading seams.
+Per-part PBR variants have deterministic `paintpart_<target>` material ids (secondary paint has a distinct
+prefix), matching Collada symbols, `mapTo`, JSON keys and stable persistent UUIDs. Glass and switchable
+lamp materials retain the pre-existing translucency/emissive conventions and are not overridden by fixture
+paint. Satin adds clearcoat roughness; chrome/rubber/carbon use the same resolver as the editor.
+
+Artwork adds `paint.color.png` and RGBA `paint_palette.color.png` to the vehicle folder/ZIP. The former is
+an sRGB base-colour atlas; the latter marks inherited primary/secondary paint with red/green and protects
+fixed-colour artwork/overrides with transparent pixels. `instanceDiffuse`, `colorPaletteMapUseUV: 0`,
+base colour, metallic/roughness and clearcoat factors follow the official
+[paint material documentation](https://documentation.beamng.com/modding/vehicle/vehicle_paints/paint_materials_intro/)
+and the vanilla Vivace material example in the
+[skin tutorial](https://documentation.beamng.com/modding/materials/vehicle/skinsystem/skintutorial/).
+Texture buffers use bottom-up UV rows internally (DataTexture `flipY=false`); PNG colour/palette exports
+flip the rows into conventional top-down image order, including the OBJ texture. No installed vanilla vehicle archives were available for a direct runtime comparison. Palette alpha fades
+with brush opacity; check partially transparent ink blending in game, especially dark colours and metallic
+paint. Explicit per-part colours are fixed, while inherited skin remains colourable. `paletteMetallic`,
+`paletteRoughness`, `paletteClearCoat` and `paletteClearCoatRoughness` are false: finishes are authored
+in Coachwork rather than multiplied by the preset twice or changed by in-game PBR sliders. The in-game
+picker changes the base-colour slots. Config `.pc` files now initialize all three `paints` entries (previously
+only `info.json` listed paint presets). Undecorated secondary paint uses a one-pixel green palette PNG. The no-artwork main
+paint path still uses its original white base factor / `instanceDiffuse` convention.
+
+The viewport and PNG preview use the same rasterizer and include strokes, text and decoded image decals.
+The 500×281 default/per-config thumbnail is rendered at 2× then downsampled, with perspective-correct
+texture interpolation and sRGB→linear paint shading. OBJ's MTL includes per-part colour/PBR approximation
+and references a separately downloaded baked `paint.color.png` when artwork exists. BeamNG rendering uses
+`main.materials.json`; the Collada embedded Phong preview is only a material-colour fallback, not a PBR renderer.
+
+Offline regression tests check UV ranges/non-overlap, L3/L4 triangle budgets, JSON/persistence/finish
+bounds, PNG alpha decoding, palette values, mirrored/erased artwork, matching Collada material names,
+texture presence in the ZIP and unchanged lint-clean flexbody groups. Browser image upload/WebGL and
+actual game texture cooking/rendering are not exercised by these Node tests.

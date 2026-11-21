@@ -311,7 +311,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   for (const row of slots.slice(1) as unknown[][]) baseParts[String(row[0])] = String(row[1]);
   const paint = materialLook('paint', design.paint);
   const paint2 = materialLook('paint2', design.paint);
-  const paintOf = (l: typeof paint) => ({ baseColor: [r3(l.color[0]), r3(l.color[1]), r3(l.color[2]), 1], metallic: r3(l.metalness), roughness: r3(l.roughness), clearcoat: r3(l.clearcoat ?? 0.8), clearcoatRoughness: 0.05 });
+  const paintOf = (l: typeof paint) => ({ baseColor: [r3(l.color[0]), r3(l.color[1]), r3(l.color[2]), 1], metallic: r3(l.metalness), roughness: r3(l.roughness), clearcoat: r3(l.clearcoat ?? 0.8), clearcoatRoughness: r3(l.clearcoatRoughness ?? 0.05) });
   const gbLabel = accessories.trans ? { manual: 'Manual', sequential: 'Sequential', dct: 'DCT', automatic: 'Automatic', cvt: 'CVT' }[accessories.trans.gearbox] : 'Automatic';
   const configs: { name: string; idx: number }[] = [{ name: 'default', idx: activeIdx }];
   design.engines.forEach((e, i) => {
@@ -326,7 +326,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
       ...(n2o ? { [n2o.slot]: n2oFor(c.idx) } : {}),
       ...Object.fromEntries(accessories.slotsFor(spec).map(s => [String(s[0]), String(s[1])]))
     };
-    files[`${c.name}.pc`] = JSON.stringify({ format: 2, model: vid, parts, vars: {} }, null, 2);
+    files[`${c.name}.pc`] = JSON.stringify({ format: 2, model: vid, parts, vars: {}, paints: [paintOf(paint), paintOf(paint2), paintOf(paint)] }, null, 2);
     const perf = performance(ctx, spec, totalKg - activeEngine.massKg + (spec.electric ? spec.massKg : Math.max(40, spec.massKg)) - accessories.massKg + (spec.electric ? 0 : accessories.combustionMassKg), configDrive, frontFrac);
     files[`info_${c.name}.json`] = JSON.stringify(
       {
