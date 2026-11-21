@@ -1,5 +1,5 @@
 /** App-wide singletons: design store, UI state, build state and the build controller. */
-import type { FalloffCurve, MorphTransform, SelectionTool } from '../../body/select-morph';
+import type { CreaseMode, FalloffCurve, MorphTransform, SelectionTool } from '../../body/select-morph';
 import type { SculptLayer } from '../../core/design';
 import type { CarDesign } from '../../core/design';
 import type { BrushKind } from '../../body';
@@ -44,7 +44,7 @@ export interface UiState {
   fixtureCategory: string | null;
   sculptMode: 'brush' | 'cage' | 'pillars' | 'morph' | 'lines';
   lineEdit: { id: string | null; drawing: boolean };
-  morph: { ids: number[]; coarse: boolean; tool: SelectionTool; radius: number; falloff: number; curve: FalloffCurve; transform: MorphTransform['kind'] };
+  morph: { ids: number[]; coarse: boolean; tool: SelectionTool; radius: number; falloff: number; curve: FalloffCurve; transform: MorphTransform['kind']; creases?: CreaseMode; clamp?: boolean };
   lastMorph: { before: SculptLayer; after: SculptLayer } | null;
   cageSel: number[];
   axis: 'x' | 'y' | 'z' | null;
@@ -82,7 +82,7 @@ export const ui = new Store<UiState>({
   sculptMode: 'brush',
   lineEdit: { id: null, drawing: false },
   cageSel: [],
-  morph: { ids: [], coarse: false, tool: 'paint', radius: 32, falloff: 0.25, curve: 'smooth', transform: 'translate' },
+  morph: { ids: [], coarse: false, tool: 'paint', radius: 32, falloff: 0.25, curve: 'smooth', transform: 'translate', creases: 'stop', clamp: true },
   lastMorph: null,
   axis: null,
   holePlace: null,

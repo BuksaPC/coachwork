@@ -27,7 +27,7 @@ import { movePillar, pillarHandles, type PillarHandle } from './pillars';
 export { BODY_TYPES, bodyParamDefs, bodyPreset, TAIL_TYPES } from './params';
 export type { BrushKind, BrushStroke } from './sculpt';
 export { TOPOLOGY as SCULPT_TOPOLOGY } from './build';
-export { FEATURES, editSelection, selectionDomain, selectionRing, smartSelect, softWeights, transformSelection, visibleVertex } from './select-morph';
+export { CREASE_MODES, countFolds, creaseVertices, morphSelection, nearestFeature, snapToFeature, FEATURES, editSelection, selectionDomain, selectionRing, smartSelect, softWeights, transformSelection, visibleVertex } from './select-morph';
 export type { Feature, FalloffCurve, MorphTransform, SelectionTool } from './select-morph';
 export { LINE_PRESETS, createBodyLine } from './lines';
 export { combineSculpt, saveMorph } from './sculpt-layers';

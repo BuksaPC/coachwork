@@ -75,7 +75,7 @@ describe('Select & Morph renderer adapter', () => {
     expect(s.visibility).toHaveBeenLastCalledWith(false);
     expect(s.orbit.enabled).toBe(true); expect(editor!.dragging).toBe(false);
     expect(ui.get().lastMorph?.after).toBe(designStore.design.body.sculpt);
-    const expected = transformSelection(base, shape, ids, settings.falloff, settings.curve, { kind: 'translate', delta: [0, 0, 0.03], symmetric: true });
+    const expected = transformSelection(base, shape, ids, settings.falloff, settings.curve, { kind: 'translate', delta: [0, 0, 0.03], symmetric: true }, { creases: settings.creases, clamp: settings.clamp });
     expect(designStore.design.body.sculpt).toEqual(expected);
     designStore.undo(); expect(designStore.design).toBe(base); expect(designStore.state.get().canUndo).toBe(false);
     designStore.redo(); expect(designStore.design.body.sculpt).toEqual(expected);

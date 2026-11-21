@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildShape, SCULPT_LEVEL, type ShapeBuild } from '../../body/build';
-import { insidePolygon, selectionCentroid, selectionDomain, softWeights, transformSelection, visibleVertex } from '../../body/select-morph';
+import { insidePolygon, selectionCentroid, selectionDomain, morphSelection, softWeights, visibleVertex } from '../../body/select-morph';
 import { makeSurface } from '../../body/surface';
 import type { BodySurface, CarLayout } from '../../core/contracts';
 import type { CarDesign, SculptLayer } from '../../core/design';
@@ -86,6 +86,7 @@ export class MorphEditor {
     this.points.geometry.dispose();
     (this.points.material as THREE.Material).dispose();
     this.proxy.geometry.dispose(); this.proxy.material.dispose();
+    this.warnEl?.remove(); this.warnEl = null;
   }
   /** True only over a gizmo handle, so every other left drag starts selection, even on selected points. */
   handlesPointer(): boolean { return this.enabled && this.gizmo.axis !== null; }
@@ -108,7 +109,7 @@ export class MorphEditor {
     if (!this.enabled) this.gizmo.detach();
     if (!this.enabled || !this.shape || !this.settings || this.drag) { this.dirty(); return; }
     const m = this.settings, g = this.shape.grid;
-    this.weights = softWeights(g, m.ids, m.falloff, m.curve);
+    this.weights = softWeights(g, m.ids, m.falloff, m.curve, m.creases ?? 'ignore');
     if (this.symmetric) for (let i = 0; i < this.weights.length; i++) {
       const mirror = Math.floor(i / g.V) * g.V + (g.V - i % g.V) % g.V;
       this.weights[i] = this.weights[mirror] = Math.max(this.weights[i], this.weights[mirror]);
@@ -161,7 +162,9 @@ export class MorphEditor {
     if (!drag) return;
     const m = drag.settings, delta = this.anchor.position.clone().sub(drag.origin);
     const values: Vec3 = m.transform === 'rotate' ? [this.anchor.rotation.x * 180 / Math.PI, this.anchor.rotation.y * 180 / Math.PI, this.anchor.rotation.z * 180 / Math.PI] : m.transform === 'scale' ? [this.anchor.scale.x, this.anchor.scale.y, this.anchor.scale.z] : m.transform === 'normal' ? [delta.dot(drag.normal), 0, 0] : [delta.x, delta.y, delta.z];
-    drag.after = transformSelection(drag.design, drag.shape, m.ids, m.falloff, m.curve, { kind: m.transform, delta: values, symmetric: drag.symmetric });
+    const r = morphSelection(drag.design, drag.shape, m.ids, m.falloff, m.curve, { kind: m.transform, delta: values, symmetric: drag.symmetric }, { creases: m.creases ?? 'ignore', clamp: m.clamp ?? false });
+    drag.after = r.layer;
+    this.warn(r.clamped ? `Fold limit: transform clamped to ${(r.factor * 100).toFixed(0)}% to keep the surface from folding` : r.folds ? `Warning: this transform folds ${r.folds} surface cells (clamping is off)` : null);
     const preview = buildShape({ ...drag.design, body: { ...drag.design.body, sculpt: drag.after } }, SCULPT_LEVEL);
     this.previewShape = preview;
     this.previewShell = makeSurface(preview.grid, null as unknown as CarLayout);
@@ -183,7 +186,25 @@ export class MorphEditor {
     this.drawPoints(preview);
     this.dirty();
   }
+  private warnEl: HTMLDivElement | null = null;
+  /** Visible fold warning shown over the viewport while dragging. */
+  private warnText: string | null = null;
+  private warn(text: string | null) {
+    this.warnText = text;
+    if (typeof document === 'undefined') return;
+    if (!text) { if (this.warnEl) this.warnEl.style.display = 'none'; return; }
+    if (!this.warnEl) {
+      const d = document.createElement('div');
+      d.setAttribute('role', 'alert'); d.dataset.testid = 'morph-fold-warning';
+      d.style.cssText = 'position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:6px;background:#7a2a1a;color:#ffe3d6;font:12px sans-serif;pointer-events:none;z-index:30';
+      (this.el.parentElement ?? this.el).appendChild(d);
+      this.warnEl = d;
+    }
+    this.warnEl.textContent = text; this.warnEl.style.display = 'block';
+  }
+  get warning(): string | null { return this.warnText; }
   private clearPreview() {
+    this.warn(null);
     if (this.previewFrame) cancelAnimationFrame(this.previewFrame);
     this.previewFrame = 0;
     this.previewShape = null; this.previewShell = null;
