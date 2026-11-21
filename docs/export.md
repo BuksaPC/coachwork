@@ -89,3 +89,7 @@ Offline regression tests check UV ranges/non-overlap, L3/L4 triangle budgets, JS
 bounds, PNG alpha decoding, palette values, mirrored/erased artwork, matching Collada material names,
 texture presence in the ZIP and unchanged lint-clean flexbody groups. Browser image upload/WebGL and
 actual game texture cooking/rendering are not exercised by these Node tests.
+
+Active nonzero **crisp-profile body lines** promote Standard body export to L4 (High is already L4), to resolve
+sharp creases/scallops without changing saved sculpt topology. Designs containing only legacy/hidden/empty/zero
+lines retain their previous export resolution. Active crisp lines use L3 preview meshes; sculpt selection remains L2. See [body.md](body.md#crisp-lines-and-clearance-diagnostics).

@@ -13,7 +13,7 @@
  */
 import { openWheels, tubHalfWidth } from './open-wheel';
 import type { Values } from '../core/design';
-import { num, resolveParams, str, bool } from '../core/params';
+import { num, numOrAuto, resolveParams, str, bool } from '../core/params';
 import { tireDims } from '../core/wheels';
 import { bodyParamDefs, type TailType } from './params';
 
@@ -358,16 +358,40 @@ export function buildCage(values: Values, wheels: Values): Cage {
     roofTop = cowlZ + 0.12;
   }
   let yh = yc + Math.max(0.05, roofTop - crown - cowlZ) / tanWs;
-  let yre = yh + n('cabin.roofLength');
+  const pinnedRoof = str(P, 'cabin.roofAnchor') === 'end';
+  let yre = pinnedRoof ? yAF + n('cabin.roofEnd') : yh + n('cabin.roofLength');
+  const shapedTail = str(P, 'rear.profile') === 'shaped' && !isBed && !open && ['hatch', 'kammback', 'wagon'].includes(tail);
+  const hatchAngle = numOrAuto(P, 'rear.hatchAngle');
+  if (pinnedRoof) warnings.push('Roof length has no effect while the independent roof-end pin is enabled.');
+  if (str(P, 'rear.profile') === 'legacy' && numOrAuto(P, 'rear.hatchAngle') !== undefined) warnings.push('C-pillar / hatch angle has no effect in Legacy tail shape; enable Distinct tail profiles.');
+  if (str(P, 'rear.profile') === 'shaped' && !shapedTail && numOrAuto(P, 'rear.hatchAngle') !== undefined) warnings.push('C-pillar / hatch angle has no effect on this open, bed or deck-lid tail.');
   // steep rear windows (vans, wagons) run the greenhouse out to the tail face instead of stopping at the corner
-  const boxy = !isBed && !open ? sm((n('rear.windowAngle') - 50) / 30) * sm((0.15 - n('rear.deckLength')) / 0.15) : 0;
+  const boxy = shapedTail ? 1 : !isBed && !open ? sm((n('rear.windowAngle') - 50) / 30) * sm((0.15 - n('rear.deckLength')) / 0.15) : 0;
   const ytt = lerp(yLow[38], yR - 0.02 - Math.max(0, deckH - n('rear.tailHeight')) * Math.tan(rad(clamp(n('rear.faceLean'), 0, 60))), boxy);
-  const deckZat = (y: number) => zb(y) + deckH;
+  // A hatch has no horizontal deck. A Kamm tail ends its slope higher, then cuts vertically.
+  // Wagon keeps a vertical outer gate; its centre glass can lean into the roof independently.
+  const tailDeckH = shapedTail && tail === 'kammback' ? deckH + 0.18 : deckH;
+  const deckZat = (y: number) => zb(y) + tailDeckH;
   let yds: number;
   if (isBed) yds = yre + 0.07;
   else if (open) yds = yre + Math.max(0.12, 0.3 * (deckZat(yre) - zb(yre)));
   else yds = Math.min(yre + Math.max(0.02, roofTop - crown - deckZat(yre)) / tanRw, ytt - n('rear.deckLength'));
+  const requestedRoofEnd = yre;
+  if (shapedTail) {
+    yds = ytt - 0.012;
+    if (tail === 'wagon') {
+      yre = yds - 0.025;
+      warnings.push('C-pillar angle and roof length/end yield to the vertical wagon gate; rear window angle controls its inset glass.');
+    } else {
+      const run = Math.max(0.02, roofTop - crown - deckZat(yds)) / tanRw;
+      yre = Math.min(yre, yds - run);
+      if (requestedRoofEnd > yre + 0.001) warnings.push(`Roof end limited by rear window angle and tail length (${((requestedRoofEnd - yre) * 1000).toFixed(0)} mm forward).`);
+      else if (yre < yds - run - 0.001) warnings.push('Rear window angle limited by the earlier roof-end pin; the hatch must reach the tail without a deck.');
+    }
+    if (n('rear.deckLength') > 0) warnings.push('Deck length has no effect on hatch, kammback or wagon profiles (no horizontal deck).');
+  }
   // keep the pins ordered
+  const pinsRequested = [yc, yh, yre, yds];
   const minGap = [0.05, 0.05, 0.02, 0.012];
   yds = Math.min(yds, ytt - minGap[3]);
   yre = Math.min(yre, yds - minGap[2]);
@@ -377,6 +401,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
   yh = Math.max(yh, yc + minGap[0]);
   yre = Math.max(yre, yh + minGap[1]);
   yds = Math.max(yds, yre + minGap[2]);
+  if ([yc, yh, yre, yds].some((pin, i) => Math.abs(pin - pinsRequested[i]) > 1e-6)) warnings.push('Cabin/roof pins limited by body length, rear glass angle or minimum deck length; some cabin sliders are constrained.');
   if (yds > ytt - 0.01) warnings.push('Cabin does not fit in the body length');
 
   // Pillars are independent offsets on the cabin solution, not a second set of window cuts.
@@ -659,6 +684,33 @@ export function buildCage(values: Values, wheels: Values): Cage {
   // regular stations first
   for (let s = 3; s <= 38; s++) rowPts[s] = lowerAt(s, upperAt(s));
 
+  if (shapedTail && tail === 'wagon') {
+    const drop = Math.max(0.02, roofZ(yre) - deckZ(yds));
+    const requested = yds - drop / tanRw;
+    const glassTop = Math.max(yh + 0.05, requested);
+    if (glassTop !== requested) warnings.push('Rear window angle limited by the windscreen header in the inset wagon glass.');
+    for (let station = ST.header + 1; station < ST.deckStart; station++) {
+      const weight = station <= ST.roofEnd ? (station - ST.header) / (ST.roofEnd - ST.header) : (ST.deckStart - station) / (ST.deckStart - ST.roofEnd);
+      // Keep the outer rail vertical; slope just the rear glass and its roof-centre landing.
+      rowPts[station][ROW.roofSide].y += (glassTop - yre) * weight * 0.6;
+      rowPts[station][ROW.roof].y += (glassTop - yre) * weight;
+    }
+  }
+  // Auto leaves the rail on the solved glass slope, even when an earlier roof pin wins.
+  // Only a numeric override should rake the outer pillar independently of that glass.
+  if (shapedTail && tail !== 'wagon' && hatchAngle !== undefined) {
+    const drop = Math.max(0.02, roofTop - crown - deckZat(yds));
+    const desiredRun = drop / Math.tan(rad(hatchAngle));
+    const sideEnd = Math.max(yh + 0.05, yds - desiredRun);
+    if (sideEnd !== yds - desiredRun) warnings.push('C-pillar / hatch angle limited by the windscreen header.');
+    const delta = sideEnd - yre;
+    for (let station = ST.header + 1; station < ST.deckStart; station++) {
+      const weight = station <= ST.roofEnd ? (station - ST.header) / (ST.roofEnd - ST.header) : (ST.deckStart - station) / (ST.deckStart - ST.roofEnd);
+      // Side rail only: feather to the centreline, so the rear glass centre retains its own angle.
+      for (let k: number = ROW.glassMid; k < ROW.roof; k++) rowPts[station][k].y += delta * weight * (k === ROW.roofSide ? 0.6 : 1);
+    }
+  }
+
   // arch stations: lip, well ceiling, liner bottom
   const archSt = [
     { a: archList[0], lip: lips[0], s0: ST.fArch0 },
@@ -772,6 +824,38 @@ export function buildCage(values: Values, wheels: Values): Cage {
   rowPts[40] = r40;
   rowPts[41] = r41;
 
+  // Local body bumper volumes share the shell and panel ownership, not fixture geometry.
+  // Re-use low face rows as bar supports. Zero protrusion is exactly the legacy cage.
+  for (const [front, start, end, prefix] of [[true, 0, 4, 'nose'], [false, 37, 41, 'rear']] as const) {
+    const protrusion = n(`${prefix}.bumperProtrusion`);
+    if (!protrusion) continue;
+    const centre = zb(front ? yF : yR) + n(`${prefix}.bumperHeight`);
+    const half = n(`${prefix}.bumperThickness`) / 2;
+    for (let station: number = start; station <= end; station++) {
+      const fade = front ? (station <= 2 ? 1 : station === 3 ? 0.7 : 0) : station >= 39 ? 1 : station === 38 ? 0.7 : 0;
+      for (let k = 0; k < KH; k++) {
+        const p = rowPts[station][k];
+        // Dedicated bottom/top edges on the face make thickness independent of existing row spacing.
+        if (front ? station <= 2 : station >= 39) {
+          if (k <= 2) p.z = Math.min(p.z, centre - half - 0.025);
+          if (k >= 3 && k <= 5) p.z = centre + (k - 4) * half;
+        }
+        const band = clamp(1 - Math.max(0, Math.abs(p.z - centre) - half) / 0.04, 0, 1);
+        p.y += (front ? -1 : 1) * protrusion * band * fade;
+      }
+    }
+  }
+  const vNose = n('nose.vShape'), centreHeight = n('nose.faceHeightCentre');
+  if (vNose || centreHeight) {
+    for (let station = 0; station < ST.cowl; station++) for (let k = 0; k < KH; k++) {
+      const p = rowPts[station][k];
+      const fade = station <= 3 ? 1 : 1 - sm((yUp[station] - yUp[3]) / Math.max(0.1, yc - yUp[3]));
+      const centre = 1 - clamp(p.x / W0, 0, 1);
+      p.y -= vNose * centre * fade;
+      if (k >= ROW.char) p.z += centreHeight * centre * fade;
+    }
+  }
+
   // write positions (mirror right side)
   for (let s = 0; s < NS; s++) {
     for (let k = 0; k < KH; k++) {
@@ -853,6 +937,9 @@ export function buildCage(values: Values, wheels: Values): Cage {
   }
   // arch ends: crisp front/rear walls of the wheel wells
   for (const s of exposed ? [] : [ST.fSupF, ST.fArch0, ST.fArch1, ST.fSupR, ST.rSupF, ST.rArch0, ST.rArch1, ST.rSupR]) for (let k = 1; k <= 4; k++) setU(s, k, 3);
+  for (const [prefix, stations] of [['nose', [0, 1, 2, 3]], ['rear', [38, 39, 40, 41]]] as const) {
+    if (n(`${prefix}.bumperProtrusion`) > 0) for (const station of stations) for (const k of [3, 5]) setV(station, k, 3.5 * cx);
+  }
   // cabin stations
   const crossTop = (s: number, v: number, from = 11) => {
     for (let k = from; k < KH; k++) setU(s, k, v);

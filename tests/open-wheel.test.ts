@@ -14,13 +14,14 @@ import { validateFlexbodies, writeCollada } from '../src/export';
 
 describe('enclosed export compatibility', () => {
   // Baselines: physics files + mesh positions/indices. Re-baselined after the intentional engine-damage-field and
-  // paint/export (UV/material) changes; the open-wheel work itself left enclosed exports unchanged.
+  // paint/export (UV/material) changes and the underfloor cap-material fix. Restoring just the old material
+  // region reproduces all three previous hashes; cage geometry and physics remain unchanged.
   for (const type of ['coupe', 'sedan', 'prototype']) it(type, () => {
     const car = buildCar(createDefaultDesign(type));
     const hash = createHash('sha256');
     for (const [name, data] of Object.entries(car.vehicle.files)) hash.update(name).update(data);
     for (const mesh of car.meshes) hash.update(mesh.name).update(new Uint8Array(mesh.positions.buffer)).update(new Uint8Array(mesh.indices.buffer));
-    expect(hash.digest('hex')).toBe(({ coupe: '651327ba72e7abcc0a83db68515da4380eefbd684686fbebcd0662ab93f89bee', sedan: '939fc700a07f9baa0bfc4ea3da08c1cdb4c58b90d76c87002018957657ada48d', prototype: '6e628c8c32dfdab77e9a1a4f89526ab125d17b982717844cdcea67f802f3595c' } as Record<string, string>)[type]);
+    expect(hash.digest('hex')).toBe(({ coupe: '58ba8bcabfa114fdfabec3068358dc0ff78a1076cca37e3ca03bb4ee510de661', sedan: '9c7b57aff9d53a87760be2d19f78c5a94834b2ff0db56ee3a6268a4296cb590e', prototype: '41cb0e24f1f9432e7258aa6657945b563d003f83da576e1bdc38c2d2e1a156fa' } as Record<string, string>)[type]);
     expect(car.vehicle.issues.filter(i => i.level === 'error')).toEqual([]);
   });
 });

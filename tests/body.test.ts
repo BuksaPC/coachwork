@@ -104,6 +104,7 @@ describe('body: parameters and presets', () => {
         const def = bodyParamDefs.find((d) => d.id === k);
         expect(def, `${t.id}: ${k}`).toBeTruthy();
         if (def?.kind === 'number') {
+          if (def.auto && v === 'auto') continue;
           expect(v as number).toBeGreaterThanOrEqual(def.min);
           expect(v as number).toBeLessThanOrEqual(def.max);
         }

@@ -385,7 +385,66 @@ are independent of mesh resolution, removed standard panels or fixture order; a 
 follows slider changes. Adding/removing custom panel ids may reassign custom atlas slots, but saved artwork
 still resolves by target id. Export rebuilds charts from the final geometry.
 
-Interactive geometry remains L2. Standard export is L3, High export is L4; both upsample the same saved
+Interactive geometry is L2 (L3 with active crisp lines). Standard export is L3 (L4 with crisp lines), High export is L4; both upsample the same saved
 L2 sculpt/morph offsets. The fixed 42×26 cage bounds the uncut outer shell at about 140k / 550k triangles,
 with clipping, flanges, interiors and installed fixtures adding to those totals. No recursive/adaptive
 subdivision of arbitrary uploaded geometry is performed.
+
+## Real-car surfacing controls and compatibility
+
+Existing designs keep their cage and saved feature-line profiles: all new shape amplitudes default to zero,
+`cabin.roofAnchor = length` and `rear.profile = legacy`. No sculpt topology or UV anchors change. The exception
+is the black-mouth material bug: underfloor black now excludes nose/tail cap stations (`hoodFront…tailTop` is
+its permitted longitudinal range). Lower trim, wells, recesses and panel-gap materials remain independent.
+
+* **Independent roof end:** choose `cabin.roofAnchor = end`, then set `cabin.roofEnd` in metres behind the
+  front axle. Moving the A pillar, cabin position or windscreen angle no longer translates this pin. Legacy
+  roof length remains stored and resumes on switching back. Physical cabin/deck ordering can still constrain
+  the pin; a warning reports it. Pillar offsets remain additive above the solved pins.
+* **Tail shape solver:** select `rear.profile = shaped` (Distinct tail profiles). Hatch glass slopes all the way
+  from the roof to the tail, with no horizontal deck. Kammback ends the slope 180 mm higher and cuts vertically;
+  wagon retains a full-height vertical gate. Long roofs are shortened as necessary to expose the requested rear
+  glass slope. An earlier roof pin can make that slope shallower; warnings explain which constraint wins.
+  Wagon's vertical outer gate takes precedence over C-pillar and roof-end/length controls, explicitly warned;
+  rear window angle slopes the inset glass independently inside that outline.
+  `rear.deckLength` has no effect on these no-deck profiles and is reported as such. Open/bed/deck-lid tails
+  retain their established solution.
+* **C-pillar / hatch angle:** `rear.hatchAngle = auto` follows the solved rear glass slope, including roof-pin
+  constraints (not an unattainable requested window angle). A numeric angle independently
+  rakes the outer C-pillar / rail while feathering to the centre of the rear glass. Use a thicker
+  `cabin.cPillarWidth` with a sloping rail for early hatchbacks. Header limits and legacy/inapplicable tail
+  modes generate explicit warnings. Rear-glass and side-glass cuts query the resulting skin as before.
+* **V nose:** `nose.vShape` projects the centre forward (metres), tapering linearly toward the sides and fading
+  smoothly to the cowl along the hood. `nose.faceHeightCentre` optionally raises/lowers the upper central face.
+  The mirrored **Hood V into centre point** line preset converges at the nose and fans toward the cowl.
+* **Body bumpers:** `nose.bumperProtrusion` / `rear.bumperProtrusion` add a shell bar, independent of fixtures.
+  `nose.bumperHeight` / existing `rear.bumperHeight` locate its centre above the floor; each end's
+  `bumperThickness` sets its supported top/bottom edges. Protrusion zero leaves the legacy cage unchanged.
+  Edges receive semi-sharp creases and the volume blends into the adjacent shell stations. Extreme slider
+  combinations remain possible; this is not a separate bolt-on bumper part.
+
+### Crisp lines and clearance diagnostics
+
+The existing signed ±100 mm depth range already includes 60 mm creases/scallops. New lines additionally store
+`profile: crisp`; at high sharpness its cusp has broader physical support and a sharper apex than the legacy
+profile. The **Crisp profile (fine export)** checkbox can upgrade an existing line or return it to legacy.
+Absent profile fields preserve the old mathematical profile. Active crisp lines promote Standard export to L4;
+High remains L4. Active crisp lines also promote preview meshes to L3; sculpt selection and interactive drag
+proxies remain L2 (unchanged vertex ids). Fine sub-grid features can still be undersampled in preview. Export uses the same stored line points, not a baked preview deformation.
+
+New presets created by the UI use semantic cage roles: hood front/cowl, door area between cowl/deck start,
+character/beltline rows and front arch stations. Thus their points follow the appropriate physical features on
+all body types, including open tubs. Saved/manual UV points are never re-seeded; the two-argument
+`createBodyLine` helper also retains its original fallback preset points for API compatibility.
+
+When wheel clearance corrects a deformed surface, the aggregate warning still reports vertices and maximum mm.
+Additional warnings name each contributing line, base sculpt or active morph and its extra correction in mm.
+They compare the final deformation with that one feature removed, excluding baseline cage pushes and remote,
+hidden or zero-value features. Contributions overlap and must not be summed. Line normal frames are held fixed
+for this diagnostic comparison (it is not a full nonlinear rebuild of subsequent features).
+
+`tests/body-shape-fixes.test.ts` covers cap materials, roof compatibility/pins, all 25 pre-change cage/crease
+baselines, tail silhouettes/constraints, auto C-pillar alignment under roof-pin constraints,
+C-pillar slope, V nose, bumper dimensions, 60 mm/fine-export lines, all-type semantic presets, named clearance
+causes, and combined export lint/settle/drop checks. Software recreation PNGs supplement these geometric tests;
+BeamNG and interactive browser rendering still require a separate visual check.

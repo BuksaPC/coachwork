@@ -155,6 +155,8 @@ export interface BodyMorph {
 }
 
 export interface BodyLine {
+  /** Omitted on saved legacy lines; crisp keeps a sharper, wider-supported crease. */
+  profile?: 'legacy' | 'crisp';
   id: string;
   name: string;
   points: [number, number][];

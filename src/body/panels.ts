@@ -509,7 +509,7 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
 
   // ------------------------------------------------------------------ materials
   const vUnder = Vm(ROW.floorEdge, 0.6);
-  ops.push({ type: 'material', region: { fn: (_u, v) => (Math.min(v, 1 - v) - vUnder) * 4 }, material: 'trim_black', cellwise: true });
+  ops.push({ type: 'material', region: { fn: (u, v) => u < Us(ST.hoodFront) || u > Us(ST.tailTop) ? 1 : (Math.min(v, 1 - v) - vUnder) * 4 }, material: 'trim_black', cellwise: true });
   // wheel well liners: below the lip inside the arch stations
   const vLiner = Vm(ROW.sillBottom, 0.82);
   const wells: [number, number][] = [
