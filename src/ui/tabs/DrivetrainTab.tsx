@@ -5,6 +5,8 @@ import { ValuesPanel } from '../components/ValuesPanel';
 import { buildStore, designStore } from '../state/app';
 import { useStore } from '../state/store';
 import { simulateEngine } from '../../engine';
+import { useMemo } from 'preact/hooks';
+import { GearboxTiles, setGearboxType } from '../components/GearboxTiles';
 
 /** Finds gear ratios among numeric drivetrain params by id/label (ids belong to the beamng module, so match loosely). */
 export function findGears(values: Values): { gears: { label: string; ratio: number }[]; finalDrive: number } {
@@ -29,12 +31,15 @@ export function DrivetrainTab() {
   const design = useStore(designStore.state, (s) => s.design);
   const car = useStore(buildStore, (s) => s.car);
   const variant = design.engines.find(e => e.id === design.activeEngine) ?? design.engines[0];
-  const electric = variant.values.type === 'electric' ? simulateEngine(variant.values).electric : undefined;
+  // Simulated here (sub-millisecond) so the chart follows the engine settings live, not after the debounced car build.
+  const liveSpec = useMemo(() => { try { return simulateEngine(variant.values); } catch { return undefined; } }, [variant.values]);
+  const electric = variant.values.type === 'electric' ? liveSpec?.electric : undefined;
   const { gears, finalDrive } = electric ? { gears: [{ label: 'D', ratio: electric.reductionRatio }], finalDrive: 1 } : findGears(design.drivetrain);
-  const spec = car?.engine;
+  const spec = liveSpec ?? car?.engine;
   const radius = electric?.placement === 'front' ? car?.wheels.front.radius : car?.wheels.rear.radius;
   return (
     <div class="stack" data-testid="drivetrain-tab">
+      {!electric && <GearboxTiles value={String(design.drivetrain['gearbox.type'] ?? 'manual')} onPick={setGearboxType} />}
       {gears.length > 0 && spec && radius ? (
         <div class="chart-wrap">
           <h3 class="sub">{electric ? 'Single-speed electric drive' : 'Speed per gear'}</h3>
