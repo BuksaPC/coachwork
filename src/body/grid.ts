@@ -6,6 +6,9 @@ export interface SurfaceGrid {
   V: number;
   pos: Float64Array;
   nrm: Float64Array;
+  /** Residual subdivision crease flags, independent of panel ownership. */
+  sharpU?: Float32Array;
+  sharpV?: Float32Array;
   /** Parameter of each u line / v line (fixed per topology). */
   us: Float64Array;
   vs: Float64Array;

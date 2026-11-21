@@ -64,6 +64,11 @@ export type TailType = (typeof TAIL_TYPES)[number];
 
 export const bodyParamDefs: ParamDef[] = [
   ...bodyFormParamDefs,
+  ...group('Surface quality', [
+    flag('surface.adaptiveExport', 'Adaptive L4 export', false),
+    { id: 'surface.triangleBudget', label: 'Body triangle budget', min: 200000, max: 1000000, step: 10000, default: 240000 },
+    pct('surface.fairStrength', 'Fairing strength', 0, 1, 0.5)
+  ]),
   ...group('Size', [
     m('size.length', 'Length', 2.2, 7.5, 4.45, [2.9, 5.8]),
     m('size.width', 'Width', 1.2, 2.8, 1.84, [1.42, 2.1]),

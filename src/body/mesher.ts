@@ -1,3 +1,4 @@
+import { adaptiveCells } from './adaptive';
 /**
  * Splits the final surface grid into meshes along regions in (u,v) space.
  *
@@ -245,13 +246,13 @@ export interface MeshOutput {
   meshes: MeshData[];
   /** Area of each panel op (by part) for tests/diagnostics. */
   partArea: Record<string, number>;
+  adaptive?: { refined: number; triangles: number; minimumExceeded: boolean };
 }
 
 /** Per-vertex normals with creases split: returns the normal of vertex (i,j) as seen from cell (ci,cj). */
 function makeNormalFn(g: SurfaceGrid) {
   const { U, V, pos, nrm } = g;
   const split = new Uint8Array(U * V); // bit0: split across v (row crease), bit1: split across u
-  const cosLim = Math.cos((32 * Math.PI) / 180);
   const P = (i: number, j: number) => ((i * V + ((j + V) % V)) * 3);
   const sub = (a: number, b: number): [number, number, number] => [pos[a] - pos[b], pos[a + 1] - pos[b + 1], pos[a + 2] - pos[b + 2]];
   const cross = (a: number[], b: number[]): [number, number, number] => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -259,24 +260,9 @@ function makeNormalFn(g: SurfaceGrid) {
     const l = Math.hypot(a[0], a[1], a[2]);
     return l > 1e-12 ? [a[0] / l, a[1] / l, a[2] / l] : null;
   };
-  for (let i = 1; i < U - 1; i++)
-    for (let j = 0; j < V; j++) {
-      const c = P(i, j);
-      const du = sub(P(i + 1, j), P(i - 1, j));
-      const dvF = sub(P(i, j + 1), c),
-        dvB = sub(c, P(i, j - 1));
-      const n1 = norm(cross(du, dvF)),
-        n2 = norm(cross(du, dvB));
-      let s = 0;
-      if (n1 && n2 && n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2] < cosLim) s |= 1;
-      const dv = sub(P(i, j + 1), P(i, j - 1));
-      const duF = sub(P(i + 1, j), c),
-        duB = sub(c, P(i - 1, j));
-      const m1 = norm(cross(duF, dv)),
-        m2 = norm(cross(duB, dv));
-      if (m1 && m2 && m1[0] * m2[0] + m1[1] * m2[1] + m1[2] * m2[2] < cosLim) s |= 2;
-      split[i * V + j] = s;
-    }
+  for (let id = 0; id < U * V; id++) {
+    split[id] = ((g.sharpV?.[id] ?? 0) >= 1 ? 1 : 0) | ((g.sharpU?.[id] ?? 0) >= 1 ? 2 : 0);
+  }
   const cache = new Map<number, [number, number, number]>();
   return {
     split,
@@ -290,7 +276,7 @@ function makeNormalFn(g: SurfaceGrid) {
       const hit = cache.get(ck);
       if (hit) return { n: hit, code };
       const c = P(i, j);
-      const du = s & 2 ? (di ? sub(P(Math.min(U - 1, i + 1), j), c) : sub(c, P(Math.max(0, i - 1), j))) : sub(P(i + 1, j), P(i - 1, j));
+      const du = s & 2 ? (di ? sub(P(Math.min(U - 1, i + 1), j), c) : sub(c, P(Math.max(0, i - 1), j))) : sub(P(Math.min(U - 1, i + 1), j), P(Math.max(0, i - 1), j));
       const dv = s & 1 ? (dj ? sub(P(i, j + 1), c) : sub(c, P(i, j - 1))) : sub(P(i, j + 1), P(i, j - 1));
       const n = (norm(cross(du, dv)) as [number, number, number]) ?? [nrm[id * 3], nrm[id * 3 + 1], nrm[id * 3 + 2]];
       cache.set(ck, n);
@@ -299,7 +285,7 @@ function makeNormalFn(g: SurfaceGrid) {
   };
 }
 
-export function buildMeshes(g: SurfaceGrid, ops: Op[], panes: GlassPane[], shellPart = 'body'): MeshOutput {
+export function buildMeshes(g: SurfaceGrid, ops: Op[], panes: GlassPane[], shellPart = 'body', adaptive?: { triangleBudget: number; maxRefined?: number }): MeshOutput {
   const { U, V, pos, us, vs } = g;
   const metric = gridMetric(g);
   const F = ops.length;
@@ -676,34 +662,66 @@ export function buildMeshes(g: SurfaceGrid, ops: Op[], panes: GlassPane[], shell
     return true;
   };
 
-  for (let i = 0; i < U - 1; i++) {
-    for (let j = 0; j < V; j++) {
-      const jn = (j + 1) % V;
+  // The full L4 surface is sampled once; only feature cells consume L4 triangles.
+  const plan = adaptive ? adaptiveCells(g, fields, adaptive.maxRefined ?? Math.max(0, Math.floor((adaptive.triangleBudget - (U - 1) * V / 2) / 18))) : null;
+  if (plan) {
+    const pvAt = (a: number, b: number, ci: number, cj: number): PV => {
+      const id = a * V + b % V;
+      const { n, code } = nf.normal(a, b % V, ci >= a ? 1 : 0, cj >= b ? 1 : 0);
+      return { key: id * 32 + code, u: us[a], v: b === V ? 1 : vs[b], p: [pos[id*3],pos[id*3+1],pos[id*3+2]], n, f: fv(id) };
+    };
+    for (const cell of plan.cells) {
+      const { i, j, size, boundary } = cell;
       cellI = i;
-      if (fastCell([i * V + j, (i + 1) * V + j, (i + 1) * V + jn, i * V + jn])) continue;
-      const corners: [number, number, number, number][] = [
-        [i, j, 0, 0],
-        [i + 1, j, 1, 0],
-        [i + 1, jn, 1, 1],
-        [i, jn, 0, 1]
-      ];
-      const ids = corners.map(([a, b]) => a * V + b);
-      // skip cells that collapse to a line/point (cap ends) — they have no area
-      const pv: PV[] = corners.map(([a, b, ci, cj], k) => {
-        const id = ids[k];
-        // the corner sees the cell on its +side when ci/cj == 0
-        const { n, code } = nf.normal(a, b, ci === 0 ? 1 : 0, cj === 0 ? 1 : 0);
-        return {
-          key: id * 32 + code,
-          u: us[a],
-          v: cj === 1 && jn === 0 ? 1 : vs[b],
-          p: [pos[id * 3], pos[id * 3 + 1], pos[id * 3 + 2]],
-          n,
-          f: fv(id)
-        };
-      });
-      process({ v: pv, t: [-1, -1, -1, -1], owner: 0, kind: 0, mat: null, recessOp: -1 });
+      const ci = i + size / 2, cj = j + size / 2;
+      if (!cell.transition) {
+        const ids = boundary.map(([a,b]) => a * V + b % V);
+        if (fastCell(ids)) continue;
+        process({ v: boundary.map(([a,b]) => pvAt(a,b,ci,cj)), t: [-1,-1,-1,-1], owner:0, kind:0, mat:null, recessOp:-1 });
+      } else {
+        // Centre fans stitch hanging nodes without T-junctions or zero-area corner fans.
+        straddle.fill(1);
+        for (let k = 0; k < boundary.length; k++) {
+          const a = boundary[k], b = boundary[(k+1)%boundary.length];
+          for (let oi = 0; oi < F; oi++) if (cellwise[oi]) {
+            straddle[oi] = 0;
+            cellIn[oi] = fields[oi][ci * V + cj % V] < 0 ? 1 : 0;
+          }
+          process({ v:[pvAt(ci,cj,ci,cj),pvAt(a[0],a[1],ci,cj),pvAt(b[0],b[1],ci,cj)], t:[-1,-1,-1], owner:0, kind:0, mat:null, recessOp:-1 });
+        }
+      }
     }
+  } else {
+    for (let i = 0; i < U - 1; i++) {
+      for (let j = 0; j < V; j++) {
+        const jn = (j + 1) % V;
+        cellI = i;
+        if (fastCell([i * V + j, (i + 1) * V + j, (i + 1) * V + jn, i * V + jn])) continue;
+        const corners: [number, number, number, number][] = [
+          [i, j, 0, 0],
+          [i + 1, j, 1, 0],
+          [i + 1, jn, 1, 1],
+          [i, jn, 0, 1]
+        ];
+        const ids = corners.map(([a, b]) => a * V + b);
+        // skip cells that collapse to a line/point (cap ends) — they have no area
+        const pv: PV[] = corners.map(([a, b, ci, cj], k) => {
+          const id = ids[k];
+          // the corner sees the cell on its +side when ci/cj == 0
+          const { n, code } = nf.normal(a, b, ci === 0 ? 1 : 0, cj === 0 ? 1 : 0);
+          return {
+            key: id * 32 + code,
+            u: us[a],
+            v: cj === 1 && jn === 0 ? 1 : vs[b],
+            p: [pos[id * 3], pos[id * 3 + 1], pos[id * 3 + 2]],
+            n,
+            f: fv(id)
+          };
+        });
+        process({ v: pv, t: [-1, -1, -1, -1], owner: 0, kind: 0, mat: null, recessOp: -1 });
+      }
+    }
+
   }
 
   // glass panes
@@ -799,6 +817,15 @@ export function buildMeshes(g: SurfaceGrid, ops: Op[], panes: GlassPane[], shell
     }
   }
   meshes.push(...paneMeshes);
+  if (plan && adaptive) {
+    const triangles = meshes.reduce((n, m) => n + m.indices.length / 3, 0);
+    if (triangles > adaptive.triangleBudget && plan.refined > 0) {
+      // Clipping, seals and panes count too. Retry with fewer feature cells, never truncate geometry.
+      const next = Math.max(0, Math.min(plan.refined - 1, Math.floor(plan.refined * 0.5)));
+      return buildMeshes(g, ops, panes, shellPart, { ...adaptive, maxRefined: next });
+    }
+    return { meshes, partArea, adaptive: { refined: plan.refined, triangles, minimumExceeded: triangles > adaptive.triangleBudget } };
+  }
   return { meshes, partArea };
 }
 

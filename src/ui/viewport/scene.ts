@@ -1,3 +1,4 @@
+import { diagnosticMaterial, type SurfaceView } from './surface-diagnostics';
 import { LineEditor } from './line-editor';
 import { designStore } from '../state/app';
 import { rasterPaint } from '../../parts/paint-texture';
@@ -16,6 +17,7 @@ import { VIEW_AXES, viewOfDirection } from '../reference/reference';
 
 export interface ViewOptions {
   wireframe: boolean;
+  surfaceView?: SurfaceView;
   cage: boolean;
   xray: boolean;
   wheels: boolean;
@@ -54,6 +56,7 @@ export class SceneController {
   readonly lines: LineEditor;
   readonly fixtures: FixtureEditor;
   private morphPreview = false;
+  private surfaceDiagnostic = diagnosticMaterial();
   private paintTexture: THREE.DataTexture | null = null;
   private root = new THREE.Group();
   private meshes = new Map<string, THREE.Mesh>();
@@ -194,6 +197,7 @@ export class SceneController {
     this.morph.dispose();
     this.lines.dispose();
     this.fixtures.dispose();
+    this.surfaceDiagnostic.dispose();
     this.paintTexture?.dispose();
     for (const r of this.refMeshes.values()) this.disposeRef(r.mesh);
     for (const m of [...this.mats.values(), ...this.xmats.values()]) m.dispose();
@@ -325,7 +329,10 @@ export class SceneController {
       material.map = mesh.userData.paintChart ? this.paintTexture : null;
       if (material.map) material.color.setRGB(1,1,1);
       material.needsUpdate = true;
-      mesh.material = material;
+      const diagnostic = this.opts.surfaceView && this.opts.surfaceView !== 'paint' && SHELL.test(part) && (id === 'paint' || id === 'paint2' || id.startsWith('paint_')) && !mesh.name.startsWith('fx_');
+      this.surfaceDiagnostic.uniforms.curvatureView.value = this.opts.surfaceView === 'curvature';
+      this.surfaceDiagnostic.wireframe = this.opts.wireframe;
+      mesh.material = diagnostic ? this.surfaceDiagnostic : material;
       mesh.visible = this.isVisible(part);
     }
     this.updateOverlay();
@@ -500,7 +507,7 @@ export class SceneController {
     this.pillarPts.visible = o.pillarEdit && !o.engineView;
     this.holeLines.visible = o.holesEdit && !o.engineView;
     this.updateCageSelection();
-    const matChanged = prev.xray !== o.xray || prev.wireframe !== o.wireframe || prev.wheels !== o.wheels || prev.engineView !== o.engineView;
+    const matChanged = prev.surfaceView !== o.surfaceView || prev.xray !== o.xray || prev.wireframe !== o.wireframe || prev.wheels !== o.wheels || prev.engineView !== o.engineView;
     if (matChanged) {
       for (const m of [...this.mats.values(), ...this.xmats.values()]) m.wireframe = o.wireframe;
       this.refreshMaterials();

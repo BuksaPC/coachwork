@@ -32,6 +32,7 @@ export interface UiState {
   tab: TabId;
   selection: Selection;
   wireframe: boolean;
+  surfaceView: 'paint' | 'zebra' | 'curvature';
   cage: boolean;
   xray: boolean;
   wheels: boolean;
@@ -69,6 +70,7 @@ export const ui = new Store<UiState>({
   tab: 'body',
   selection: null,
   wireframe: false,
+  surfaceView: 'paint',
   cage: false,
   xray: false,
   wheels: true,

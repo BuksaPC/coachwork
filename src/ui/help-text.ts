@@ -19,6 +19,12 @@ const h = (what: string, typical?: string, effect?: string): HelpText => ({ what
 const T: Record<string, HelpText> = {};
 const add = (o: Record<string, HelpText>) => Object.assign(T, o);
 
+add({
+  'surface.adaptiveExport': h('Spend export triangles near cut-outs, arch lips, creases and high curvature, with L4 detail only where needed.', 'Off keeps uniform Standard L3 or High L4.'),
+  'surface.triangleBudget': h('Maximum body triangles for adaptive export, including glass and return flanges but excluding installed parts.', '240,000 is a useful starting point.', 'If the unrefined body already exceeds this budget, export reports its minimum required count.'),
+  'surface.fairStrength': h('Strength of the fair-surface operation on the selected sculpt or morph displacement layer.', 'Start at 50%.', 'Removes small dents while holding crease vertices and authored character lines. Each click is undoable.')
+});
+
 /* ---------------------------------------------------------------- Engine */
 add({
   type: h('Chooses a petrol/diesel (combustion, optionally hybrid) engine or a pure battery-electric drive.', 'Combustion for classic cars, electric for EVs.', 'Electric hides the cylinder settings and replaces the gearbox with a single reduction gear.'),

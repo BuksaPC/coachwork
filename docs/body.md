@@ -504,3 +504,27 @@ slider/cage surface against the 8 mm-margin straight/steer/bump envelope. Neithe
 ridge adds wheel correction in the feature-off comparisons. Therefore line falloff was not changed to fix a
 mislabelled baseline warning. Named intrusive arch-line, sculpt and morph tests verify positive attribution, while
 a remote roof line verifies the absence of false blame. Counts depend on subdivision level, not triangle count.
+
+## Surface quality
+
+Export **High** uses L4; maximum cage sharpness (4) is a permanent crease at every subdivision level.
+Other semi-sharp values still decay. Skin normals are taken from the shared surface, across panel/material
+seams, and split only by residual directional crease flags. Return flanges retain their own hard normals.
+
+Export → **Surface quality** adds adaptive L4 and a body triangle budget (default 240,000). The L4 surface is
+sampled on L3 cells away from features; cut-out boundaries, creases/arch lips and curvature receive priority for
+L4 cells. Transition centre fans retain shared edge midpoints, including the periodic seam. Glass, seals and
+clipping triangles count toward the budget; installed fixtures/interior/wheels do not. If the unrefined body
+already exceeds the budget, a warning reports the required minimum rather than deleting geometry.
+Adaptive refinement limits output triangles, not the temporary L4 surface sampling memory.
+
+Viewport **Zebra** reflects a world-fixed stripe environment (not a UV texture), so orbiting reveals dents and
+waviness. **Curvature** is a cheap unsigned normal-change-per-metre estimate: blue flat, green intermediate,
+red tight curvature. Both are transient body-material overrides; saved paint and exports stay unchanged.
+
+Sculpt → **Fair surface** selects base sculpt or an individual morph. Strength controls a stable, twelve-pass,
+crease-weighted Jacobi Laplacian on its world-space displacement field. Base shape, other morphs and authored
+body-line profiles are not baked or smoothed. Crease paths, character-line support and open-end vertices are
+held fixed; softer crease weights reduce movement. Each click is one undo step. New settings are ParamDef-driven
+and missing saved-design values receive defaults. Tests and before/after software previews live in
+`tests/surface-quality.test.ts` and `artifacts/surface-*.png`.

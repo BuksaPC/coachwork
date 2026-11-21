@@ -35,8 +35,17 @@ export function pocketMeshGrid(g: SurfaceGrid, surface: BodySurface): SurfaceGri
   const us = Float64Array.from({ length: U }, (_, i) => i % 2 ? (g.us[(i - 1) / 2] + g.us[(i + 1) / 2]) / 2 : g.us[i / 2]);
   const vs = Float64Array.from({ length: V }, (_, j) => j % 2 ? (g.vs[(j - 1) / 2] + (j + 1 === V ? 1 : g.vs[(j + 1) / 2])) / 2 : g.vs[j / 2]);
   const pos = new Float64Array(U * V * 3), nrm = new Float64Array(pos.length);
+  const sharpU = new Float32Array(U * V), sharpV = new Float32Array(U * V);
   for (let i = 0; i < U; i++) for (let j = 0; j < V; j++) {
+    if (i % 2 === 0 && g.sharpU) {
+      const a = (i / 2) * g.V + Math.floor(j / 2), b = (i / 2) * g.V + (Math.floor(j / 2) + 1) % g.V;
+      sharpU[i * V + j] = j % 2 ? (g.sharpU[a] + g.sharpU[b]) / 2 : g.sharpU[a];
+    }
+    if (j % 2 === 0 && g.sharpV) {
+      const a = Math.floor(i / 2) * g.V + j / 2, b = Math.min(g.U - 1, Math.floor(i / 2) + 1) * g.V + j / 2;
+      sharpV[i * V + j] = i % 2 ? (g.sharpV[a] + g.sharpV[b]) / 2 : g.sharpV[a];
+    }
     const p = surface.pointAt(us[i], vs[j]); pos.set(p.position, (i * V + j) * 3); nrm.set(p.normal, (i * V + j) * 3);
   }
-  return { U, V, pos, nrm, us, vs };
+  return { U, V, pos, nrm, us, vs, sharpU, sharpV };
 }

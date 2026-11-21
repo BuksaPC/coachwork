@@ -6,6 +6,7 @@
  * (end points stay, boundary curves stay B-splines). Creases are per vertex and per direction:
  *   sharpV[i,j] creases the line running along u through (i,j) — the v-pass keeps that vertex (crease vertex rule),
  *   sharpU[i,j] creases the line running along v through (i,j) — the u-pass keeps it.
+ * Sharpness 4 is a permanent hard crease, including at export L4.
  * Fractional sharpness blends smooth and sharp rules and decrements by one per level, as in semi-sharp CC creases.
  */
 export interface Grid {
@@ -41,7 +42,7 @@ function passV(g: CreasedGrid): CreasedGrid {
         out[o + k] = s >= 1 ? pos[b + k] : s > 0 ? smooth + (pos[b + k] - smooth) * s : smooth;
         out[o + 3 + k] = (pos[b + k] + pos[c + k]) / 2;
       }
-      sv[ob + 2 * j] = Math.max(0, s - 1);
+      sv[ob + 2 * j] = s >= 4 ? s : Math.max(0, s - 1);
       sv[ob + 2 * j + 1] = 0;
       su[ob + 2 * j] = sharpU[base + j];
       su[ob + 2 * j + 1] = (sharpU[base + j] + sharpU[base + jp]) / 2;
@@ -71,7 +72,7 @@ function passU(g: CreasedGrid): CreasedGrid {
           out[o + k] = s >= 1 ? pos[b + k] : s > 0 ? smooth + (pos[b + k] - smooth) * s : smooth;
         }
       }
-      su[2 * i * V + j] = Math.max(0, s - 1);
+      su[2 * i * V + j] = s >= 4 ? s : Math.max(0, s - 1);
       sv[2 * i * V + j] = sharpV[i * V + j];
       if (i < U - 1) {
         const c = ((i + 1) * V + j) * 3;

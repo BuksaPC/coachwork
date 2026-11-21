@@ -59,7 +59,8 @@ export function defaultCuts(design: CarDesign): PanelCut[] {
 export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyResult {
   const fineLines = design.body.lines?.some((l) => l.visible && l.profile === 'crisp' && l.depth !== 0 && l.points.length > 1);
   const detailed = fineLines || design.fixtures.some(integratedFixture) || design.body.holes?.some((h) => h.recess);
-  const level = opts.quality === 'export' ? SCULPT_LEVEL + (design.exportQuality === 'high' || fineLines ? 2 : 1) : SCULPT_LEVEL + (fineLines ? 1 : 0);
+  const adaptive = opts.quality === 'export' && design.body.values['surface.adaptiveExport'] === true;
+  const level = adaptive ? 4 : opts.quality === 'export' ? SCULPT_LEVEL + (design.exportQuality === 'high' || fineLines ? 2 : 1) : SCULPT_LEVEL + (fineLines ? 1 : 0);
   const sb = buildShape(design, level);
   const warnings = [...sb.warnings];
   const userCuts = Array.isArray(design.body.cuts) && design.body.cuts.length ? design.body.cuts : null;
@@ -108,7 +109,11 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
   const firstRecess = ops.findIndex((op) => op.type === 'recess');
   ops.splice(firstRecess < 0 ? ops.length : firstRecess, 0, ...pocketOps, ...integrated.ops);
   panes.push(...integrated.panes);
-  const { meshes } = buildMeshes(detailed && opts.quality !== 'export' && !fineLines ? pocketMeshGrid(sb.grid, surface) : sb.grid, ops, panes);
+  const rawBudget = Number(design.body.values['surface.triangleBudget'] ?? 240000);
+  const triangleBudget = Number.isFinite(rawBudget) ? Math.max(200000, Math.min(1000000, rawBudget)) : 240000;
+  const meshed = buildMeshes(detailed && opts.quality !== 'export' && !fineLines ? pocketMeshGrid(sb.grid, surface) : sb.grid, ops, panes, 'body', adaptive ? { triangleBudget } : undefined);
+  const { meshes } = meshed;
+  if (meshed.adaptive?.minimumExceeded) warnings.push(`Adaptive body triangle budget ${triangleBudget} is below the minimum required ${meshed.adaptive.triangles} triangles (including cut-outs, glass and flanges). Increase the budget.`);
   // cut points interpolate along cell edges and can dip a few mm into a tyre near the arch: clear them too
   for (const m of meshes) {
     if (sb.cage.info.openWheels) constrainTub(m.positions, tubHalfWidth(sb.cage.info.values, design.wheels));
