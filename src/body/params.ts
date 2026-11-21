@@ -236,6 +236,9 @@ export const bodyParamDefs: ParamDef[] = [
     mm('details.grilleDepth', 'Grille recess depth', 0, 0.2, 0.05),
     adv(mm('details.flangeDepth', 'Panel flange depth', 0.004, 0.06, 0.014))
   ]),
+  ...group('Style', [
+    choice('style.era', 'Era style', [['none', 'Preset'], ['70s', '1970s'], ['90s', '1990s'], ['modern', 'Modern']], 'none', 'Records which era style (creases, corner radii, glass angles, wheel style) was applied on top of the body preset. Use the era buttons on the Body tab to apply one; changing this value alone does not move any geometry.')
+  ]),
   ...group('Panels', [
     m('panels.doorFront', 'Door front edge offset', -0.4, 0.4, 0),
     m('panels.doorRear', 'Door rear edge offset', -0.6, 0.6, 0),

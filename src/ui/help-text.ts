@@ -573,7 +573,8 @@ add({
   'cabin.quarterGlassSize': h('Grows the rear quarter window toward the front, or shrinks it.', '0 retains the saved divider; +100–250 mm grows the pane.', 'Requires Rear quarter window. Growing it reduces the rear door pane; travel is limited.'),
   'cabin.roofSideCurve': h('Rounds the roof cross-section into the side rail.', '0 retains the saved roof; 50–100 percent is softer.', 'Relaxes the rail crease but leaves the beltline and roof centre fixed.'),
   'nose.shoulderRise': h('Raises the fender shoulder over the front wheel and blends it into the beltline.', '0 off; 30–70 mm for a pronounced front shoulder.', 'Leaves the hood centre and wheel opening unchanged.'),
-  'nose.fenderSharpness': h('Adds crispness to the front fender top and shoulder ridge.', '0 retains the saved crease; 2 crisp; 4 hard.', 'Fades into the cabin without sharpening the roof or rear fenders.')
+  'nose.fenderSharpness': h('Adds crispness to the front fender top and shoulder ridge.', '0 retains the saved crease; 2 crisp; 4 hard.', 'Fades into the cabin without sharpening the roof or rear fenders.'),
+  'style.era': h('Which era style (1970s, 1990s or modern) was applied over the body preset. It is a marker; the era buttons on the Body tab do the actual restyling of creases, corner radii, glass angles and wheel style.', 'Preset for the unmodified body type.', 'Changing it alone does not move any geometry; applying an era also sets crease, radius, glass and rim-style values.')
 });
 /** The help to show for a param: our table first, else def.help, else undefined. */
 export function helpFor(def: Pick<ParamDef, 'id' | 'help'>): HelpText | undefined {

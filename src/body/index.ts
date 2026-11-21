@@ -24,6 +24,7 @@ import { pushClear } from './grid';
 import { holeLoops, holeOutline, localOutline } from './holes';
 import { movePillar, pillarHandles, type PillarHandle } from './pillars';
 
+export { ERA_STYLES, ERA_DEFS, applyEraStyle, eraOf, type EraStyle } from './era';
 export { BODY_TYPES, bodyParamDefs, bodyPreset, TAIL_TYPES } from './params';
 export type { BrushKind, BrushStroke } from './sculpt';
 export { TOPOLOGY as SCULPT_TOPOLOGY } from './build';

@@ -6,6 +6,7 @@ import { prepareBodyPaint, applyPaintMaterials } from '../parts/paint-meshes';
  * Pure and synchronous so it can run in a Web Worker or a Node test.
  */
 import { normalizeMorphs, normalizeSelections } from '../body/sculpt-layers';
+import { classWheelValues } from './proportions';
 import { openWheelStarter } from './open-wheel-presets';
 import { buildOpenWheelMeshes } from '../beamng/open-wheel';
 import { currentDyno, detailedExportSpec } from '../engine/cycle/stored';
@@ -64,7 +65,7 @@ export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): Ca
     meta: { name: 'Untitled Coupe', brand: 'Coachwork', vehicleId: 'cw_untitled', author: '', year: 2026, bodyStyle: 'Coupe' },
     body: { template, values: { ...defaultsOf(bodyParamDefs), ...bodyPreset(template) }, sculpt: { topology: '', offsets: {} }, cuts: [], removedPanels: [], holes: [] },
     fixtures: [],
-    wheels: defaultsOf(wheelParamDefs),
+    wheels: { ...defaultsOf(wheelParamDefs), ...classWheelValues(template) },
     chassis: defaultsOf(chassisParamDefs),
     drivetrain,
     engines: [],

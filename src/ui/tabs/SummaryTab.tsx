@@ -6,6 +6,7 @@ import { buildStore, designStore, downloadBlob, notify, service } from '../state
 import { useStore } from '../state/store';
 import { AccelChart, BalanceChart, GgChart, RideTable, TractiveChart, UndersteerChart } from '../components/handling-charts';
 import { KeyFigures, Stat, balanceWord, useAnalysis } from '../components/HandlingPanel';
+import { realismScore } from '../../core/proportions';
 import { specSheetText } from '../../analysis/spec-sheet';
 
 const mm = (m: number) => `${Math.round(m * 1000)} mm`;
@@ -86,6 +87,11 @@ export function SummaryTab() {
 
       <KeyFigures a={a} />
 
+      {(() => {
+        const r = realismScore(car);
+        return <div data-testid="realism-summary"><h3 class="sub">Realism vs {r.classLabel}: {r.score} / 100</h3>
+          {r.hints.length ? <ul>{r.hints.map((t) => <li key={t}>{t}</li>)}</ul> : <p>Proportions sit inside the typical range for this body class.</p>}</div>;
+      })()}
       <div class="summary-grid">
         <div>
           <h3 class="sub">Dimensions and mass</h3>
