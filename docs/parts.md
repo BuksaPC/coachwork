@@ -10,9 +10,12 @@ Pure TypeScript generators for wheels, fixtures, interior and paint. No DOM / th
 - `materialLook(id, paint)`: PBR values for every MaterialId. Upholstery colour is `paint.seatColor`, dash colour `paint.interiorColor`, rim colour `paint.rimColor`, caliper `paint.caliperColor`.
 
 ## Fixture frame
-Local frame: origin at the anchor, +Z = surface normal, +Y = along u (rearwards), +X = Y x Z. On end faces (|normal.y| > 0.7) Y is "up the face" instead, so lamps keep their height axis vertical (on rear faces local +X therefore points to the car's right). Rotation turns X/Y about Z, `offset` moves along Z, `scale` stretches the local axes.
+Local frame: origin at the anchor, +Z = surface normal, +Y = along u (rearwards), +X = Y x Z. On end faces (|normal.y| > 0.7) Y is "up the face" instead, so lamps keep their height axis vertical (on rear faces local +X therefore points to the car's right). Legacy `rotation` turns X/Y about Z; optional `rotation3` supplies local XYZ Euler degrees and overrides it.
+`offset` moves along the unrotated normal; optional `localOffset` adds tangent-X/tangent-Y/normal displacement
+in metres before rotation, and `scale` stretches the local axes.
 
-Mirrored copies are the local mesh with x negated (winding flipped), placed at (u, 1-v) with rotation negated. Mesh names: `fx_<instanceId>_<suffix>` and `fx_<instanceId>_m_<suffix>`.
+Mirrored copies reflect the final placed mesh across vehicle x=0 (winding flipped), including all three rotation
+axes, scale and local offsets. Cut-away checks still use the mirrored (u, 1-v) anchor. Mesh names: `fx_<instanceId>_<suffix>` and `fx_<instanceId>_m_<suffix>`.
 
 Fixtures whose saved anchor lies inside a `BodyHole` outline are omitted. Circle/rectangle/slot sizes and rotation are evaluated in the surface's local metric; polygon loops are tested directly in `(u,v)`, including mirrored holes. When only the generated mirrored copy falls in a cut-out, the primary copy remains.
 
@@ -25,9 +28,45 @@ Lights: headlight, taillight, indicator, foglight, reverselight, brakelight3. In
 geom.ts (mesh builder, lathe/sweep/slab/extrude), wheels.ts, fixture-lib.ts, fixtures-{lights,details,aero}.ts, fixtures.ts (registry, placement, defaults), interior.ts, paint.ts. `npx vite-node scripts/snapshot-parts.ts` renders PNG sheets to out/snapshots/ (needs Playwright chromium).
 
 ## Limitations
-- Door handles and mirrors are part `body` (doors belong to the body module; the integrator may reassign by position).
+- Local builders use part `body`; BeamNG assigns each fixture half to the nearest actual panel/body skin group.
+  Breakable aero retains its own cage, with mounts to that supporting panel.
 - Default anchors are tuned on the analytic mock surface; the real body may need nudging.
 - Brake/tyre/rim meshes are single-sided where hidden (hole walls, disc hat interior).
 
 ## Catalogue (src/parts/catalog.ts)
 16 ordered categories (exclusive flags) and ~135 variants, each a FIXTURE_TYPES id plus parameters. Front lights, rear lights, and indicators/fog lights are non-exclusive. `installFixture(variantId, surface, existing)` places a variant semantically by ray casts at the nose, tail, flanks, wheel arches and roof (returns 1-2 instances with unique ids; `values._variant` records the variant, builders ignore it). Additional end-face lights are packed inboard, outboard, then below/above existing lights using their generated mesh footprints, and remain mirrored pairs without overlap. `fixtureCategoryOf` maps instances back; `variantPreviewMeshes` gives local-frame meshes for thumbnails. Widths are fractions of body width. `scripts/snapshot-parts.ts` renders one gallery sheet per category, `KIT=a|b|c npx vite-node scripts/snapshot-car.ts [types]` renders cars with many fixtures installed.
+
+## Grille designer (`src/parts/grille.ts`)
+
+The `grille` and `side_intake` fixture types use the same designer (including bumper/lower intakes).
+`GRILLE_SHAPES`, `GRILLE_PATTERNS` and `grilleOutline()` expose stable value/label tiles and local-metre outline
+loops for UI previews. Shapes are `rect`, `rounded`, `oval`, `hex`, `trapezoid`, `shield`, `twin` (split kidney),
+`splitHorizontal`, `freeform` and `bodyOpening`. `freeformPoints` is a JSON string of 3–32 normalized `[-1,1]`
+XY points, editable individually in the UI; the builder accepts concave simple polygons, normalizes winding and
+falls back to `DEFAULT_GRILLE_POINTS` for malformed, degenerate or intersecting loops.
+
+Infill `style` choices: `bars` (horizontal), `slats` (vertical), `honeycomb`, `diamond`, `square`, `crosshatch`,
+`truck` (large vertical bars), `studs`, `solid` and `open`. Legacy `mesh`, `eggcrate`, all original outline ids,
+`finish`, `frame`, `recess`, `count`, width and height remain readable. `count` sets pattern density; `thickness`,
+`depth`, `angle` and `recess` control the bars/cells. Dense honeycomb and stud grids use a cell limit rather than
+an unbounded width × height loop. All pattern segments are clipped to the outline, including concave freeform.
+`open` deliberately has no backing panel, and `solid` includes a badge placeholder. Optional `badge`, `badgeX`,
+`badgeY` and `badgeSize` control the placeholder independently for every other pattern.
+
+`frameStyle` is none/thin/thick/chrome/body; `frame` gives surround thickness and `radius` gives rounded corners.
+`splitGap` separates twin or upper/lower loops. `material` selects black gloss (`grille_mesh`), black matte
+(`trim_black`), chrome, body paint or carbon, with `legacy` retaining the older finish mapping. These use existing
+material slots, so both viewport and Collada/BeamNG material export use the same look.
+
+`resolveGrillePlacement()` enriches `bodyOpening` fixtures using the same cage dimensions as the nose recess:
+width = body width × (0.18 + 0.45 × grille size), height = 0.05 + 0.17 × grille size, and the centre follows
+`nose.grilleHeight`. With `fitOpening` enabled this shape is anchored to the opening centre; local offset, rotation
+and non-uniform scale still apply. Surface dragging or editing u/v turns off `fitOpening`, preserving the manual
+anchor while the opening size still follows body sliders. Re-enable it to recenter. Other shapes use the user's freely movable surface anchor. No saved design values are mutated.
+`resolveGrilleConform()` maps curvature 0–1 to the placement conform height (zero is rigid). Long faces are
+subdivided before surface bending so a broad slat follows the nose instead of bridging it at its endpoints.
+
+Output is merged by material (no mesh per cell), with at most 24,000 triangles per fixture before scaling and
+placement. Both intake types use the normal fixture placement/panel-hosting and exported flexbody paths. Tests
+cover every shape × pattern at default and maximum density, triangle/mesh budgets, concave and malformed
+freeform outlines, legacy styles, finishes, badge controls, real-nose opening fit and surface conformity.

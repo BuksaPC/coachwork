@@ -58,7 +58,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   const panelMeshes = openWheels(design.body.values) ? meshes.filter(m => !m.prop) : meshes;
   const panels = buildPanels(ctx, body.surface, body.panels.filter((p) => !removedPanels.has(p.id)), panelMeshes);
   ctx.parts.push(...panels.map((p) => p.part));
-  const fixtureParts = buildFixtures(ctx, meshes);
+  const fixtureParts = buildFixtures(ctx, meshes, panels, bodyS.group);
   ctx.parts.push(...fixtureParts.map((f) => f.part));
   const plates = buildLicensePlates(ctx, input.meshes.filter((m) => !removedPanels.has(m.part)), panels, bodyS.group);
 
@@ -175,7 +175,7 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
     if (mesh.part === 'engine' && engineMeshNames.has(mesh.name)) continue; // written by its variant part
     const fx = fixtureParts.find((f) => f.meshes.has(mesh.name));
     if (fx) {
-      // removable fixture part; aero pieces ride on their own breakable node box, the rest on the body
+      // removable fixture part; aero pieces ride on their own breakable node box, the rest on the nearest actual body/panel group
       addFlex(fx.part, mesh, [groupOfFixtureMesh(fx, mesh.name) ?? bodyS.group]);
       continue;
     }

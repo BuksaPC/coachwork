@@ -3,7 +3,8 @@ import { editSelection } from '../../body/select-morph';
 import type { BrushStroke } from '../../body';
 import type { Vec3 } from '../../core/mesh';
 import { builder, buildStore, designStore, notify, projectPoint, requestView, service, ui } from '../state/app';
-import { addHole, withFixture, withHole } from '../state/design-ops';
+import { instanceOfMesh } from '../../parts/light-meshes';
+import { addHole, withHole } from '../state/design-ops';
 import { useStore } from '../state/store';
 import { SceneController, type ViewOptions } from './scene';
 
@@ -97,7 +98,14 @@ export function Viewport() {
   }, [design, st.morph, st.axis, st.brush.symmetric, st.tab, st.sculptMode]);
 
   useEffect(() => {
-    sc.current?.setSculptNavigation(st.tab === 'sculpt');
+    const id = st.selection?.kind === 'fixture' ? st.selection.id : null;
+    const current = design.fixtures.find((f) => f.id === id), built = car?.design.fixtures.find((f) => f.id === id);
+    const frame = id && current && built && current.anchor.u === built.anchor.u && current.anchor.v === built.anchor.v ? car?.fixtureFrames?.[id] : undefined;
+    sc.current?.fixtures.setState(design, id, frame, st.tab === 'fixtures', st.fixtureTransform);
+  }, [design, car, st.tab, st.selection, st.fixtureTransform]);
+
+  useEffect(() => {
+    sc.current?.setSculptNavigation(st.tab === 'sculpt' || st.tab === 'fixtures');
   }, [st.tab]);
 
   useEffect(() => {
@@ -128,7 +136,7 @@ export function Viewport() {
       )}
       {st.tab === 'sculpt' && st.sculptMode === 'morph' && <div class="vp-hint">Paint, box or lasso the visible shell. Shift adds · Ctrl/⌘ subtracts · Drag gizmo handles to morph · X/Y/Z lock axes · Right-drag orbits.</div>}
       {st.tab === 'sculpt' && st.sculptMode === 'pillars' && <div class="vp-hint">Drag a pillar handle in the view plane; press X, Y or Z to lock an axis{st.axis ? ` (locked: ${st.axis.toUpperCase()})` : ''}. Right-drag orbits.</div>}
-      {st.tab === 'fixtures' && st.placeMode && <div class="vp-hint">Place mode: click or drag on the body to move the selected fixture.</div>}
+      {st.tab === 'fixtures' && <div class="vp-hint">{st.placeMode ? 'Click the body to place the selected fixture. ' : 'Drag a fixture across the body. '}Alt-drag moves freely in 3D · Gizmo handles offset, rotate or scale · Escape cancels · Right-drag orbits.</div>}
       {st.tab === 'panels' && st.holePlace && <div class="vp-hint">Click the body to place a {st.holePlace} hole.</div>}
       {st.tab === 'panels' && st.selection?.kind === 'hole' && !st.holePlace && <div class="vp-hint">Drag the highlighted hole outline to move it.</div>}
     </div>
@@ -158,7 +166,6 @@ function attachInteractions(scene: SceneController): () => void {
   let pillarDrag: { key: string; start: Vec3; id: string; inflight: boolean; begun: boolean } | null = null;
   let holeDrag: { key: string; start: Vec3; id: string; inflight: boolean } | null = null;
   let strokeBase: ReturnType<typeof designStore.state.get>['design'] | null = null;
-  let placeBusy = false;
   let lastAlt = false;
   let morphSelect: { ids: number[]; hits: Set<number>; path: [number, number][]; tool: 'paint' | 'box' | 'lasso'; coarse: boolean; op: 'replace' | 'add' | 'subtract' } | null = null;
   const lasso = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -305,6 +312,7 @@ function attachInteractions(scene: SceneController): () => void {
     const s = ui.get();
     const t = e.target as HTMLElement;
     if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || t.isContentEditable) return;
+    if (s.tab === 'fixtures' && e.key === 'Escape') { scene.fixtures.cancelDrag(); down = null; ui.patch({ placeMode: false }); }
     if (s.tab === 'sculpt' && (s.sculptMode === 'cage' || s.sculptMode === 'pillars' || s.sculptMode === 'morph') && !e.ctrlKey && !e.metaKey) {
       const k = e.key.toLowerCase();
       if (k === 'x' || k === 'y' || k === 'z') ui.patch({ axis: s.axis === k ? null : k });
@@ -372,10 +380,21 @@ function attachInteractions(scene: SceneController): () => void {
         designStore.endCoalesce();
         holeDrag = { key: `hole-move:${h.id}:${Date.now()}`, id: h.id, start: h.point, inflight: false };
       }
-    } else if (e.button === 0 && s.tab === 'fixtures' && s.placeMode && s.selection?.kind === 'fixture') {
-      if (scene.pickShell(e.clientX, e.clientY)) {
-        mode = 'place';
-        void place(e.clientX, e.clientY);
+    } else if (e.button === 0 && s.tab === 'fixtures') {
+      if (scene.fixtures.handlesPointer() || scene.fixtures.dragging) return;
+      const hit = scene.pickAny(e.clientX, e.clientY);
+      const fx = hit ? instanceOfMesh(designStore.design.fixtures, hit.meshName) : undefined;
+      const placingId = s.placeMode && s.selection?.kind === 'fixture' ? s.selection.id : null;
+      const id = placingId ?? fx?.id ?? null;
+      if (id && (fx || scene.pickShell(e.clientX, e.clientY))) {
+        ui.patch({ selection: { kind: 'fixture', id } });
+        // Selection effects run on the next render; initialize the editing frame synchronously for the first drag.
+        const frame = buildStore.get().car?.fixtureFrames?.[id];
+        scene.fixtures.setState(designStore.design, id, frame, true, s.fixtureTransform);
+        if (scene.fixtures.beginSurface(id, !placingId && !!fx && hit!.meshName.startsWith(`fx_${id}_m_`), e.clientX, e.clientY)) {
+          mode = 'place';
+          if (placingId) scene.fixtures.moveSurface(e.clientX, e.clientY, e.altKey);
+        }
       }
     }
     down = { x: e.clientX, y: e.clientY, mode, shift: e.shiftKey };
@@ -384,21 +403,6 @@ function attachInteractions(scene: SceneController): () => void {
       el.setPointerCapture(e.pointerId);
     }
   };
-
-  async function place(x: number, y: number) {
-    if (placeBusy) return;
-    const sel = ui.get().selection;
-    if (sel?.kind !== 'fixture') return;
-    const hit = scene.pickShell(x, y);
-    if (!hit) return;
-    placeBusy = true;
-    try {
-      const sp = await projectPoint(hit.point);
-      if (sp) designStore.update((d) => withFixture(d, sel.id, { anchor: { u: sp.u, v: sp.v } }), `place:${sel.id}`);
-    } finally {
-      placeBusy = false;
-    }
-  }
 
   async function placeHole(point: Vec3, shape: 'circle' | 'rect' | 'slot') {
     const sp = await projectPoint(point);
@@ -417,7 +421,7 @@ function attachInteractions(scene: SceneController): () => void {
       showPaintCursor(e.clientX, e.clientY);
     }
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) moved = true;
-    if (down?.mode === 'place') void place(e.clientX, e.clientY);
+    if (down?.mode === 'place' && moved) scene.fixtures.moveSurface(e.clientX, e.clientY, e.altKey);
     if (down?.mode === 'hole-drag') void runHoleDrag(e.clientX, e.clientY);
     if (down?.mode === 'brush' && stroke) {
       // sample along the pointer path (including coalesced events) so fast strokes stay continuous
@@ -463,6 +467,11 @@ function attachInteractions(scene: SceneController): () => void {
 
   const onUp = (e: PointerEvent) => {
     const d = down;
+    if (d?.mode === 'place') {
+      if (moved) scene.fixtures.moveSurface(e.clientX, e.clientY, e.altKey);
+      void scene.fixtures.endSurface();
+      ui.patch({ placeMode: false });
+    }
     if (d?.mode === 'morph-select' && morphSelect) {
       const ms = morphSelect;
       if (ms.tool === 'paint') paintMorph(e.clientX, e.clientY);
@@ -502,10 +511,11 @@ function attachInteractions(scene: SceneController): () => void {
     const previous = morphSelect;
     morphSelect = null; down = null; rubber.hidden = true; lasso.style.display = 'none';
     if (previous) ui.patch({ morph: { ...ui.get().morph, ids: previous.coarse === ui.get().morph.coarse ? previous.ids : [] } });
-    scene.morph.cancelDrag(); scene.controls.enabled = true;
+    scene.fixtures.cancelDrag(); scene.morph.cancelDrag(); scene.controls.enabled = true;
   };
   const stopUiWatch = ui.subscribe(() => {
     const s = ui.get();
+    if (s.tab !== 'fixtures' && scene.fixtures.dragging) { scene.fixtures.cancelDrag(); if (down?.mode === 'place') down = null; }
     if (s.tab !== 'sculpt' || s.sculptMode !== 'morph') lasso.style.display = 'none';
     if (morphSelect && (s.tab !== 'sculpt' || s.sculptMode !== 'morph' || s.morph.tool !== morphSelect.tool || s.morph.coarse !== morphSelect.coarse)) onCancel();
   });
@@ -542,9 +552,9 @@ function select(hit: { part: string; meshName: string } | null) {
     ui.patch({ selection: null });
     return;
   }
-  const fx = designStore.design.fixtures.find((f) => hit.meshName.includes(f.id));
+  const fx = instanceOfMesh(designStore.design.fixtures, hit.meshName);
   if (fx) {
-    ui.patch({ selection: { kind: 'fixture', id: fx.id }, tab: s.tab === 'panels' ? 'fixtures' : s.tab });
+    ui.patch({ selection: { kind: 'fixture', id: fx.id }, tab: 'fixtures' });
     return;
   }
   const panel = buildStore.get().car?.body.panels.find((p) => p.id === hit.part);

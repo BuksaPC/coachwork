@@ -109,7 +109,8 @@ describe('installed fixtures become removable parts', () => {
     for (const m of fxMeshes) {
       const g = v.flexbodies[m.name];
       if (m.name.startsWith('fx_wing1_') || m.name.startsWith('fx_skirt_')) expect(g, m.name).toMatch(new RegExp(`^${vid}_fx_`));
-      else expect(g, m.name).toBe(`${vid}_body`);
+      else if (m.name.startsWith('fx_hl_')) expect(g, m.name).toBe(`${vid}_bumper_F`);
+      else expect(g, m.name).toBe(`${vid}_trunk`);
     }
     const lv = loadVehicle(v.files, 'default.pc');
     expect(lv.beams.some((b) => b.breakGroups.some((g) => /fx_spoilers.*_mount$/.test(g)))).toBe(true);

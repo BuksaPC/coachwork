@@ -15,3 +15,5 @@ export {
   type FixtureCategory,
   type FixtureVariant
 } from './catalog';
+
+export { GRILLE_SHAPES, GRILLE_PATTERNS, DEFAULT_GRILLE_POINTS, GRILLE_TRIANGLE_BUDGET, grilleOutline, parseGrillePoints, grilleParams, resolveGrillePlacement, resolveGrilleConform } from './grille';

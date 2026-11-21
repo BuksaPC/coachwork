@@ -67,7 +67,7 @@ export function duplicateFixture(design: CarDesign, id: string): { design: CarDe
   const src = design.fixtures.find((f) => f.id === id);
   if (!src) return { design, id };
   const nid = uniqueId('fx', design.fixtures.map((f) => f.id));
-  const copy: FixtureInstance = { ...src, id: nid, values: { ...src.values }, anchor: { u: Math.min(1, src.anchor.u + 0.03), v: src.anchor.v }, scale: [...src.scale] };
+  const copy: FixtureInstance = { ...src, id: nid, values: { ...src.values }, anchor: { u: Math.min(1, src.anchor.u + 0.03), v: src.anchor.v }, scale: [...src.scale], ...(src.localOffset ? { localOffset: [...src.localOffset] } : {}), ...(src.rotation3 ? { rotation3: [...src.rotation3] } : {}) };
   return { design: { ...design, fixtures: [...design.fixtures, copy] }, id: nid };
 }
 

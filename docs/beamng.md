@@ -243,10 +243,16 @@ becomes its own part in slot `<id>_fx_<category>`, with the installed fixtures a
 in BeamNG's parts menu. Meshes are matched by name (`fx_<instanceId>_…`).
 
 - **Aero pieces** (`part: 'aero'`, or spoiler/splitter/canard/diffuser/skirt/flare/bars): each piece, and each mirrored
-  half, gets an 8-node box on its bounds. The box is mounted to the body with breakable `…_mount` beams (so it can be
-  knocked off) and has a drag/collision top face.
-- **Other fixtures** (lights, badges, grilles, mirrors, …) flex with the body group; only their flexbody rows live in
-  the fixture part.
+  half, gets an 8-node box on its bounds. The box is mounted to the nearest supporting body/panel node group with
+  breakable `…_mount` beams (so it can be knocked off) and has a drag/collision top face.
+- **Other fixtures** (lights, badges, grilles, mirrors, …) flex with the nearest supporting body/panel group; only
+  their flexbody rows live in the fixture part. A grille dragged onto a hood follows the hood, for example.
+- **Free placement**: attachments are chosen from the final exported mesh position, not the catalogue category or
+  old u/v anchor. Distance to the actual surviving body/panel triangles selects the support, avoiding sparse/inset
+  physics-node bias. Each mirrored half chooses its support independently, so left/right door fixtures follow the
+  correct door. Removed panels are excluded before attachment; a surviving skin supplies the fallback. This also
+  applies to aero mount targets and active-wing hydros, while preserving their independent breakable cage groups.
+  Lamp emitter references use the same supporting panel (or aero cage) as their lens.
 
 ## Flexbodies
 

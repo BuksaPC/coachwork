@@ -125,6 +125,10 @@ export interface FixtureInstance {
   offset: number;
   /** Rotation about the surface normal, degrees. */
   rotation: number;
+  /** Optional local XYZ Euler rotation (degrees); overrides legacy normal-only rotation. */
+  rotation3?: Vec3;
+  /** Optional tangent-X, tangent-Y, normal displacement in metres; follows body slider changes. */
+  localOffset?: Vec3;
   scale: Vec3;
   /** Also place a mirrored copy on the other side. */
   mirror: boolean;

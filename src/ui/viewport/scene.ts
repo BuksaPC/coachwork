@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { FixtureEditor } from './fixture-editor';
 import { MorphEditor } from './morph-editor';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { MaterialLook } from '../../core/contracts';
 import type { MaterialId, MeshData, Vec3 } from '../../core/mesh';
+import { instanceOfMesh } from '../../parts/light-meshes';
 import { materialLook } from '../../parts';
 import type { BuiltLite, PillarHandle } from '../build/types';
 
@@ -14,7 +16,7 @@ export interface ViewOptions {
   wheels: boolean;
   grid: boolean;
   engineView: boolean;
-  /** Part ids to highlight (panel selection) and mesh-name substrings (fixture selection). */
+  /** Part ids to highlight (panel selection) and exact fixture instance ids (fixture selection). */
   highlightParts: string[];
   highlightNames: string[];
   /** Cage edit mode: show draggable control points; indices of the selected ones. */
@@ -42,6 +44,7 @@ export class SceneController {
   readonly camera = new THREE.PerspectiveCamera(32, 1, 0.05, 200);
   readonly controls: OrbitControls;
   readonly morph: MorphEditor;
+  readonly fixtures: FixtureEditor;
   private morphPreview = false;
   private root = new THREE.Group();
   private meshes = new Map<string, THREE.Mesh>();
@@ -140,6 +143,9 @@ export class SceneController {
       this.refreshMaterials();
     });
 
+    this.fixtures = new FixtureEditor(this.scene, this.camera, this.renderer.domElement, this.controls, () => { this.dirty = true; },
+      (x, y) => this.pickShell(x, y), (x, y, through) => this.dragPoint(x, y, through), (id, delta) => this.previewFixture(id, delta));
+
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
@@ -171,6 +177,7 @@ export class SceneController {
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.morph.dispose();
+    this.fixtures.dispose();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -233,6 +240,7 @@ export class SceneController {
         }
         mesh.geometry = toGeometry(m);
       }
+      mesh.matrixAutoUpdate = true; mesh.position.set(0, 0, 0); mesh.quaternion.identity(); mesh.scale.set(1, 1, 1); mesh.updateMatrix();
       mesh.userData = { part: m.part, material: m.material };
       mesh.name = m.name;
     }
@@ -285,7 +293,7 @@ export class SceneController {
     const mat = new THREE.MeshBasicMaterial({ color: 0xe9b86a, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
     for (const mesh of this.meshes.values()) {
       if (!mesh.visible) continue;
-      const hit = this.opts.highlightParts.includes(String(mesh.userData.part)) || this.opts.highlightNames.some((n) => n && mesh.name.includes(n));
+      const hit = this.opts.highlightParts.includes(String(mesh.userData.part)) || this.opts.highlightNames.includes(instanceOfMesh(this.car?.design.fixtures ?? [], mesh.name)?.id ?? '');
       if (hit) this.overlay.add(new THREE.Mesh(mesh.geometry, mat));
     }
     this.dirty = true;
@@ -449,6 +457,19 @@ export class SceneController {
     this.dirty = true;
   }
 
+  /** Preview uses a world-space delta; the opposite half receives its exact reflected transform. */
+  private previewFixture(id: string, delta: THREE.Matrix4 | null) {
+    const reflection = new THREE.Matrix4().makeScale(-1, 1, 1);
+    for (const [name, mesh] of this.meshes) {
+      if (instanceOfMesh(this.car?.design.fixtures ?? [], name)?.id !== id) continue;
+      mesh.matrixAutoUpdate = false;
+      const m = delta ?? new THREE.Matrix4();
+      mesh.matrix.copy(name.startsWith(`fx_${id}_m_`) ? reflection.clone().multiply(m).multiply(reflection) : m);
+      mesh.matrixWorldNeedsUpdate = true;
+    }
+    this.dirty = true;
+  }
+
   /** Re-applies paint colours without waiting for geometry. */
   repaint() {
     this.refreshMaterials();
@@ -479,7 +500,7 @@ export class SceneController {
   }
   /** Picks only body-shell panels (sculpting / placement targets). */
   pickShell(x: number, y: number) {
-    return this.pick(x, y, (m) => SHELL.test(String(m.userData.part)) && !/^glass/.test(String(m.userData.part)));
+    return this.pick(x, y, (m) => SHELL.test(String(m.userData.part)) && !/^glass/.test(String(m.userData.part)) && !m.name.startsWith('fx_') && m.userData.part !== 'aero');
   }
 
   /** Point where the pointer ray crosses the plane through `through` facing the camera (for grab strokes). */
@@ -557,7 +578,7 @@ export class SceneController {
     if (k >= 1) this.tween = null;
   }
 
-  /** While sculpting, left-drag over the body paints, so orbit moves to the right mouse button. */
+  /** While sculpting or placing fixtures, orbit also moves to the right mouse button. */
   setSculptNavigation(on: boolean) {
     this.controls.mouseButtons.RIGHT = on ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
   }

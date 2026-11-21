@@ -97,3 +97,31 @@ the overlay disappears, a stale notice appears, and export uses the fast curve u
 changed/deleted/reloaded variants are ignored. Switching the edited variant displays only that variant's saved result.
 The quick chart and statistics continue to evaluate the fast model, even while a detailed sweep is running. No browser
 server or Playwright is needed for the cycle-model/worker/persistence unit tests.
+
+## Free fixture movement and grille designer
+
+Fixtures can be selected and dragged directly in the 3D view, without entering Place mode. The cursor ray tests
+only the underlying visible body panels (never the fixture itself); worker projection supplies a surface anchor and
+its tangent frame, so the part slides across panels from the current camera view. Installing a catalogue item
+arms **Place on body** for a click at the desired location. Right-drag still orbits. **Alt-drag** keeps the anchor
+and moves in the camera plane, saving a tangent-frame `localOffset` rather than a fixed world position. The local
+**Offset / Rotate / Scale gizmo** supports three independent axes; every transform also has editable numeric fields.
+The mirror half receives an exact reflection of the primary transform, including free offsets and XYZ rotation;
+either half can be grabbed. Duplicate copies all transform data; Delete retains its existing undoable path.
+
+`viewport/fixture-editor.ts` handles transient matrix previews. A gesture commits just once on release, including
+the final cursor sample, irrespective of how long the drag lasts. Escape, pointer cancellation, tool/selection
+changes and stale asynchronous projection results discard the preview. `state/fixture-ops.ts` rejects stale and
+no-op commits. Build workers expose optional `BuiltLite.fixtureFrames` and projected tangent frames; old build
+producers lacking them leave numeric editing available. `scene.pickShell` excludes fixture and aero meshes.
+
+The grille and side/bumper-intake parameter panels use `components/GrilleDesigner.tsx`: SVG outline and pattern
+preview tiles, shared frame/material/density controls, and a normalized freeform polygon editor. Drag polygon
+handles or edit individual coordinates; add/remove points on edges. Invalid or self-crossing outlines are rejected.
+The **Body opening** outline follows the nose opening's size and, while **Fit position to body opening** is enabled,
+its anchor as nose sliders change. Surface dragging or numeric anchor edits disable that position fit; re-enable it
+to return to the opening. Local offsets, rotation and scale work in either mode.
+
+Headless tests cover transforms, mirroring, persistence, one-commit undo, gizmo XYZ rotation/nonuniform scale,
+final cursor sampling, free movement, cancellation/stale replies and polygon-edit helpers. Browser/WebGL pointer
+interaction and BeamNG runtime behaviour still require manual verification; no dev server is needed for these tests.

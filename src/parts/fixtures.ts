@@ -9,19 +9,14 @@ import { splitLightMesh } from './light-meshes';
 import { LIGHT_TYPES } from './fixtures-lights';
 import { EXTRA_TYPES } from './fixtures-extra';
 import type { FixtureType } from './fixture-lib';
+import { resolveGrillePlacement, resolveGrilleConform } from './grille';
+import { fixturePose, type FixtureFrame } from './fixture-transform';
+export type { FixtureFrame } from './fixture-transform';
 import { RAD, add, clamp, cross, dot, len, mScale, mul, norm, sub, applyMat, type V3 } from './geom';
 
 export type { FixtureType } from './fixture-lib';
 
 export const FIXTURE_TYPES: FixtureType[] = [...LIGHT_TYPES, ...DETAIL_TYPES, ...AERO_TYPES, ...EXTRA_TYPES];
-
-export interface FixtureFrame {
-  origin: V3;
-  /** Lateral (+X = Y x Z), along-surface rearwards (+Y) and outward normal (+Z) axes. */
-  x: V3;
-  y: V3;
-  z: V3;
-}
 
 /**
  * Local frame of a fixture at surface parameters (u, v). Z = outward normal, Y = surface u direction (rearwards)
@@ -91,8 +86,10 @@ function heightField(surface: BodySurface, f: FixtureFrame, meshes: MeshData[]) 
   };
 }
 
-function place(meshes: MeshData[], surface: BodySurface, f: FixtureFrame, conform: number, names: (m: MeshData) => string): MeshData[] {
-  const h = conform > 0 ? heightField(surface, f, meshes) : null;
+function place(meshes: MeshData[], surface: BodySurface, f: FixtureFrame, conform: number, names: (m: MeshData) => string, conformFrame = f): MeshData[] {
+  // Bend against the untransformed anchor frame, then apply explicit offsets/rotation. Otherwise projection
+  // cancels normal/free displacement and the gizmo appears to spring back toward the body on release.
+  const h = conform > 0 ? heightField(surface, conformFrame, meshes) : null;
   return meshes.map((m) => {
     const p = m.positions;
     const out = new Float32Array(p.length);
@@ -209,25 +206,28 @@ export function fixtureIsCutAway(design: CarDesign, surface: BodySurface, anchor
  */
 export function buildFixtures(design: CarDesign, surface: BodySurface, panels?: PanelInfo[]): MeshData[] {
   const out: MeshData[] = [];
-  for (const inst of design.fixtures) {
+  for (const saved of design.fixtures) {
+    const inst = resolveGrillePlacement(design, surface, saved);
     const type = FIXTURE_TYPES.find((t) => t.id === inst.type);
     if (!type) continue;
-    const values = resolveParams(type.paramDefs, inst.values);
+    const values = { ...inst.values, ...resolveParams(type.paramDefs, inst.values) };
     const sc = (Array.isArray(inst.scale) ? inst.scale : [1, 1, 1]) as [number, number, number];
     const local = type.build(values, sc);
     const suffix = (m: MeshData) => m.name.startsWith(type.id + '_') ? m.name.slice(type.id.length + 1) : m.name;
-    const conform = type.conform ?? 0;
+    const conform = ['grille', 'side_intake'].includes(inst.type) ? resolveGrilleConform(values) : type.conform ?? 0;
     const u = clamp(inst.anchor.u, 0, 1),
       v = inst.anchor.v;
     // The saved anchor owns the instance: if it is cut away the whole installed fixture is gone. A cut-out that
     // affects only the generated mirror, however, removes just that copy.
     if (fixtureIsCutAway(design, surface, { u, v }, panels)) continue;
-    out.push(...place(local, surface, fixtureFrame(surface, u, v, inst.rotation, inst.offset), conform, (m) => `fx_${inst.id}_${suffix(m)}`));
+    const base = fixtureFrame(surface, u, v);
+    const primary = place(local, surface, fixturePose(base, inst), conform, (m) => `fx_${inst.id}_${suffix(m)}`, base);
+    out.push(...primary);
     const vm = (((1 - v) % 1) + 1) % 1;
     const vn = ((v % 1) + 1) % 1;
     const distinct = Math.abs(vm - vn) > 0.02 && Math.abs(vm - vn) < 0.98;
     if (inst.mirror && distinct && !fixtureIsCutAway(design, surface, { u, v: vm }, panels))
-      out.push(...place(local.map(mirrorLocal), surface, fixtureFrame(surface, u, vm, -inst.rotation, inst.offset), conform, (m) => `fx_${inst.id}_m_${suffix(m)}`));
+      out.push(...primary.map((m) => ({ ...mirrorLocal(m), name: m.name.replace(`fx_${inst.id}_`, `fx_${inst.id}_m_`) })));
   }
   return out.flatMap(splitLightMesh);
 }
