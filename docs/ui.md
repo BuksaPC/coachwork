@@ -248,3 +248,11 @@ C-pillar angle, V-nose/centre height and front/rear shell bumper volumes. Legacy
 body warnings explain ignored/limited inputs. In Body Lines, **Crisp profile (fine export)** selects the sharper
 profile, L3 preview meshes and L4 export sampling. New quick presets are seeded from hood/door/beltline/arch cage roles, including
 **Hood V into centre point**; existing saved points are untouched. See [body surfacing](body.md#real-car-surfacing-controls-and-compatibility).
+
+## Body form slider groups
+
+**Nose face**, **Rounded tail**, **Greenhouse** and **Fender shoulder** are generated from the body ParamDefs
+like the existing sections. Each of the 18 controls includes clickable reference marks, display units and
+plain-language help. Zero means the saved shape (all additions are neutral by default). Daylight height and
+upper-line shape no longer require changing beltline height; quarter-glass growth requires Rear quarter window.
+See [body-forms.md](body-forms.md) for the full control map and form/fixture placement interactions.

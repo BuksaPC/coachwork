@@ -407,10 +407,10 @@ export function buildCage(values: Values, wheels: Values): Cage {
   // Pillars are independent offsets on the cabin solution, not a second set of window cuts.
   // Apply after resolving cabin rake/length so A-top does not translate the entire cabin.
   const rearPillar = tail === 'wagon' || tail === 'box' ? 'd' : 'c';
-  if (['a.base', 'a.top', 'c.base', 'c.top', ...(rearPillar === 'd' ? ['d.base', 'd.top'] : [])].some((id) => n(`pillars.${id}`) !== 0)) {
+  if (n('cabin.cPillarRake') || ['a.base', 'a.top', 'c.base', 'c.top', ...(rearPillar === 'd' ? ['d.base', 'd.top'] : [])].some((id) => n(`pillars.${id}`) !== 0)) {
     yc += n('pillars.a.base');
     yh += n('pillars.a.top');
-    yre += n('pillars.c.top') + (rearPillar === 'd' ? n('pillars.d.top') : 0);
+    yre += n('cabin.cPillarRake') + n('pillars.c.top') + (rearPillar === 'd' ? n('pillars.d.top') : 0);
     yds += n('pillars.c.base') + (rearPillar === 'd' ? n('pillars.d.base') : 0);
     const requestedPins = [yc, yh, yre, yds];
     yds = Math.min(yds, ytt - minGap[3]);
@@ -467,9 +467,11 @@ export function buildCage(values: Values, wheels: Values): Cage {
   const intakeAt = (y: number) => (intakeD > 0 ? intakeD * sm((y - (intakeEnd - intakeL)) / (intakeL * 0.75)) * sm((intakeEnd - y) / 0.06) : 0);
   const fenderPeak = n('nose.fenderPeak');
   const haunch = n('rear.haunch');
+  const haunchFade = (y: number) => 1 - n('rear.haunchBlend') * sm((y - yAR) / Math.max(0.05, ytt - yAR));
+  const frontShoulder = (y: number) => n('nose.shoulderRise') * Math.exp(-Math.pow((y - yAF) / (aF.ra + 0.25), 2)) * sm((yc - y) / Math.max(0.1, yc - yAF)) * sm((y - yF) / 0.3);
   const peakAt = (y: number) =>
     fenderPeak * Math.exp(-Math.pow((y - aF.y) / (aF.ra + 0.45), 4)) * sm((y - yF) / 0.3) +
-    haunch * Math.exp(-Math.pow((y - aR.y) / (aR.ra + 0.4), 4)) * sm((yR - y) / 0.3);
+    haunch * Math.exp(-Math.pow((y - aR.y) / (aR.ra + 0.4), 4)) * sm((yR - y) / 0.3) * haunchFade(y) + frontShoulder(y);
   const hoodSlope = Math.tan(rad(n('nose.hoodSlope')));
   const hoodBulge = n('nose.hoodBulge') + n('engineBay.bulge');
   const hoodCamber = n('nose.hoodCamber');
@@ -485,9 +487,10 @@ export function buildCage(values: Values, wheels: Values): Cage {
   const wsCurve = n('cabin.windscreenCurve');
   const noseTipRel = n('nose.height') + n('engineBay.hoodHeightFront');
 
+  const hoodEdgeLift = (y: number) => n('nose.hoodEdgeHeight') * (1 - sm((y - yF) / Math.max(0.1, yc - yF)));
   const hoodZ0 = (y: number) => {
     const t = clamp((y - yF) / Math.max(0.1, yc - yF), 0, 1);
-    return cowlZ - (yc - y) * hoodSlope + n('engineBay.hoodHeightFront') * (1 - t);
+    return cowlZ - (yc - y) * hoodSlope + n('engineBay.hoodHeightFront') * (1 - t) + hoodEdgeLift(y);
   }; // nominal hood centre without bulge
   const rearBayBulge = str(P, 'layout.enginePlacement') === 'front' ? 0 : n('engineBay.bulge');
   const deckZ = (y: number) => {
@@ -503,12 +506,12 @@ export function buildCage(values: Values, wheels: Values): Cage {
   type Upper = { pts: RowPt[] }; // rows 8..13 (x,z); y filled later
   const x8At = (y: number) => Wplan(y) - 0.022 + flareAt(y) * 0.12;
 
-  const topSurface = (y: number, zc0: number, edgeDrop: number, bulge: number, toPillar: number): RowPt[] => {
+  const topSurface = (y: number, zc0: number, edgeDrop: number, bulge: number, toPillar: number, bonnet = false): RowPt[] => {
     const x8 = x8At(y);
     const pk = peakAt(y);
     const x9 = x8 - 0.03 - Math.max(0, pk) * 0.35;
     const z9 = zc0 - edgeDrop;
-    const z8 = z9 + pk;
+    const z8 = z9 + pk - (bonnet ? hoodEdgeLift(y) : 0);
     const fr = [1, lerp(0.92, 0.985, toPillar), lerp(0.78, 0.965, toPillar), lerp(0.45, 0.6, toPillar), 0];
     const pts: RowPt[] = [{ x: x8, y, z: z8 }];
     for (const f of fr) {
@@ -517,6 +520,13 @@ export function buildCage(values: Values, wheels: Values): Cage {
       const b = bulge * (1 - sm(q / 0.62));
       pts.push({ x, y, z: zc0 - edgeDrop * q * q + b });
     }
+    if (bonnet && n('nose.bonnetVDepth')) {
+      // Reuse the roof-side row as a converging ridge: no topology changes, no floating trim.
+      const t = clamp((y - yUp[3]) / Math.max(0.1, yc - yUp[3]), 0, 1);
+      const depth = n('nose.bonnetVDepth');
+      const q = lerp(pts[4].x / x9, 0.04 + 0.58 * t, sm(depth / 0.01));
+      pts[4] = { x: x9 * q, y, z: zc0 - edgeDrop * q * q + bulge * (1 - sm(q / 0.62)) + depth * Math.sin(Math.PI * (0.1 + t * 0.8)) };
+    }
     return pts;
   };
   const greenhouse = (y: number, zTop: number, t: number): RowPt[] => {
@@ -524,7 +534,12 @@ export function buildCage(values: Values, wheels: Values): Cage {
     const pk = peakAt(y);
     const z9 = belt(y) + 0.012;
     const x9 = Math.min(x8 - 0.016, (Wplan(y) - 0.03) * baseWidth);
-    const z11 = zTop - camber - 0.03;
+    let z11 = zTop - camber - 0.03;
+    const upperLine = n('cabin.windowUpperLine');
+    if (upperLine < 0) z11 = lerp(z11, lerp(roofZ(yh), roofZ(yre), t) - camber - 0.03, -upperLine);
+    else if (upperLine > 0) z11 += 0.08 * upperLine * Math.sin(Math.PI * t);
+    if (n('cabin.glassHeight') || upperLine) z11 = clamp(z11 + n('cabin.glassHeight'), z9 + 0.04, Math.max(z9 + 0.04, zTop - 0.008));
+    const sideCurve = n('cabin.roofSideCurve');
     let x11 = (x9 - Math.max(0, z11 - z9) * tanTumble) * roofWidth * (1 - roofTaper * t);
     x11 = clamp(x11, 0.12, x9 - 0.005);
     return [
@@ -532,7 +547,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
       { x: x9, y, z: z9 },
       { x: (x9 + x11) / 2 + glassCurve, y, z: (z9 + z11) / 2 },
       { x: x11, y, z: z11 },
-      { x: x11 * 0.6, y, z: zTop - camber * 0.38 },
+      { x: x11 * (0.6 + sideCurve * 0.18), y, z: zTop - camber * 0.38 - sideCurve * Math.max(0, zTop - z11) * 0.3 },
       { x: 0, y, z: zTop }
     ];
   };
@@ -559,7 +574,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     if (s <= 3 || s < ST.cowl) {
       const t = clamp((y - yUp[3]) / Math.max(0.05, yc - yUp[3]), 0, 1);
       const bul = hoodBulge * Math.pow(Math.sin(Math.PI * clamp(t * 0.85 + 0.1, 0, 1)), 0.6);
-      return { pts: topSurface(y, hoodZ0(y), hoodCamber, bul, sm((t - 0.72) / 0.28)) };
+      return { pts: topSurface(y, hoodZ0(y), hoodCamber, bul, sm((t - 0.72) / 0.28), true) };
     }
     const ghAt = (yy: number, tt: number) => greenhouse(yy, roofZ(yy), tt);
     const cowlCfg = (): RowPt[] => {
@@ -667,7 +682,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     const z8 = up.pts[0].z;
     let z7 = z8 - shoulderDrop;
     z7 = smax(z7, z6 + 0.03, 0.04);
-    rows[7] = { x: Wplan(y7) + shoulderW + flareAt(y7) * 0.4 - intakeAt(y7) * 0.35, y: y7, z: z7 };
+    rows[7] = { x: Wplan(y7) + shoulderW * haunchFade(y7) + flareAt(y7) * 0.4 - intakeAt(y7) * 0.35, y: y7, z: z7 };
     for (let k = 8; k < KH; k++) rows[k] = { ...up.pts[k - 8] };
     if (rows[8].z < rows[7].z + 0.015) rows[8].z = rows[7].z + 0.015;
     if (rows[9].z < rows[8].z - 0.25) rows[9].z = rows[8].z - 0.25;
@@ -743,7 +758,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     const yLim = yLow[3] - 0.015;
     const yFace0 = (z: number) => yF + (z >= zTip ? (z - zTip) * tl1 : (zTip - z) * tch);
     const setback = (x: number) => (1 - blunt) * 0.4 * W0 * Math.pow(x / W0, 2);
-    const rT = n('details.edgeTop');
+    const rT = n('details.edgeTop') + n('nose.hoodEdgeRoundness');
     const rB = 0.05;
     const zMax = Math.max(...rows.map((r) => r.z));
     const zMin = Math.min(...rows.map((r) => r.z));
@@ -762,7 +777,11 @@ export function buildCage(values: Values, wheels: Values): Cage {
       const sb = (x: number, z: number) => Math.min(yLim, yFace(z) + Math.min(setback(x), (yLim - yFace(z)) * 0.85));
       // continue the hood slope over the corner so steep hoods do not end in a flat shelf
       const drop = k >= 8 ? Math.max(0, (yLow[3] - yFace(p0.z)) * Math.max(0, hoodSlope) * 0.6) : 0;
-      const p = { ...p0, z: Math.max(zTip + 0.03, p0.z - drop) };
+      const legacyZ = Math.max(zTip + 0.03, p0.z - drop);
+      // Legacy caps collapsed the lower supports onto the tip plane. A lower-face edit
+      // progressively restores those supports, so the chin can actually rake below the bumper.
+      const restoreChin = k <= ROW.rocker ? sm(Math.abs(n('nose.lowerFaceRake')) / 15) : 0;
+      const p = { ...p0, z: lerp(legacyZ, p0.z, restoreChin) };
       c2.push({ x: p.x * 0.985, y: sb(p.x, p.z), z: p.z });
       const z1 = p.z;
       c1.push({ x: p.x * 0.55, y: sb(p.x * 0.55, z1), z: z1 });
@@ -780,7 +799,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
     const yLim = yLow[38] + 0.015;
     const yFace0 = (z: number) => yR - (z >= zTip ? (z - zTip) * tl1 : (zTip - z) * tch);
     const setback = (x: number) => (1 - blunt) * 0.4 * W0 * Math.pow(x / W0, 2);
-    const rT = n('details.edgeTopRear');
+    const rT = n('details.edgeTopRear') + n('rear.topRoll');
     const rB = 0.05;
     const zMax = Math.max(...rows.map((r) => r.z));
     const zMin = Math.min(...rows.map((r) => r.z));
@@ -854,6 +873,52 @@ export function buildCage(values: Values, wheels: Values): Cage {
       p.y -= vNose * centre * fade;
       if (k >= ROW.char) p.z += centreHeight * centre * fade;
     }
+  }
+
+  // Additive face shaping. Use the bumper line (not the tip) as the split-rake pivot.
+  // A bounded, monotone fade into each overhang keeps cap rings in front of the regular stations.
+  const upperRake = Math.tan(rad(n('nose.upperFaceRake'))), lowerRake = Math.tan(rad(n('nose.lowerFaceRake')));
+  const frontRoll = n('nose.hoodEdgeRoundness'), rearRoll = n('rear.topRoll');
+  const frontForms = upperRake || lowerRake || frontRoll || n('nose.planRoundness');
+  const rearForms = rearRoll || n('rear.planRoundness') || n('rear.tumbleUnder') || n('rear.faceConvexity');
+  if (frontForms) for (let s = 0; s < ST.cowl; s++) {
+    const fade = s <= 3 ? 1 : 1 - sm((yUp[s] - yUp[3]) / Math.max(0.1, yc - yUp[3]));
+    const planFade = s <= 2 ? 1 : s === 3 ? 0.3 : 0;
+    for (let k = 0; k < KH; k++) {
+      const p = rowPts[s][k];
+      const dz = p.z - (zb(yF) + n('nose.bumperHeight'));
+      const shift = dz > 0 ? dz * upperRake : -dz * lowerRake;
+      p.y += clamp(shift, -0.15, Math.max(0.05, yc - yUp[3]) * 0.4) * (k <= ROW.rocker && s >= ST.fSupF ? 0 : fade);
+      p.y += n('nose.planRoundness') * Math.pow(p.x / W0, 2) * planFade;
+      if (k >= ROW.glassBase) p.z -= frontRoll * (s <= 2 ? 0.45 : s === 3 ? 0.15 : 0) * (k - ROW.belt) / (ROW.roof - ROW.belt);
+    }
+  }
+  if (rearForms) for (let s: number = ST.rSupR; s < NS; s++) {
+    const fade = sm((yLow[s] - yLow[ST.rSupR]) / Math.max(0.05, yR - yLow[ST.rSupR]));
+    const planFade = s >= 39 ? 1 : s === 38 ? 0.3 : 0;
+    const rows = rowPts[s];
+    const top = Math.max(rows[ROW.glassBase].z, rows[ROW.roof].z);
+    const bottom = rows[ROW.floorEdge].z;
+    const tip = clamp(zb(yR) + n('rear.tailHeight'), bottom + 0.03, Math.max(bottom + 0.03, top - 0.03));
+    for (let k = 0; k < KH; k++) {
+      const p = rows[k];
+      p.y -= n('rear.planRoundness') * Math.pow(p.x / W0, 2) * planFade;
+      const under = Math.max(0, zb(yR) + n('rear.bumperHeight') - p.z) * Math.tan(rad(n('rear.tumbleUnder'))) * fade;
+      p.y -= under;
+      p.x = Math.max(0, p.x - under * 0.25);
+      const q = (p.z - tip) / Math.max(0.04, p.z >= tip ? top - tip : tip - bottom);
+      p.y -= n('rear.faceConvexity') * Math.min(1, q * q) * fade;
+      if (k >= ROW.glassBase) p.z -= rearRoll * (s >= 39 ? 0.5 : s === 38 ? 0.15 : 0) * (k - ROW.belt) / (ROW.roof - ROW.belt);
+    }
+  }
+
+  // Small overhangs can run out of room for a requested roll/rake. Limit the new
+  // face deformation, not the wheel-pinned support, and never reverse a cap strip.
+  if (frontForms) {
+    for (let s = 2; s >= 0; s--) for (let k = 0; k < KH; k++) rowPts[s][k].y = Math.min(rowPts[s][k].y, rowPts[s + 1][k].y - 0.001);
+  }
+  if (rearForms) {
+    for (let s = 39; s < NS; s++) for (let k = 0; k < KH; k++) rowPts[s][k].y = Math.max(rowPts[s][k].y, rowPts[s - 1][k].y + 0.001);
   }
 
   // write positions (mirror right side)
@@ -930,7 +995,7 @@ export function buildCage(values: Values, wheels: Values): Cage {
       setV(s, 8, Math.max(shS, 2) * capFade);
     } else if (cabin || rg) {
       setV(s, 9, 2.6 * cx);
-      setV(s, 11, (s === ST.cowl ? 1.2 : 1.4) * cx);
+      setV(s, 11, (s === ST.cowl ? 1.2 : 1.4) * cx * (1 - n('cabin.roofSideCurve') * 0.8));
     } else {
       setV(s, 9, 0.8 * cx * capFade);
     }
@@ -953,8 +1018,13 @@ export function buildCage(values: Values, wheels: Values): Cage {
   }
   if (isBed) for (const s of [ST.roofEnd, 27, 28, 29, ST.deckStart]) crossTop(s, 3, 9);
   if (open) for (const s of [ST.header + 1, ST.roofEnd]) crossTop(s, 2.5, 10);
-  crossTop(ST.tailTop, Math.min(3, (0.8 + ducktail * 30) * cx), 8);
-  crossTop(ST.hoodFront, 0.6 * cx, 8);
+  crossTop(ST.tailTop, Math.min(3, (0.8 + ducktail * 30) * cx) * (1 - sm(rearRoll / 0.14)), 8);
+  crossTop(ST.hoodFront, 0.6 * cx * (1 - sm(frontRoll / 0.14)), 8);
+  for (let s = ST.hoodFront; s < ST.cowl; s++) {
+    const fade = 1 - sm((yUp[s] - yUp[3]) / Math.max(0.1, yc - yUp[3]));
+    for (const k of [ROW.shoulder, ROW.belt, ROW.glassBase]) setV(s, k, n('nose.fenderSharpness') * cx * fade);
+    if (n('nose.bonnetVDepth')) setV(s, ROW.roofSide, 3.5 * cx * sm(n('nose.bonnetVDepth') / 0.01));
+  }
   crossTop(ST.tailCorner, isBed ? 3 : 0, 9);
   if (splitter > 0.005) for (let s = 0; s <= 3; s++) setV(s, 2, 3);
 
