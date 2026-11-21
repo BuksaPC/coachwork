@@ -97,3 +97,12 @@ the overlay disappears, a stale notice appears, and export uses the fast curve u
 changed/deleted/reloaded variants are ignored. Switching the edited variant displays only that variant's saved result.
 The quick chart and statistics continue to evaluate the fast model, even while a detailed sweep is running. No browser
 server or Playwright is needed for the cycle-model/worker/persistence unit tests.
+
+## Handling panel and Summary tab
+
+The Chassis tab starts with a live `HandlingPanel` (key figures plus collapsible charts: understeer/oversteer, balance vs
+speed, yaw gain, ride table, tractive force, acceleration, gearing, g-g). The Summary tab (`SummaryTab.tsx`, key `=`) is the
+recap and spec sheet: render, dimensions, mass, engine, drivetrain, suspension, performance, key charts, warnings. Buttons:
+Print / save as PDF (`window.print()`, the `@media print` block in `styles.css` hides everything but the sheet), download
+the preview PNG, copy a plain-text spec sheet. Charts live in `components/handling-charts.tsx` (separate from `charts.tsx`)
+and are pure functions of an `Analysis` from `src/analysis`; `useAnalysis(car)` memoises the analysis (about 10 ms) per build.

@@ -9,6 +9,7 @@ const P: Record<string, string> = {
   drivetrain: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3',
   interior: 'M7 4h5l1 9h5l2 3v4H6zM6 20V8',
   paint: 'M12 3c4 5 6 8 6 11a6 6 0 11-12 0c0-3 2-6 6-11z',
+  summary: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 15h7M9 18h4',
   export: 'M12 3v12M7 10l5 5 5-5M4 20h16'
 };
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {

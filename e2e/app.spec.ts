@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const TABS = ['Body', 'Sculpt', 'Panels', 'Fixtures', 'Wheels', 'Chassis', 'Engine', 'Drivetrain', 'Interior', 'Paint', 'Export'];
+const TABS = ['Body', 'Sculpt', 'Panels', 'Fixtures', 'Wheels', 'Chassis', 'Engine', 'Drivetrain', 'Interior', 'Paint', 'Summary', 'Export'];
 
 async function load(page: Page) {
   const errors: string[] = [];

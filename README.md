@@ -46,6 +46,7 @@ Design a car in 3D, its body, engine, chassis and drivetrain, then export it as 
   dampers, anti-roll bars and alignment. Brakes, ABS, steering, and independent ESC/traction control with in-game tuning.
 - **Drivetrain:** FWD, RWD or AWD. Manual, sequential, DCT, automatic or CVT gearboxes with up to 10 gears.
   Open, limited-slip, viscous or locked differentials.
+- **Handling analysis:** live understeer/oversteer, balance and yaw-gain charts, ride and damping, tractive force, 0-100, top speed and braking estimates on the Chassis tab, and a printable Summary tab ([docs/handling.md](docs/handling.md)). Extra suspension settings: anti-roll bar switch, fast/slow damping, rising rate, bump stop gap, per-axle tyre pressure.
 - **Export:** a mod zip, or written straight into BeamNG's mods folder. It contains the jbeam physics structure,
   the Collada meshes, materials, configs with tuning variables and a preview image. There is also an OBJ export
   for Blender.

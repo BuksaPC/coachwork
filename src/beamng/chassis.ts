@@ -402,6 +402,7 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
   const kWheel = av.springNmm * 1000;
   const adaptive = chassis['dampers.adaptive'] === true;
   const sportScale = Math.max(1, chassis['dampers.sportScale'] as number);
+  const fastSplit = Math.abs(av.fastBump - 1) > 1e-6 || Math.abs(av.fastRebound - 1) > 1e-6;
   let mrSum = 0;
   for (const c of corners) {
     const t = springTargets[c.name];
@@ -439,6 +440,13 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       beamSpring: 0,
       beamDamp: adaptive ? `$=$damp_bump_${A}*(1+$damp_mode_${A}*${round6(sportScale - 1)})` : `$damp_bump_${A}`,
       beamDampRebound: adaptive ? `$=$damp_rebound_${A}*(1+$damp_mode_${A}*${round6(sportScale - 1)})` : `$damp_rebound_${A}`,
+      ...(fastSplit
+        ? {
+            beamDampFast: `$=$damp_bump_${A}*${round6(av.fastBump)}${adaptive ? `*(1+$damp_mode_${A}*${round6(sportScale - 1)})` : ''}`,
+            beamDampReboundFast: `$=$damp_rebound_${A}*${round6(av.fastRebound)}${adaptive ? `*(1+$damp_mode_${A}*${round6(sportScale - 1)})` : ''}`,
+            beamDampVelocitySplit: round6(chassis['dampers.splitSpeed'] as number)
+          }
+        : {}),
       beamLongBound: 1,
       beamShortBound: 1,
       beamLimitSpring: 0,
@@ -455,7 +463,7 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       beamLimitSpring: Math.round(kBeam * av.bumpStop),
       beamLimitDamp: Math.round((av.bump / (mr * mr)) * 0.6),
       beamLimitDampRebound: 0,
-      shortBoundRange: round6(av.travelBump * mr),
+      shortBoundRange: round6(av.travelBump * av.bumpStopStart * mr),
       longBoundRange: round6(av.travelDroop * mr),
       boundZone: 0.02,
       beamDeform: 400000,
@@ -463,6 +471,22 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       dampCutoffHz: 500
     });
     ctx.protectedBeams.add(bs);
+    if (av.progressive > 0) {
+      // rising rate: a second, softer bound engaging at half the bump stop's distance; never limits on extension
+      const pb = beam(from, topId, {
+        beamType: '|BOUNDED',
+        beamSpring: 0,
+        beamDamp: 0,
+        beamLimitSpring: Math.round(kBeam * av.progressive),
+        beamLimitDamp: 0,
+        shortBoundRange: round6(av.travelBump * av.bumpStopStart * 0.5 * mr),
+        longBoundRange: round6((av.travelDroop + 1) * mr),
+        boundZone: 0.04,
+        beamDeform: 400000,
+        beamStrength: FLT_MAX
+      });
+      ctx.protectedBeams.add(pb);
+    }
   }
   const mrAvg = mrSum / corners.length;
   const kBeamDef = kWheel / (mrAvg * mrAvg);
@@ -476,7 +500,7 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
   if (adaptive) vr(`$damp_mode_${A}`, '', 'Suspension', 0, 0, 1, 'Damper Mode', `Comfort (0) to Sport (1): scales bump and rebound damping by up to ${round6(sportScale)}x`, { stepDis: 0.05, minDis: 0, maxDis: 100 });
 
   // ---- anti-roll bar (torsionbar, like vanilla) ----
-  if (av.arbNmm > 0) {
+  if (av.arbNmm > 0 && av.arbOn) {
     const armLen = 0.22;
     const zArb = (solid ? zc - 0.02 : zlow) + 0.14;
     const yArb = y - dir * armLen;
@@ -508,7 +532,7 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
   // ---- wheels ----
   const av2 = av;
   part.data.pressureWheels = wheelRows(ctx, axle, tire, corners, driven, diffNode, av2);
-  const tp = Math.round(tire.pressurePsi * 10) / 10;
+  const tp = Math.max(1, Math.round((tire.pressurePsi + av.pressureDelta) * 10) / 10);
   vr(`$tirepressure_${A}`, 'psi', 'Wheels', tp, 0, Math.max(60, tp), 'Tire Pressure', 'Relative to atmospheric pressure', { stepDis: 0.5 });
   // tyre tuning (vanilla Wheels category): grip, softness, tyre spring scaling, load sensitivity, track spacer
   vr(`$tiregrip_${A}`, '', 'Wheels', round6(tire.grip), 0.4, 2.5, 'Tire Grip', 'Friction coefficient of the tyre compound', { stepDis: 0.01 });

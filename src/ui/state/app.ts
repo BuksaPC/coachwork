@@ -21,6 +21,7 @@ export const TABS = [
   { id: 'drivetrain', label: 'Drivetrain', key: '8' },
   { id: 'interior', label: 'Interior', key: '9' },
   { id: 'paint', label: 'Paint', key: '0' },
+  { id: 'summary', label: 'Summary', key: '=' },
   { id: 'export', label: 'Export', key: '-' }
 ] as const;
 export type TabId = (typeof TABS)[number]['id'];
