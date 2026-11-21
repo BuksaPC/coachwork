@@ -15,7 +15,8 @@ export const paintParamDefs: ParamDef[] = [
     kind: 'choice',
     default: 'metallic',
     options: [
-      { value: 'gloss', label: 'Gloss' },
+      { value: 'solid', label: 'Solid' },
+      { value: 'gloss', label: 'Gloss (legacy solid)' },
       { value: 'metallic', label: 'Metallic' },
       { value: 'pearl', label: 'Pearl' },
       { value: 'matte', label: 'Matte' },
@@ -37,6 +38,8 @@ export const paintParamDefs: ParamDef[] = [
       { value: 'body', label: 'Body colour' }
     ]
   },
+  { id: 'paint.aoQuality', label: 'AO bake quality', group: 'Export materials', kind: 'choice', default: 'standard', options: [{ value: 'off', label: 'Off' }, { value: 'standard', label: 'Standard · 8 rays' }, { value: 'high', label: 'High · 24 rays' }] },
+  { id: 'paint.grime', label: 'Road grime', group: 'Export materials', kind: 'number', default: 0, min: 0, max: 1, step: 0.05 },
   { id: 'paint.rimColor', label: 'Rim colour', group: 'Paint', kind: 'color', default: '#b8bcc4' },
   { id: 'paint.caliperColor', label: 'Brake caliper colour', group: 'Paint', kind: 'color', default: '#d4161b' },
   { id: 'paint.interiorColor', label: 'Dash / trim colour', group: 'Interior colour', kind: 'color', default: '#25272b' },
@@ -91,10 +94,11 @@ const mixW = (c: [number, number, number], t: number): [number, number, number] 
 
 export function paintLook(color: [number, number, number], finish: string): MaterialLook {
   switch (finish) {
+    case 'solid':
     case 'gloss':
-      return { color, metalness: 0.05, roughness: 0.22, opacity: 1, clearcoat: 1 };
+      return { color, metalness: 0.05, roughness: 0.22, opacity: 1, clearcoat: 1, clearcoatRoughness: 0.06 };
     case 'pearl':
-      return { color: mixW(color, 0.18), metalness: 0.55, roughness: 0.2, opacity: 1, clearcoat: 1 };
+      return { color: mixW(color, 0.18), metalness: 0.55, roughness: 0.2, opacity: 1, clearcoat: 1, clearcoatRoughness: 0.045 };
     case 'carbon':
       return { color: [0.045, 0.047, 0.055], metalness: 0.35, roughness: 0.28, opacity: 1, clearcoat: 1 };
     case 'satin':
@@ -104,11 +108,12 @@ export function paintLook(color: [number, number, number], finish: string): Mate
     case 'chrome':
       return { color: mixW(color, 0.55), metalness: 1, roughness: 0.05, opacity: 1, clearcoat: 0 };
     default:
-      return { color, metalness: 0.75, roughness: 0.3, opacity: 1, clearcoat: 1 };
+      return { color, metalness: 0.75, roughness: 0.3, opacity: 1, clearcoat: 1, clearcoatRoughness: 0.07 };
   }
 }
 
 export function materialLook(id: MaterialId, paint: Values, overrides?: Record<string, PartPaint>): MaterialLook {
+  if (id === 'glass_optical' || id === 'glass_tinted_optical') return materialLook(id === 'glass_optical' ? 'glass' : 'glass_tinted', paint);
   if (id.startsWith('paintpart_') || id.startsWith('paintpart2_')) {
     const secondary = id.startsWith('paintpart2_'), trim = id.startsWith('paintpart_trim_');
     const p = overrides?.[id.slice(trim ? 15 : secondary ? 11 : 10)];
@@ -124,12 +129,12 @@ export function materialLook(id: MaterialId, paint: Values, overrides?: Record<s
       return paintLook(hexToRgb(paint['paint.secondaryColor'], [0.1, 0.1, 0.12]), s(paint, 'paint.finish', 'metallic'));
     case 'trim_chrome': {
       const t = s(paint, 'paint.trim', 'chrome');
-      if (t === 'black') return { color: [0.025, 0.025, 0.027], metalness: 0.1, roughness: 0.4, opacity: 1 };
+      if (t === 'black') return { color: [0.025, 0.025, 0.027], metalness: 0, roughness: 0.42, opacity: 1 };
       if (t === 'body') return paintLook(body, s(paint, 'paint.finish', 'metallic'));
-      return { color: [0.86, 0.87, 0.9], metalness: 1, roughness: 0.08, opacity: 1 };
+      return { color: [0.86, 0.87, 0.9], metalness: 1, roughness: 0.065, opacity: 1 };
     }
     case 'trim_black':
-      return { color: [0.03, 0.03, 0.033], metalness: 0.05, roughness: 0.55, opacity: 1 };
+      return { color: [0.03, 0.03, 0.033], metalness: 0, roughness: 0.58, opacity: 1 };
     case 'carbon':
       return { color: [0.045, 0.047, 0.055], metalness: 0.35, roughness: 0.28, opacity: 1, clearcoat: 1 };
     case 'glass_clear':
@@ -165,6 +170,8 @@ export function materialLook(id: MaterialId, paint: Values, overrides?: Record<s
       return { color: [1, 0.55, 0.05], metalness: 0, roughness: 0.08, opacity: 0.95, clearcoat: 1, emissive: [1, 0.5, 0.02] };
     case 'light_reverse':
       return { color: [0.95, 0.95, 0.95], metalness: 0, roughness: 0.08, opacity: 0.95, clearcoat: 1, emissive: [0.95, 0.95, 1] };
+    case 'rubber_tire':
+      return { color: [0.028, 0.029, 0.032], metalness: 0, roughness: 0.86, opacity: 1 };
     case 'rubber':
       return { color: [0.025, 0.025, 0.027], metalness: 0, roughness: 0.92, opacity: 1 };
     case 'rim':
@@ -190,7 +197,7 @@ export function materialLook(id: MaterialId, paint: Values, overrides?: Record<s
     case 'plate':
       return { color: [0.93, 0.93, 0.9], metalness: 0, roughness: 0.4, opacity: 1 };
     case 'grille_mesh':
-      return { color: [0.04, 0.04, 0.045], metalness: 0.6, roughness: 0.18, opacity: 1 };
+      return { color: [0.04, 0.04, 0.045], metalness: 0.65, roughness: 0.36, opacity: 1 };
     default:
       return { color: [0.5, 0.5, 0.5], metalness: 0.5, roughness: 0.5, opacity: 1 };
   }

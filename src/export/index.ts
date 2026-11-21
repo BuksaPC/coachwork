@@ -1,3 +1,5 @@
+import { bakeMaterialTextures } from './material-textures';
+import { textureMesh } from './texture-meshes';
 import { rasterPaint } from '../parts/paint-texture';
 import { encodePng } from './png';
 /**
@@ -22,7 +24,7 @@ export { materialName } from './names';
 
 /** All meshes that go into the .dae: visible meshes plus the meshes of inactive engine variants. */
 export function exportMeshes(built: BuiltCar): MeshData[] {
-  const out = built.meshes.filter((m) => !isPlateFixtureMesh(built.design.fixtures, m)).map(localizeProp); // prop meshes go out in their own frame
+  const out = built.meshes.filter((m) => !isPlateFixtureMesh(built.design.fixtures, m)).map(m => localizeProp(textureMesh(m))); // prop meshes go out in their own frame
   const seen = new Set(out.map((m) => m.name));
   for (const v of built.engineVariants)
     for (const m of v.meshes)
@@ -50,13 +52,15 @@ export function modFiles(built: BuiltCar): Record<string, string | Uint8Array> {
   const files: Record<string, string | Uint8Array> = {};
   files[`${base}${id}.dae`] = writeCollada(meshes, { materialPrefix: id, paint: built.design.paint, partPaint: built.design.partPaint });
   files[`${base}main.materials.json`] = writeMaterials(built);
+  const baked = bakeMaterialTextures(built);
+  for (const [name, png] of Object.entries(baked.files)) files[`${base}${name}`] = png;
   if (built.design.artwork?.layers.length) {
     const texture = rasterPaint(built.design, meshes, built.design.exportQuality === 'high' ? 4096 : 2048);
     files[`${base}paint.color.png`] = encodePng(texture.size, texture.size, texture.exportRgb, undefined, 3, true);
     files[`${base}paint_palette.color.png`] = encodePng(texture.size, texture.size, texture.palette, undefined, 4, true);
   }
-  if (meshes.some(m => m.material === 'paint2')) files[`${base}paint2_palette.color.png`] = encodePng(1,1,new Uint8Array([0,255,0,255]),undefined,4);
-  const preview = renderPreview(built);
+  if (meshes.some(m => m.material === 'paint2' || m.material.startsWith('paintpart2_'))) files[`${base}paint2_palette.color.png`] = encodePng(1,1,new Uint8Array([0,255,0,255]),undefined,4);
+  const preview = renderPreview(built, undefined, undefined, undefined, baked.rasters);
   files[`${base}default.png`] = preview;
   for (const [path, text] of Object.entries(built.vehicle.files)) {
     const rel = path.replace(/^\/+/, '');

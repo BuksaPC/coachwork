@@ -120,7 +120,7 @@ export function paintTarget(m: MeshData, d: CarDesign): string | undefined {
   if (m.paintTarget)
     return m.paintTarget;
   const fixture = d.fixtures.find(f => m.name.startsWith(`fx_${f.id}_`));
-  if (fixture && !m.material.startsWith('light_') && !['glass', 'glass_tinted', 'glass_clear', 'rubber', 'plate'].includes(m.material))
+  if (fixture && !m.material.startsWith('light_') && !['glass', 'glass_tinted', 'glass_clear', 'glass_optical', 'glass_tinted_optical', 'rubber', 'rubber_tire', 'plate'].includes(m.material))
     return `fixture_${fixture.id}${fixture.mirror ? '_' + ((fixture.anchor.v < .5) !== m.name.startsWith(`fx_${fixture.id}_m_`) ? 'L' : 'R') : ''}`;
   if (m.material === 'rim')
     return `rim_${m.part.replace('wheel_', '')}`;
@@ -130,9 +130,15 @@ export function paintTarget(m: MeshData, d: CarDesign): string | undefined {
     return m.part;
 }
 export function applyPaintMaterials(meshes: MeshData[], d: CarDesign): MeshData[] {
+  const atlasMaterials = new Set(meshes.filter(m => m.paintChart).map(m => m.material));
   return meshes.map(m => {
+    // Optics and instrument covers share tint factors, but must not sample the cabin's UV frit atlas.
+    if ((m.material === 'glass' || m.material === 'glass_tinted') && (m.name.startsWith('fx_') || m.part === 'interior'))
+      return { ...m, material: m.material === 'glass' ? 'glass_optical' : 'glass_tinted_optical' };
     const target = paintTarget(m, d);
     const decorated = target && m.paintChart && !!d.artwork?.layers.length;
-    return { ...m, paintTarget: target, material: target && (d.partPaint?.[target] || decorated) ? `${m.material === 'paint2' ? 'paintpart2_' : m.material === 'trim_black' ? 'paintpart_trim_' : 'paintpart_'}${target}` : m.material };
+    // Keep atlas-only body maps off metre-tiled fixtures; isolate body trim from generic black plastic.
+    const isolateTexture = m.paintChart ? m.material === 'trim_black' : atlasMaterials.has(m.material) && (m.material === 'paint' || m.material === 'paint2');
+    return { ...m, paintTarget: target, material: target && (d.partPaint?.[target] || decorated || isolateTexture) ? `${m.material === 'paint2' || m.material.startsWith('paintpart2_') ? 'paintpart2_' : m.material === 'trim_black' || m.material.startsWith('paintpart_trim_') ? 'paintpart_trim_' : 'paintpart_'}${target}` : m.material };
   });
 }

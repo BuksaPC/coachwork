@@ -13,15 +13,16 @@ import { SUSPENSION_TYPES } from '../src/beamng/params';
 import { validateFlexbodies, writeCollada } from '../src/export';
 
 describe('enclosed export compatibility', () => {
-  // Baselines: physics files + mesh positions/indices. Re-baselined after the intentional engine-damage-field and
-  // paint/export (UV/material) changes and the underfloor cap-material fix. Restoring just the old material
-  // region reproduces all three previous hashes; cage geometry and physics remain unchanged.
+  // Intentionally re-baselined for panel deform-material scratch switches, atlas-only trim materials
+  // separate optical glass and authored clearcoat roughness (materials task); positions/indices and physics values are unchanged.
+  // Baselines cover physics/config files and mesh positions/indices; earlier baselines already included
+  // engine-damage fields, paint/export UVs and the underfloor cap-material fix.
   for (const type of ['coupe', 'sedan', 'prototype']) it(type, () => {
     const car = buildCar(createDefaultDesign(type));
     const hash = createHash('sha256');
     for (const [name, data] of Object.entries(car.vehicle.files)) hash.update(name).update(data);
     for (const mesh of car.meshes) hash.update(mesh.name).update(new Uint8Array(mesh.positions.buffer)).update(new Uint8Array(mesh.indices.buffer));
-    expect(hash.digest('hex')).toBe(({ coupe: '58ba8bcabfa114fdfabec3068358dc0ff78a1076cca37e3ca03bb4ee510de661', sedan: '9c7b57aff9d53a87760be2d19f78c5a94834b2ff0db56ee3a6268a4296cb590e', prototype: '41cb0e24f1f9432e7258aa6657945b563d003f83da576e1bdc38c2d2e1a156fa' } as Record<string, string>)[type]);
+    expect(hash.digest('hex')).toBe(({ coupe: 'c2df35fda4ea77064a01d7d2de1ca9c9e990c49ba04725b7fc3d333c72a6d455', sedan: '2bc7ad31ae788130655f083a22f3a5a457621fa76dcd67e607c59e6c203df56a', prototype: '5340df9e3e6e2a48d54c450a3ec83dd9314fcbd49b1998ab4b97d12f3db78674' } as Record<string, string>)[type]);
     expect(car.vehicle.issues.filter(i => i.level === 'error')).toEqual([]);
   });
 });

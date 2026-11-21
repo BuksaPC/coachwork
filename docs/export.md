@@ -40,7 +40,7 @@ Files are keyed `vehicles/<vehicleId>/...`: `<id>.dae` (all meshes incl. inactiv
 9. `.dae` loads at ~20 MB for 300k triangles; check load time.
 
 ## Limitations
-No textures (colours/factors only), UV set 1 not written, no LODs, no .cdae pre-conversion, previews are a basic rasteriser, PNG is uncompressed unless `setDeflate` is used, BeamNG not available here so nothing is verified in game.
+UV set 1 not written, no LODs, no .cdae pre-conversion, previews are a basic rasteriser (AO/glass/grime but no PBR reflections), PNG is uncompressed unless `setDeflate` is used, BeamNG not available here so nothing is verified in game.
 
 ## Body-gallery thumbnails
 
@@ -101,3 +101,49 @@ paint/black/chrome materials. They do not modify the body collision surface or p
 lamp covers use `glass_clear`, a dedicated low-opacity clear material independent of cabin glass tint; BeamNG
 uses the existing glass deform-material convention. Housing optical materials still get normal glowMaps and L/R
 splits. Cut-in grille infill retains its fixture-category slot; the recessed skin remains body geometry.
+
+## Baked material maps
+
+Exports now include deterministic PNG material maps alongside the DAE. `paint.aoQuality` is a
+ParamDef-driven control (Off/Standard/High); missing saved values resolve to Standard. Standard uses an
+existing body UV0 atlas at 1024² with eight cosine-weighted hemisphere rays per surface vertex; High uses
+2048²/24 rays (also selected by High export). A CPU BVH accelerates ray queries over the active car's
+opaque geometry. Glass, light lenses, preview-only plates and inactive engine variants do not occlude the
+bake. AO uses a 22 cm radius, distance falloff, sub-millimetre self-hit bias, normal-aware sample reuse and
+four-texel chart dilation. Vertex AO is interpolated into UV triangles: this is a fast local approximation,
+not a path-traced texel bake. Existing body UVs, crease normals, indices and positions are retained.
+Atlas-bearing black trim and non-atlas painted fixtures get separate inherited material slots, so body
+AO/dirt do not accidentally tile across seals or fixture surfaces.
+
+Small shared OpenGL tangent-space `.normal.png` tiles add metallic/pearl flake, carbon weave,
+grille wires, lamp reflector facets, upholstery stitches and plastic grain. Tyres have a separate
+`rubber_tire` slot, with toroidal UVs and a split wrap seam **only in the exported DAE**. Its normal map
+has fine tread sipes, moulding rings and generic lettering-like bands; slick tyres omit tread relief.
+Seals retain rubber grain, not tyre tread. These maps supplement existing geometry, not replace it.
+The existing finish choice now also accepts `solid` (`gloss` remains valid in older saves); solid,
+metallic and pearl have explicit clearcoat roughness, while matte has no coat. Per-part finishes select
+their own detail map. Chrome, black plastic, grille and rubber have separately tuned PBR factors.
+
+Cabin glass RGBA maps contain the selected tint, darker edges and an opaque black ceramic frit with a
+dotted fade. Borders follow the rasterised UV pane silhouette rather than the outer atlas rectangle;
+`glass_clear` lamp covers remain clear and have no cabin frit. Legacy fixture lenses and instrument
+covers use `glass_optical`/`glass_tinted_optical` slots with their original factors, also without cabin frit. Lamps' existing `_on`/`_on_intense`
+glowMap states now sample a reflector-cell emissive map, while off states remain non-emissive.
+
+`paint.grime` (default zero) adds a **static**, opacity-masked road-dust PBR layer strongest on the lower
+body. Panel deform groups switch atlas materials to `_damaged` variants with an exposed-metal scratch
+layer. This uses native JBeam `deformMaterialBase`/`deformMaterialDamaged`, not an invented automatic dirt
+accumulation API; glass retains its existing break-to-invisible behavior. Fixed shell damage and dynamic
+accumulating dirt are not implemented. Paint/palette/artwork remain the base layer, including editable
+in-game colour slots; grime and scratches are not palette-coloured.
+
+References: [PBR map types](https://documentation.beamng.com/modding/materials/materials_1.5/),
+[detail-map fields](https://documentation.beamng.com/modding/materials/vehicle/common-detail/),
+[layering examples](https://documentation.beamng.com/modding/materials/vehicle/typicalmaterials/),
+[deformation material switching](https://documentation.beamng.com/modding/vehicle/sections/flexbodies/).
+All map references point to generated files within the mod. The PNG encoder writes UV-bottom-up rasters
+with its existing Y-flip support; `.color.png`, `.normal.png` and `.data.png` suffixes identify cooker usage.
+The default/per-config software preview samples AO, glass and optional grime from the same bake; callers
+may pass the raw rasters as `renderPreview`'s optional fifth argument. It does not simulate PBR normal
+mapping, clearcoat reflections or bloom. Before/after previews and inspected texture PNGs are in
+`artifacts/`; actual BeamNG cooking, lighting and crash appearance still require in-game verification.
