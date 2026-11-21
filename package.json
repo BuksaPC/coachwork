@@ -12,7 +12,8 @@
     "test:browser": "playwright test",
     "export:sample": "vite-node scripts/export-sample.ts",
     "desktop:dev": "tauri dev",
-    "desktop:build": "tauri build"
+    "desktop:build": "tauri build",
+    "thumbnails:body": "node --experimental-transform-types --import ./scripts/body-node.mjs scripts/generate-body-thumbnails.ts"
   },
   "dependencies": {
     "jszip": "3.10.1",

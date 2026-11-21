@@ -25,6 +25,7 @@ export type { BrushKind, BrushStroke } from './sculpt';
 export { TOPOLOGY as SCULPT_TOPOLOGY } from './build';
 export { FEATURES, editSelection, selectionDomain, selectionRing, smartSelect, softWeights, transformSelection, visibleVertex } from './select-morph';
 export type { Feature, FalloffCurve, MorphTransform, SelectionTool } from './select-morph';
+export { LINE_PRESETS, createBodyLine } from './lines';
 export { combineSculpt, saveMorph } from './sculpt-layers';
 export { holeOutline, movePillar, pillarHandles };
 export type { PillarHandle };

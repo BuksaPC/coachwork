@@ -1,3 +1,7 @@
+import { useState } from 'preact/hooks';
+import { BodyGallery } from '../components/BodyGallery';
+import { changeBodyType } from '../state/design-ops';
+import { designStore, ui } from '../state/app';
 import { bodyParamDefs } from '../../body';
 import { chassisParamDefs } from '../../beamng';
 import type { BeamNGVehicle } from '../../core/contracts';
@@ -6,7 +10,16 @@ import { ValuesPanel } from '../components/ValuesPanel';
 import { buildStore } from '../state/app';
 import { useStore } from '../state/store';
 
-export const BodyTab = () => <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="body-params" />;
+export function BodyTab() {
+  const [open, setOpen] = useState(false);
+  const template = useStore(designStore.state, (s) => s.design.body.template);
+  return <div class="stack"><button class="btn" onClick={() => setOpen(true)}>Change body type</button>
+    {open && <BodyGallery title="Change body type" current={template} onClose={() => setOpen(false)} onChoose={(id) => {
+      if (!window.confirm('Apply this body preset? Body sliders, sculpt, lines, holes and panel edits will reset. Engine, wheels, chassis, paint and installed fixtures stay. You can undo this change.')) return;
+      designStore.update((d) => changeBodyType(d, id)); ui.patch({ selection: null }); setOpen(false);
+    }} />}
+    <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="body-params" /></div>;
+}
 export const WheelsTab = () => <ValuesPanel defs={wheelParamDefs} target={{ kind: 'wheels' }} id="wheels-params" empty="The parts module does not define wheel parameters yet." />;
 export const InteriorTab = () => <ValuesPanel defs={interiorParamDefs} target={{ kind: 'interior' }} id="interior-params" empty="The parts module does not define interior parameters yet." />;
 export const PaintTab = () => <ValuesPanel defs={paintParamDefs} target={{ kind: 'paint' }} id="paint-params" empty="The parts module does not define paint parameters yet." />;

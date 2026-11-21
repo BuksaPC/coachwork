@@ -271,3 +271,26 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .morph-tools .seg { flex-wrap: wrap; }
 .morph-tools .numeric { width: 80px; }
 .morph-lasso { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
+
+/* Body silhouettes: one shared, keyboard-accessible gallery for creation and replacement. */
+.body-gallery { color: var(--text, #e7eaf0); background: #171c24; border: 1px solid #465164; border-radius: 14px; padding: 24px; width: min(1150px, 94vw); max-height: 90vh; }
+.body-gallery::backdrop { background: #080c12ba; backdrop-filter: blur(6px); }
+.gallery-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.gallery-heading h2 { margin: 0; }
+.gallery-content { display: grid; grid-template-columns: 1fr 320px; gap: 24px; }
+.gallery-groups { min-width: 0; }
+.gallery-groups h3 { margin: 24px 0 12px; }
+.body-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.body-tile { color: inherit; text-align: left; background: #202733; border: 1px solid #354052; border-radius: 9px; padding: 0 0 12px; overflow: hidden; cursor: pointer; }
+.body-tile:hover, .body-tile:focus-visible, .body-tile.on { border-color: #7fd6c9; background: #293d43; outline-offset: 3px; }
+.body-tile img { display: block; width: 100%; height: auto; }
+.body-tile strong, .body-tile span { display: block; margin: 8px 10px 0; }
+.body-tile span { font-size: 11px; line-height: 1.4; color: #b7c2cf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gallery-preview { position: sticky; top: 0; align-self: start; margin: 24px 0 0; background: #202733; border-radius: 9px; overflow: hidden; }
+.gallery-preview img { width: 100%; display: block; }
+.gallery-preview figcaption { padding: 14px; }
+.gallery-preview p { color: #b7c2cf; font-size: 13px; line-height: 1.5; }
+@media (max-width: 850px) { .gallery-content { grid-template-columns: 1fr; } .gallery-preview { display: none; } .body-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sculpt-modes { flex-wrap: wrap; }
+.line-name { flex: 1; min-width: 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.line-list { gap: 8px; }
