@@ -10,6 +10,7 @@ import { bodyParamDefs } from '../../body';
 import { createEngineSound, type EngineSoundController } from '../../engine/sound';
 import { defaultsOf } from '../../core/params';
 import { EngineChart, engineBoostCurve, hybridCombinedCurve } from '../components/charts';
+import { ENGINE_ESSENTIALS, EnginePreview, EngineSummary, SizeReadout } from '../components/EngineExtras';
 import { ValuesPanel } from '../components/ValuesPanel';
 import { buildStore, designStore, ui } from '../state/app';
 import { uniqueId } from '../state/design-ops';
@@ -61,6 +62,8 @@ export function EngineTab() {
 
   return (
     <div class="stack" data-testid="engine-tab">
+      {spec && <EngineSummary spec={spec} layout={String(variant.values['layout.type'] ?? 'inline')} gearbox={String(design.drivetrain['gearbox.type'] ?? 'manual')} />}
+      {!spec?.electric && <EnginePreview values={variant.values} />}
       <ul class="list" data-testid="engine-list">
         {design.engines.map((e) => (
           <li key={e.id} class={e.id === variant.id ? 'sel' : ''}>
@@ -157,11 +160,11 @@ export function EngineTab() {
 
       <div class="row-actions wrap">
         <button class={`btn ${engineView ? 'primary' : ''}`} aria-pressed={engineView} onClick={() => ui.patch({ engineView: !engineView })}>
-          Engine view
+          3D engine view in the viewport: {engineView ? 'on' : 'off'}
         </button>
       </div>
       {spec && <SoundPreview spec={spec} values={variant.values} />}
-      <ValuesPanel defs={engineParamDefs} target={{ kind: 'engine', id: variant.id }} id="engine-params" openFirst={2} derived={spec?.derived} groupPresets={engineGroupPresets} />
+      <ValuesPanel defs={engineParamDefs} target={{ kind: 'engine', id: variant.id }} id="engine-params" openFirst={2} essentials={ENGINE_ESSENTIALS} afterParam={(d) => ((variant.values['bottom.sizing'] ?? 'boreStroke') === 'displacement' ? d.id === 'bottom.ratio' : d.id === 'bottom.stroke') ? <SizeReadout key="size-readout" values={variant.values} /> : null} derived={spec?.derived} groupPresets={engineGroupPresets} />
     </div>
   );
 }

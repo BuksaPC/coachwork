@@ -97,3 +97,11 @@ the overlay disappears, a stale notice appears, and export uses the fast curve u
 changed/deleted/reloaded variants are ignored. Switching the edited variant displays only that variant's saved result.
 The quick chart and statistics continue to evaluate the fast model, even while a detailed sweep is running. No browser
 server or Playwright is needed for the cycle-model/worker/persistence unit tests.
+
+## UI polish (info icons, live readouts, essentials)
+
+- Every parameter row has an (i) button (`ParamPanel`): click, tap or Enter opens a note with what the setting does, typical values and what it affects. Texts live in `src/ui/help-text.ts` (param id to `{what, typical, effect}`; fixture params share generic ids). `helpFor(def)` prefers a long `def.help`, else that table. `tests/ui-polish.test.ts` fails when any param has neither, so new params must add an entry.
+- Engine tab: a summary line (layout, cylinders, displacement, kW, Nm, redline, gearbox with a link to Drivetrain), a live top/side preview built from the real engine meshes, a pinned "Essentials" group (`ENGINE_ESSENTIALS`, applied by the tab via `ParamPanel essentials`, param defs untouched), and a displacement/bore/stroke readout under the size inputs (`engineSizeReadout`). The viewport shows the 3D engine automatically while the Engine tab is open (toggle in the tab).
+- The filter box shows a match count and a Clear button; groups with hits are expanded.
+- Drivetrain tab: gearbox type is picked from tiles (`GearboxTiles`) that edit `gearbox.type`. The gear chart simulates the engine directly instead of waiting for the car build.
+- Charts: the Engine tab chart simulates synchronously from the edited values on every input; there is no debounce in that path (only the 3D car rebuild is debounced).

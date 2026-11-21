@@ -271,3 +271,25 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .morph-tools .seg { flex-wrap: wrap; }
 .morph-tools .numeric { width: 80px; }
 .morph-lasso { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
+
+/* UI polish: info popovers, search, essentials, summary, tiles, engine preview */
+.info-btn { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface-1); color: var(--text-dim); font: italic 700 10px/14px Georgia, serif; cursor: pointer; flex: none; }
+.info-btn:hover, .info-btn.on, .info-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
+.info-pop { background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 6px 10px; margin: 2px 0 6px; font-size: 12px; line-height: 1.4; }
+.info-pop p { margin: 2px 0; }
+.search-wrap { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.search-wrap .search { border-color: var(--accent); }
+.search-count { font-size: 12px; color: var(--text-dim); display: flex; gap: 8px; align-items: center; }
+.engine-summary { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-1); }
+.engine-summary .big { font-weight: 700; font-size: 1.1em; }
+.engine-summary a, .link-btn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font: inherit; }
+.size-readout { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 4px 12px; padding: 6px 10px; margin: 4px 0 8px; border: 1px dashed var(--line-strong); border-radius: var(--radius); font-size: 12px; }
+.size-readout b { display: block; font-size: 14px; }
+.engine-preview { width: 100%; height: 140px; display: block; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-1); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
+.tile { text-align: left; padding: 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-1); color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.tile.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.tile svg { width: 100%; height: 34px; }
+.tile .t-name { font-weight: 700; font-size: 13px; }
+.tile .t-pro { color: var(--ok, #3a9d5d); }
+.tile .t-con { color: var(--text-dim); }

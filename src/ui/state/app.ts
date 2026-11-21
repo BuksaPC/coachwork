@@ -59,7 +59,7 @@ export const ui = new Store<UiState>({
   xray: false,
   wheels: true,
   grid: true,
-  engineView: false,
+  engineView: true,
   brush: { kind: 'grab', radius: 0.35, strength: 0.5, symmetric: true, invert: false },
   placeMode: false,
   hoverFixture: null,

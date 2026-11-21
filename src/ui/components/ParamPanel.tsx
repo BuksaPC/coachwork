@@ -1,4 +1,6 @@
+import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
+import { helpFor } from '../help-text';
 import type { ChoiceParam, GroupPreset, NumberParam, ParamDef, ParamValue } from '../../core/params';
 
 interface Props {
@@ -19,6 +21,20 @@ interface Props {
   groupPresets?: GroupPreset[];
   /** Applies several values as ONE change (one undo step). Falls back to onChange per id + onEnd. */
   onChangeMany?(changes: Record<string, ParamValue>): void;
+  /** Ids pulled out of their own groups into a pinned, always-open first group (the tab picks them; defs are untouched). */
+  essentials?: string[];
+  /** Extra content rendered right under a param's row (e.g. a live readout under bore/stroke). */
+  afterParam?: (def: ParamDef) => ComponentChildren;
+}
+
+export const ESSENTIALS_GROUP = 'Essentials';
+
+/** Moves the essential params (in the given order) into a leading 'Essentials' group. */
+export function withEssentials(defs: ParamDef[], essentials: string[] | undefined): ParamDef[] {
+  if (!essentials || essentials.length === 0) return defs;
+  const picked = essentials.map((id) => defs.find((d) => d.id === id)).filter((d): d is ParamDef => !!d).map((d) => ({ ...d, group: ESSENTIALS_GROUP }) as ParamDef);
+  const ids = new Set(picked.map((d) => d.id));
+  return [...picked, ...defs.filter((d) => !ids.has(d.id))];
 }
 
 /** What a param resets to: 'auto' for auto params, otherwise its default. */
@@ -76,12 +92,13 @@ export function decimalsFor(step: number, scale = 1): number {
 }
 export const fmt = (v: number, d: number) => v.toFixed(d);
 
-export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 8, id = 'params', openFirst = Infinity, derived, groupPresets, onChangeMany }: Props) {
+export function ParamPanel({ defs: rawDefs, essentials, values, onChange, onEnd, empty, searchFrom = 8, id = 'params', openFirst = Infinity, derived, groupPresets, onChangeMany, afterParam }: Props) {
+  const defs = useMemo(() => withEssentials(rawDefs, essentials), [rawDefs, essentials]);
   const [query, setQuery] = useState('');
   const [advanced, setAdvanced] = useState(false);
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const order = useMemo(() => [...new Set(defs.map((d) => d.group))], [defs]);
-  const defaultOpen = (g: string) => order.indexOf(g) < openFirst;
+  const defaultOpen = (g: string) => g === ESSENTIALS_GROUP || order.indexOf(g) - (order[0] === ESSENTIALS_GROUP ? 1 : 0) < openFirst;
 
   const hasAdvanced = defs.some((d) => d.advanced);
   const advancedCount = defs.filter((d) => d.advanced && (!d.visible || d.visible(values))).length;
@@ -98,7 +115,7 @@ export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 
       if (d.advanced && !advanced && !q) return false;
       if (d.visible && !d.visible(values)) return false;
       if (!q) return true;
-      return `${d.label} ${d.group} ${d.id} ${d.help ?? ''}`.toLowerCase().includes(q);
+      return `${d.label} ${d.group} ${d.id} ${d.help ?? ''} ${helpFor(d)?.what ?? ''}`.toLowerCase().includes(q);
     });
   }, [defs, values, query, advanced]);
 
@@ -116,7 +133,15 @@ export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 
       {(defs.length >= searchFrom || hasAdvanced) && (
         <div class="params-tools">
           {defs.length >= searchFrom && (
-            <input class="search" type="search" placeholder="Filter parameters" aria-label="Filter parameters" value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
+            <div class="search-wrap">
+              <input class="search" type="search" placeholder="Search settings (e.g. redline, boost, bore)" aria-label="Filter parameters" value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
+              {query.trim() && (
+                <span class="search-count" role="status">
+                  {visible.length} match{visible.length === 1 ? '' : 'es'} in {groups.length} group{groups.length === 1 ? '' : 's'}
+                  <button type="button" class="chip" onClick={() => setQuery('')}>Clear</button>
+                </span>
+              )}
+            </div>
           )}
           {hasAdvanced && (
             <label class="check advanced-toggle" title="Show the detailed expert inputs">
@@ -148,7 +173,7 @@ export function ParamPanel({ defs, values, onChange, onEnd, empty, searchFrom = 
                 })}
               </div>
             )}
-            {open && g.defs.map((d) => <ParamRow key={d.id} def={d} value={values[d.id]} derived={derived?.[d.id]} onChange={onChange} onEnd={onEnd} />)}
+            {open && g.defs.map((d) => [<ParamRow key={d.id} def={d} value={values[d.id]} derived={derived?.[d.id]} onChange={onChange} onEnd={onEnd} />, afterParam?.(d)])}
           </section>
         );
       })}
@@ -163,14 +188,30 @@ function ParamRow({ def, value, derived, onChange, onEnd }: { def: ParamDef; val
     onChange(def.id, resetValueOf(def));
     onEnd?.();
   };
+  const [tipOpen, setTipOpen] = useState(false);
+  const tip = helpFor(def);
   let badge = false;
   if (def.kind === 'number' && typeof v === 'number') badge = (def.softMin !== undefined && v < def.softMin) || (def.softMax !== undefined && v > def.softMax);
   return (
-    <div class={`param ${def.kind}`} data-param={def.id} title={def.help}>
+    <div class={`param ${def.kind}`} data-param={def.id}>
       <div class="param-head">
         <label class="param-label" for={`p-${def.id}`}>
           {def.label}
         </label>
+        {tip && (
+          <button
+            type="button"
+            class={`info-btn ${tipOpen ? 'on' : ''}`}
+            aria-label={`About ${def.label}`}
+            aria-expanded={tipOpen}
+            aria-controls={`tip-${def.id}`}
+            title={tip.what}
+            onClick={() => setTipOpen(!tipOpen)}
+            onKeyDown={(e) => e.key === 'Escape' && setTipOpen(false)}
+          >
+            i
+          </button>
+        )}
         {badge && (
           <span class="badge warn" title="Outside the realistic range. Allowed, but the car may behave unrealistically.">
             unrealistic
@@ -180,6 +221,13 @@ function ParamRow({ def, value, derived, onChange, onEnd }: { def: ParamDef; val
           ↺
         </button>
       </div>
+      {tip && tipOpen && (
+        <div class="info-pop" id={`tip-${def.id}`} role="note" data-tip={def.id}>
+          <p>{tip.what}</p>
+          {tip.typical && <p><strong>Typical:</strong> {tip.typical}</p>}
+          {tip.effect && <p><strong>Affects:</strong> {tip.effect}</p>}
+        </div>
+      )}
       {def.kind === 'number' && <NumberControl def={def} value={typeof v === 'number' ? v : v === 'auto' && def.auto ? 'auto' : def.default} derived={derived} onChange={onChange} onEnd={onEnd} />}
       {def.kind === 'choice' && <ChoiceControl def={def} value={String(v)} onChange={onChange} />}
       {def.kind === 'boolean' && (
