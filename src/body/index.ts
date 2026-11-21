@@ -1,3 +1,5 @@
+import { engineBayStructure, panelStructure, windowTrim } from '../parts/panel-structure';
+import { thickenSheet } from '../parts/sheet-metal';
 import { pocketMeshGrid, recessMaterial, recessProfile } from './recesses';
 import { fixtureFrame } from '../parts/fixture-transform';
 import { fixtureBodyOps, footprintRegion, integratedFixture } from '../parts/body-integration';
@@ -119,6 +121,24 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
     pushClear(m.positions, sb.cage.info.arches);
   }
   const panels = panelInfos(cuts, physicalMeshes, surface.pointAt);
+  // Keep PanelInfo based on the original outer surfaces: cosmetic inner stampings
+  // must not move the existing JBeam nodes, hinges or change panel mass.
+  const panelIds = new Set(panels.map(p => p.id));
+  const bumpers = new Set(cuts.filter(c => c.kind === 'bumper_front' || c.kind === 'bumper_rear').map(c => c.id));
+  for (let i = 0; i < meshes.length; i++) {
+    let m = meshes[i];
+    if (!panelIds.has(m.part) || m.material.startsWith('glass') || m.material === 'rubber') continue;
+    if (bumpers.has(m.part) && (m.material === 'paint' || m.material === 'paint2')) {
+      m = { ...m, name: `${m.part}_cover${m.material === 'paint2' ? '_secondary' : ''}`, material: 'trim_black' };
+    }
+    meshes[i] = thickenSheet(m, bumpers.has(m.part) ? 0.003 : 0.0012, true);
+  }
+  meshes.push(...windowTrim(panes, surface, sb.cage.info.values), ...panelStructure(cuts, removed, surface, panes), ...engineBayStructure(surface, sb.cage.info.openWheels));
+  // Inner surfaces also respect wheel travel/steering clearance.
+  for (const m of meshes) {
+    if (sb.cage.info.openWheels) constrainTub(m.positions, tubHalfWidth(sb.cage.info.values, design.wheels));
+    pushClear(m.positions, sb.cage.info.arches);
+  }
   const result: BodyResult = { meshes, surface, panels, cage: cageOut(sb), warnings };
   if (level === SCULPT_LEVEL) cache.set(result, sb);
   return result;

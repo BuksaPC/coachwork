@@ -230,6 +230,7 @@ export const bodyParamDefs: ParamDef[] = [
     m('details.cornerFront', 'Front corner radius', 0.02, 1.2, 0.4),
     m('details.cornerRear', 'Rear corner radius', 0.02, 1.2, 0.26),
     { id: 'details.creaseSharpness', label: 'Crease sharpness (all)', min: 0, max: 2, step: 0.05, default: 1 },
+    choice('details.windowSurround', 'Window surrounds', [['black', 'Black'], ['chrome', 'Chrome']], 'black'),
     mm('details.panelGap', 'Panel gap', 0.001, 0.025, 0.0045, [0.002, 0.008]),
     m('details.edgeTop', 'Nose top edge radius', 0.01, 0.5, 0.08),
     m('details.edgeTopRear', 'Tail top edge radius', 0.01, 0.5, 0.08),
@@ -560,5 +561,5 @@ const PRESETS: Record<string, Values> = {
 export function bodyPreset(type: string): Values {
   const base: Values = {};
   for (const d of bodyParamDefs) base[d.id] = d.kind === 'number' && d.auto ? 'auto' : d.default;
-  return { ...base, ...(PRESETS[type] ?? {}) };
+  return { ...base, 'details.windowSurround': ['muscle', 'limousine', 'hotrod'].includes(type) ? 'chrome' : 'black', ...(PRESETS[type] ?? {}) };
 }
