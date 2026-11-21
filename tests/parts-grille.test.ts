@@ -43,7 +43,7 @@ describe('grille designer', () => {
     expect(open.map((m) => m.material)).toEqual(['trim_chrome']);
     for (const [choice, expected] of [['blackGloss', 'grille_mesh'], ['blackMatte', 'trim_black'], ['chrome', 'trim_chrome'], ['body', 'paint'], ['carbon', 'carbon']]) {
       const meshes = grille.build({ style: 'bars', material: choice, frameStyle: 'none' }, [1, 1, 1]);
-      expect(meshes.map((m) => m.material)).toEqual([expected]);
+      expect(new Set(meshes.map((m) => m.material))).toEqual(new Set([expected, 'trim_black']));
     }
     expect(grille.build({ style: 'solid' }, [1, 1, 1]).some((m) => m.material === 'trim_chrome')).toBe(true);
   });

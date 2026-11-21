@@ -1,3 +1,4 @@
+import type { FixtureFace } from '../../parts/face-placement';
 import type { FixtureFrame } from '../../parts/fixture-transform';
 import type { DetailedDyno } from '../../engine/cycle';
 import type { BeamNGVehicle, Box3, CarLayout, EngineSpec, PanelInfo, SurfacePoint, TireSpec } from '../../core/contracts';
@@ -39,7 +40,7 @@ export type Request =
   | { id: number; type: 'pillar'; design: CarDesign; rev: number; handleId: string; delta: Vec3; symmetric: boolean; begin: boolean }
   | { id: number; type: 'hole-outline'; design: CarDesign; rev: number; hole: BodyHole }
   | { id: number; type: 'install'; variantId: string; existing: FixtureInstance[] }
-  | { id: number; type: 'project'; p: Vec3 }
+  | { id: number; type: 'project'; p: Vec3; face?: FixtureFace }
   | { id: number; type: 'package'; design: CarDesign; rev: number }
   | { id: number; type: 'settle'; design: CarDesign; rev: number }
   | { id: number; type: 'preview'; design: CarDesign; rev: number };
@@ -56,7 +57,7 @@ export interface BuildBackend {
   pillar(design: CarDesign, rev: number, handleId: string, delta: Vec3, symmetric: boolean, begin: boolean): Promise<Values>;
   holeOutline(design: CarDesign, rev: number, hole: BodyHole): Promise<Vec3[][]>;
   install(variantId: string, existing: FixtureInstance[]): Promise<FixtureInstance[]>;
-  project(p: Vec3): Promise<ProjectedPoint | null>;
+  project(p: Vec3, face?: FixtureFace): Promise<ProjectedPoint | null>;
   packageMod(design: CarDesign, rev: number): Promise<Uint8Array>;
   settle(design: CarDesign, rev: number): Promise<SettleResult>;
   preview(design: CarDesign, rev: number): Promise<Uint8Array | null>;

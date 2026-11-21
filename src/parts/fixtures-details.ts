@@ -26,6 +26,7 @@ export const mirror = defFixture({
     mm('width', 'Width', 'Mirror', 0.08, 0.4, 0.2, 0.005),
     mm('height', 'Height', 'Mirror', 0.05, 0.3, 0.12, 0.005),
     mm('stalk', 'Stalk length', 'Mirror', 0.01, 0.2, 0.05, 0.005),
+    bParam('doorFrame', 'Upright door-mounted housing', 'Mirror', false),
     cParam('housing', 'Housing', 'Mirror', 'body', [['body', 'Body colour'], ['black', 'Black'], ['carbon', 'Carbon']])
   ],
   make(k, v) {
@@ -34,7 +35,7 @@ export const mirror = defFixture({
       st = s(v, 'style') === 'door' ? Math.min(0.03, n(v, 'stalk')) : n(v, 'stalk');
     const hm: MaterialId = s(v, 'housing') === 'black' ? 'trim_black' : s(v, 'housing') === 'carbon' ? 'carbon' : 'paint';
     const depth = w * 0.45;
-    const zc = st + h / 2;
+    const zc = st + (bv(v, 'doorFrame') ? w * 0.5 : h / 2);
     const dir = s(v, 'style') === 'classic';
     // stalk
     if (s(v, 'style') === 'door') slabInto(k.m('trim_black'), 0, 0, -0.01, 0.05, 0.05, st + 0.02, 3, 0.012);
@@ -44,7 +45,7 @@ export const mirror = defFixture({
       sweep(k.m('trim_black'), f, rectSection(0.05, 0.012, 0.003));
     }
     k.m('trim_chrome');
-    k.at(mmul(mTrans(0, -depth * 0.2, zc), mRotX(-Math.PI / 2)), () => {
+    k.at(mmul(mTrans(0, -depth * 0.2, zc), bv(v, 'doorFrame') ? mmul(mRotY(-Math.PI / 2), mRotX(-Math.PI / 2)) : mRotX(-Math.PI / 2)), () => {
       // slab axis +z maps to +y (towards the driver); section hx = width/2, hy = height/2 mapped to z
       const hm_ = k.m(hm);
       slabInto(hm_, 0, 0, -depth / 2, w / 2, h / 2, depth, s(v, 'style') === 'aero' ? 3.2 : 2.4, depth * 0.45, s(v, 'style') === 'aero' ? 0.25 : 0.1);

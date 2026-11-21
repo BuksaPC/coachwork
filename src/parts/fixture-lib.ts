@@ -92,11 +92,11 @@ export function extrudeXZ(mb: MB, poly: P2[], y0: number, y1: number): void {
 /** Lathe-built round lamp assembly (bezel, reflector, lens), axis +z, base at z=0. */
 export function roundLamp(k: Kit, r: number, bezel: MaterialId, lens: MaterialId, depth = 0.03): void {
   const bz = k.m(bezel);
-  lathe(bz, [[r, -0.012], [r, depth * 0.45], [r * 0.93, depth * 0.55], [r * 0.9, depth * 0.3], [r * 0.9, -0.012]], { n: 32, closedI: true });
+  lathe(bz, [[r, -0.012], [r, depth * 0.45], [r * 0.86, depth * 0.55], [r * 0.84, depth * 0.3], [r * 0.84, -0.012]], { n: 32, closedI: true });
   const ch = k.m('trim_chrome');
-  lathe(ch, [[r * 0.88, depth * 0.35], [r * 0.45, depth * 0.1], [0, 0.0]], { n: 32 });
+  lathe(ch, [[r * 0.84, depth * 0.4], [r * 0.78, depth * 0.55], [r * 0.45, depth * 0.1], [0, 0.0]], { n: 32 });
   const ln = k.m(lens);
-  lathe(ln, [[r * 0.9, depth * 0.3], [r * 0.82, depth * 0.62], [r * 0.5, depth * 0.88], [0, depth]], { n: 32 });
+  lathe(ln, [[r * 0.77, depth * 0.3], [r * 0.72, depth * 0.62], [r * 0.5, depth * 0.88], [0, depth]], { n: 32 });
 }
 
 /** Rounded-rectangle lamp assembly: housing + lens, axis +z. */

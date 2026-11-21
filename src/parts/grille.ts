@@ -146,16 +146,20 @@ function makeGrille(k: Kit, v: Values): void {
   const width = v.width as number, height = v.height as number, depth = v.depth as number;
   const style = v.style as string, surround = v.frameStyle as string;
   const frame = surround === 'none' ? 0 : (v.frame as number) * (surround === 'thick' ? 1.8 : 1);
-  const thick = v.thickness as number, z0 = -(v.recess as number), z1 = z0 + depth;
+  // The body is not boolean-cut by a fixture: recess the infill relative to a raised lip, never behind the skin.
+  const thick = v.thickness as number, z0 = 0.007, z1 = z0 + depth;
+  const lipZ = z1 + (v.recess as number);
   const finish = v.material === 'legacy' ? (['bars', 'slats', 'eggcrate', 'solid', 'truck'].includes(style) ? v.finish as string : 'blackGloss') : v.material as string;
   const mb = k.m(material(finish));
   for (const outer of grilleOutline(v.shape as string, width, height, v.radius as number, v.freeformPoints, v.splitGap as number)) {
     const poly = inset(outer, frame), ix = triangulate(poly);
     const tris = Array.from({ length: ix.length / 3 }, (_, i) => [poly[ix[i * 3]], poly[ix[i * 3 + 1]], poly[ix[i * 3 + 2]]]);
-    if (frame > 0) ring(k.m(material(surround === 'chrome' || surround === 'body' ? surround : v.finish as string)), outer, poly, Math.min(-0.012, z0), 0.012);
+    if (frame > 0) ring(k.m(material(surround === 'chrome' || surround === 'body' ? surround : v.finish as string)), outer, poly, style === 'open' ? Math.min(-0.012, -(v.recess as number)) : -0.006, style === 'open' ? 0.012 : lipZ);
     // Open infill is genuinely open: no hidden backing plate. A narrow mounting edge remains when frame=none.
     if (surround === 'none') ring(mb, outer, inset(outer, Math.min(0.001, Math.min(width, height) * 0.02)), -0.002, 0);
     if (style === 'open') continue;
+    // Opaque back panel prevents body paint showing through the whole opening.
+    extrude(k.m('trim_black'), poly, 0.001, 0.004);
     const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
     const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
     const w = maxX - minX, h = maxY - minY, cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
@@ -184,8 +188,9 @@ function makeGrille(k: Kit, v: Values): void {
     const pitch = Math.max(Math.max(w, h) / (count + 1), Math.sqrt(w * h / (style === 'honeycomb' ? 130 : 210)));
     const lines = (a: number, bars: number | null = null, t = thick) => {
       const radius = Math.hypot(w, h) * 0.55;
-      const step = bars === null ? pitch : (2 * radius) / (bars + 1);
-      for (let c = -radius + step; c < radius - step * 0.25; c += step) segment(rot([cx - radius, cy + c], a), rot([cx + radius, cy + c], a), t);
+      const extent = (Math.abs(Math.sin(a)) * w + Math.abs(Math.cos(a)) * h) / 2;
+      const step = bars === null ? pitch : (2 * extent) / (bars + 1);
+      for (let c = -extent + step; c < extent - step * 0.25; c += step) segment(rot([cx - radius, cy + c], a), rot([cx + radius, cy + c], a), t);
     };
     if (style === 'solid') extrude(mb, poly, z0, z1);
     else if (style === 'honeycomb') {

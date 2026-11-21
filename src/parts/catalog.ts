@@ -72,7 +72,7 @@ const PAIR = { mirror: true };
 // Front lights
 const FL = 'front:0.68:0.72';
 add('front_lights', 'hl_round', 'Round single', 'Classic single round headlamp with a chrome bezel.', 'headlight', { style: 'round', bezel: 'chrome' }, FL, { mirror: true, fit: { width: 0.1, height: 0.1 } });
-add('front_lights', 'hl_round_twin', 'Twin round', 'Two round lamps per side in one housing.', 'headlight', { style: 'twin_round', bezel: 'black' }, FL, { mirror: true, fit: { width: 0.14, height: 0.065 } });
+add('front_lights', 'hl_round_twin', 'Twin round', 'Two round lamps per side in one housing.', 'headlight', { style: 'twin_round', bezel: 'black' }, FL, { mirror: true, fit: { width: 0.22, height: 0.105 } });
 add('front_lights', 'hl_round_quad', 'Quad round', 'Four small round lamps in a 2 x 2 grid.', 'headlight', { style: 'quad_round', bezel: 'chrome' }, FL, { mirror: true, fit: { width: 0.13, height: 0.09 } });
 add('front_lights', 'hl_rect', 'Rectangular', 'Plain black-bezel rectangular headlamp with a daytime strip.', 'headlight', { style: 'rectangular', bezel: 'black' }, FL, { mirror: true, fit: { width: 0.16, height: 0.058 } });
 add('front_lights', 'hl_rect_chrome', 'Rectangular chrome', 'Rectangular headlamp with a bright chrome bezel.', 'headlight', { style: 'rectangular', bezel: 'chrome', drl: false }, FL, { mirror: true, fit: { width: 0.15, height: 0.062 } });
@@ -84,6 +84,8 @@ add('front_lights', 'hl_wedge', 'Angular wedge', 'Sharp, faceted wedge-shaped la
 
 add('front_lights', 'hl_projector_indicator', 'Projectors with indicators', 'Projector cluster with a separate amber turn strip.', 'headlight', { style: 'projector', indicator: true }, FL, { mirror: true, fit: { width: 0.18, height: 0.065 } });
 
+add('front_lights', 'hl_triple_round', 'Triple round cluster', 'Three chrome-ringed lamps in a shaped lens (2000s Italian style).', 'headlight', { style: 'triple_round', bezel: 'chrome', drl: false }, FL, { mirror: true, fit: { width: 0.25, height: 0.085 } });
+
 // Rear lights
 const RL = 'rear:0.72:0.62';
 add('rear_lights', 'tl_round', 'Round single', 'One round lamp per side with a reverse lamp centre.', 'taillight', { style: 'round' }, RL, { mirror: true, fit: { width: 0.07, height: 0.07 } });
@@ -94,6 +96,10 @@ add('rear_lights', 'tl_led_slim', 'Slim LED strip', 'A slender segmented LED lin
 add('rear_lights', 'tl_bar_full', 'Full-width bar', 'One LED bar spanning the whole tail.', 'taillight', { style: 'bar', segments: 18 }, 'rear0:0.62', { fit: { width: 0.8, height: 0.026 } });
 add('rear_lights', 'tl_bar_tall', 'Full-width tall bar', 'A deep full-width light bar.', 'taillight', { style: 'bar', segments: 4 }, 'rear0:0.6', { fit: { width: 0.78, height: 0.045 } });
 add('rear_lights', 'tl_vertical', 'Vertical stack', 'Tall three-stage vertical lamps at the corners.', 'taillight', { style: 'vertical' }, 'rear:0.85:0.6', { mirror: true, fit: { width: 0.045, height: 0.17 } });
+
+add('rear_lights', 'tl_rect_segments', '1970s rectangular block', 'Horizontal red, amber and white segmented lenses.', 'taillight', { style: 'rect_segments' }, RL, { mirror: true, fit: { width: 0.19, height: 0.08 } });
+add('rear_lights', 'tl_round_in_rect', 'Round-in-rectangle cluster', 'Twin round lamps recessed in a shaped rectangular housing.', 'taillight', { style: 'round_in_rect' }, RL, { mirror: true, fit: { width: 0.2, height: 0.075 } });
+add('rear_lights', 'tl_wraparound', 'Wraparound cluster', 'Segmented lens that curves into the rear corner.', 'taillight', { style: 'wraparound' }, 'rear:0.8:0.6', { mirror: true, fit: { width: 0.17, height: 0.08 } });
 
 // Indicators and fog lights
 add('indicators_fog', 'ind_lens', 'Indicator lens', 'Small amber lens on the nose corner.', 'indicator', { style: 'lens' }, 'front:0.82:0.42', { mirror: true, fit: { width: 0.05, height: 0.022 } });
@@ -107,7 +113,7 @@ add('indicators_fog', 'reverse_light', 'Reverse light', 'White reversing lamp lo
 add('indicators_fog', 'brake_light_high', 'High-mount brake light', 'Third brake light at the roof edge.', 'brakelight3', {}, 'roofedge:0.06', { fit: { width: 0.22 } });
 
 // Grilles
-const GR = 'front0:0.45';
+const GR = 'front0:0.66';
 add('grilles', 'grille_mesh', 'Fine mesh', 'Rectangular grille with a woven mesh.', 'grille', { style: 'mesh', shape: 'rect', finish: 'chrome', frame: 0.018 }, GR, { fit: { width: 0.3 }, fitR: { height: 0.28 } });
 add('grilles', 'grille_honeycomb', 'Honeycomb', 'Trapezoid grille with hexagonal cells.', 'grille', { style: 'honeycomb', shape: 'trapezoid', finish: 'black', count: 14 }, GR, { fit: { width: 0.32 }, fitR: { height: 0.3 } });
 add('grilles', 'grille_bars', 'Horizontal bars', 'Chrome horizontal bars in a chrome frame.', 'grille', { style: 'bars', shape: 'rect', finish: 'chrome', count: 6 }, GR, { fit: { width: 0.3 }, fitR: { height: 0.3 } });
@@ -118,6 +124,8 @@ add('grilles', 'grille_closed', 'Closed panel', 'A smooth closed nose panel for 
 add('grilles', 'grille_wide', 'Wide mouth', 'Wide trapezoid air intake with honeycomb.', 'grille', { style: 'honeycomb', shape: 'trapezoid', finish: 'black', count: 22 }, 'front0:0.3', { fit: { width: 0.5 }, fitR: { height: 0.32 } });
 add('grilles', 'grille_slot', 'Slim slot', 'Narrow bar-style slot low on the nose.', 'grille', { style: 'bars', shape: 'rect', finish: 'black', count: 3, frame: 0.01 }, 'front0:0.35', { fit: { width: 0.38 }, fitR: { height: 0.14 } });
 add('grilles', 'grille_hex', 'Hexagon', 'Hexagonal grille with mesh.', 'grille', { style: 'mesh', shape: 'hex', finish: 'chrome' }, GR, { fit: { width: 0.28 }, fitR: { height: 0.3 } });
+
+add('grilles', 'grille_scudetto', 'Scudetto shield', 'Italian shield with a chrome surround and deep mesh infill.', 'grille', { shape: 'shield', style: 'diamond', frameStyle: 'chrome', frame: 0.012, material: 'blackGloss', count: 14 }, 'front0:0.48', { fit: { width: 0.18 }, fitR: { height: 0.72 } });
 
 // Front lips and splitters
 const SP = 'splitter';
@@ -220,10 +228,13 @@ add('bumpers', 'guard_bars', 'Bumper bars', 'Vertical guard bars at the corners.
 add('bumpers', 'guard_horns', 'Over-rider horns', 'Chrome bumper horns.', 'bumper_guard', { style: 'horn' }, 'front:0.78:0.3', PAIR);
 add('bumpers', 'guard_rear', 'Rear corner guards', 'Corner plates for the tail.', 'bumper_guard', { style: 'plate', finish: 'black' }, 'rear:0.85:0.3', PAIR);
 
+for (const end of ['front', 'rear']) for (const [style, label, height] of [['chrome_blade', '1970s chrome blade', 0.1], ['rubber', 'Black plastic bar', 0.14], ['sculpted', 'Body-colour sculpted', 0.26]] as const)
+  add('bumpers', `bumper_${end}_${style}`, `${end === 'front' ? 'Front' : 'Rear'} ${label}`, 'Full-width breakaway bumper with adjustable wrap, recess and overriders.', 'bumper', { style, height, wrap: 0.14 }, `${end}0:0.25`, { fit: { width: 0.92 } });
+
 // Plates and badges
 for (const [k, label] of [['eu', 'EU'], ['us', 'US'], ['jp', 'JP']] as const) {
-  add('plates_badges', `plate_front_${k}`, `Front plate (${label})`, `${label}-size front number plate.`, 'license_plate', { size: k }, 'front0:0.12');
-  add('plates_badges', `plate_rear_${k}`, `Rear plate (${label})`, `${label}-size rear number plate.`, 'license_plate', { size: k }, 'rear0:0.36');
+  add('plates_badges', `plate_front_${k}`, `Front plate (${label})`, `${label}-size front number plate.`, 'license_plate', { size: k }, 'front0:0.24');
+  add('plates_badges', `plate_rear_${k}`, `Rear plate (${label})`, `${label}-size rear number plate.`, 'license_plate', { size: k }, 'rear0:0.24');
 }
 for (const [k, label] of [['ring', 'Ring'], ['shield', 'Shield'], ['wing', 'Wings'], ['star', 'Star'], ['chevron', 'Chevron']] as const)
   add('plates_badges', `badge_${k}`, `${label} badge`, `Abstract ${label.toLowerCase()} emblem on the nose.`, 'badge', { shape: k, size: 0.085 }, 'front0:0.88');
@@ -280,11 +291,11 @@ function context(s: BodySurface): Ctx {
   const bw = max[0] - min[0];
   let yBase = lay.cabin.min[1];
   let prev: number | null = null;
-  for (let y = min[1] + 0.8; y < lay.cabin.max[1]; y += 0.02) {
+  for (let y = Math.max(min[1] + 0.3, lay.cabin.min[1] - 0.35); y < lay.cabin.min[1] + 0.2; y += 0.02) {
     const h = s.raycast([bw * 0.2, y, max[2] + 1], [0, 0, -1]);
     if (!h) continue;
     if (prev !== null && h.position[2] - prev > 0.012) {
-      yBase = y;
+      yBase = Math.max(y, lay.cabin.min[1] - 0.06);
       break;
     }
     prev = h.position[2];
@@ -451,6 +462,10 @@ function valuesFor(d: VariantDef, bw: number, rg: number): Values {
   const v: Values = { ...d.values };
   for (const [k, f] of Object.entries(d.fit ?? {})) v[k] = f * bw;
   for (const [k, f] of Object.entries(d.fitR ?? {})) v[k] = clamp(f * rg, 0.05, 0.5);
+  if (LIGHT_CATEGORIES.has(d.category) && typeof v.height === 'number') {
+    v.height = Math.min(v.height, Math.max(0.025, rg * 0.65));
+    if (d.values.style === 'round' && typeof v.width === 'number') v.width = v.height = Math.min(v.width, v.height);
+  }
   return v;
 }
 
@@ -520,9 +535,9 @@ function clearOfLights(points: V3[], fp: Footprint, occupied: OccupiedLight[]): 
 function placeEndLight(c: Ctx, d: VariantDef, front: boolean, xf: number, zf: number, occupied: OccupiedLight[]): Placed[] {
   const face = front ? c.front : c.rear;
   const rg = face.zHi - face.zLo;
-  const values = valuesFor(d, c.bw, rg);
-  const fp = fixtureFootprint(d.type, values);
   const z0 = Math.min(face.zLo + zf * rg, face.zLo + (front ? 0.5 : d.type === 'taillight' ? 0.42 : 0.4));
+  const values = valuesFor(d, Math.min(c.bw, Math.max(0.2, face.halfWidth(z0) * 2)), rg);
+  const fp = fixtureFootprint(d.type, values);
   const candidates: { x: number; z: number; score: number }[] = [];
   const addCandidate = (x: number, z: number, bonus = 0) => {
     const half = face.halfWidth(z);
@@ -555,11 +570,11 @@ function placeEndLight(c: Ctx, d: VariantDef, front: boolean, xf: number, zf: nu
     const points = d.mirror ? [p, c.s.pointAt(a.u, 1 - a.v).position] : [p];
     // This also prevents the two members of a mirrored pair meeting across the centreline.
     if (d.mirror && Math.abs(points[0][0] - points[1][0]) < fp.width + 0.012) continue;
-    if (clearOfLights(points, fp, occupied)) return [{ a, mirror: d.mirror }];
+    if (clearOfLights(points, fp, occupied)) return [{ a, mirror: d.mirror, values }];
   }
   // Very low noses can be shorter than a catalogue lamp's nominal height. Preserve the semantic first-install
   // placement there; collision-free packing remains mandatory once another light occupies the face.
-  if (occupied.length === 0) return endPlace(c, front, xf, zf, d);
+  if (occupied.length === 0) return endPlace(c, front, xf, zf, d).map((p) => ({ ...p, values }));
   return [];
 }
 
@@ -588,12 +603,14 @@ export function installFixture(variantId: string, surface: BodySurface, existing
     let id = base;
     for (let n = 2; taken.has(id); n++) id = `${base}_${n}`;
     taken.add(id);
+    const fitWidth = d.type === 'bumper'
+      ? Math.min(c.bw, Math.max(0.2, f.halfWidth(surface.pointAt(p.a.u, p.a.v).position[2]) * 2)) : c.bw;
     return {
       id,
       type: d.type,
-      values: { ...valuesFor(d, c.bw, rg), ...(p.values ?? {}), _variant: d.id },
+      values: { ...valuesFor(d, fitWidth, rg), ...(p.values ?? {}), ...(d.type === 'mirror' ? { doorFrame: true } : {}), _variant: d.id },
       anchor: p.a,
-      offset: p.offset ?? 0,
+      offset: p.offset ?? (d.type === 'license_plate' ? 0.045 : 0),
       rotation: p.rotation ?? 0,
       scale: [1, 1, 1] as V3,
       mirror: p.mirror ?? false

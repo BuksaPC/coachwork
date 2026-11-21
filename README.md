@@ -27,7 +27,7 @@ Design a car in 3D, its body, engine, chassis and drivetrain, then export it as 
   clearance allows and slid toward the cabin if needed. If it still doesn't fit, you see where and by how much,
   with one-click fixes: raise the hood bulge, lengthen the hood, move the cabin back or widen the track. Six
   engine-bay sliders make room for bigger engines. Each new car starts with an engine that fits.
-- **Wheels:** 9 rim styles, 5 tyre types and compounds, brakes with drilled or slotted discs and calipers.
+- **Wheels:** 10 rim styles (including 1970s steel wheels with hubcaps), era presets, 5 tyre types and compounds, brakes with drilled or slotted discs and calipers.
 - **Pure EVs:** single-motor FWD/RWD or dual-motor AWD, PMSM/induction motors, NMC/LFP floor batteries,
   fixed reduction and regenerative braking. Five production-class presets, electric dyno curves and drive-unit meshes.
 - **Engines:** the combustion presets are calibrated against about 20 real production engines, each within ±10 % of its peak

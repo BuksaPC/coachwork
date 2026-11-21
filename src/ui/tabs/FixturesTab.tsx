@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { GrilleDesigner } from '../components/GrilleDesigner';
 import { fixtureRotation } from '../../parts/fixture-transform';
+import { facePlacement, type FacePlacement } from '../../parts/face-placement';
 import { FIXTURE_TYPES } from '../../parts';
 import { FIXTURE_CATEGORIES, FIXTURE_VARIANTS, fixtureCategoryOf, type FixtureVariant } from '../../parts/catalog';
 import type { FixtureInstance } from '../../core/design';
 import { ValuesPanel } from '../components/ValuesPanel';
-import { designStore, notify, service, ui } from '../state/app';
+import { buildStore, designStore, notify, service, ui } from '../state/app';
 import { variantThumbnail } from '../viewport/thumbnails';
 import { duplicateFixture, removeFixture, removeFixturesWhere, withFixture } from '../state/design-ops';
 import { useStore } from '../state/store';
@@ -24,6 +25,49 @@ function Slider({ label, value, min, max, step, unit, onChange, scale = 1, id }:
   );
 }
 
+
+/** Face-local metres are a view/editor of the legacy u/v anchor, not a second stored position. */
+export function FacePlacementControls({ fixture }: { fixture: FixtureInstance }) {
+  const car = useStore(buildStore, (s) => s.car);
+  const frame = car?.fixtureFrames?.[fixture.id];
+  const [local, setLocal] = useState<FacePlacement | null>(null);
+  const serial = useRef(0);
+  useEffect(() => {
+    serial.current++;
+    if (frame && car && Math.max(Math.abs(frame.z[0]), Math.abs(frame.z[1])) > 0.5) setLocal(facePlacement(frame.origin, frame.z, car.body.layout));
+    else setLocal(null);
+  }, [fixture.id, frame]);
+  useEffect(() => () => { serial.current++; }, []);
+  if (!local || !car) return null;
+  const end = local.face === 'front' || local.face === 'rear';
+  const { min, max } = car.body.bounds;
+  const move = async (next: FacePlacement) => {
+    setLocal(next);
+    const token = ++serial.current;
+    const before = designStore.design;
+    const current = before.fixtures.find((f) => f.id === fixture.id);
+    const p: [number, number, number] = end ? [next.horizontal, 0, next.height] : [0, next.horizontal + car.body.layout.frontAxleY, next.height];
+    let hit;
+    try { hit = await service.project(p, next.face); } catch {
+      if (token === serial.current) notify('Surface query failed. Try again after the build completes.', 'error');
+      return;
+    }
+    if (token !== serial.current || designStore.design !== before || !current) return;
+    if (!hit) {
+      if (frame) setLocal(facePlacement(frame.origin, frame.z, car.body.layout));
+      return;
+    }
+    designStore.update((d) => withFixture(d, fixture.id, {
+      anchor: { u: hit.u, v: hit.v },
+      ...(current.values.shape === 'bodyOpening' ? { values: { ...current.values, fitOpening: false } } : {})
+    }), `fx-face:${fixture.id}`);
+  };
+  return <div data-testid="face-local-placement">
+    <p class="muted">{end ? `${local.face} face · positive across = car left` : `${local.face} side · along = rearward from front axle`}</p>
+    <Slider id="face-horizontal" label={end ? 'Across' : 'Along'} value={local.horizontal} min={end ? min[0] : min[1] - car.body.layout.frontAxleY} max={end ? max[0] : max[1] - car.body.layout.frontAxleY} step={0.005} unit="m" onChange={(horizontal) => void move({ ...local, horizontal })} />
+    <Slider id="face-height" label="Height above ground" value={local.height} min={min[2]} max={max[2]} step={0.005} unit="m" onChange={(height) => void move({ ...local, height })} />
+  </div>;
+}
 
 const safeCat = (f: FixtureInstance) => {
   try {
@@ -176,8 +220,11 @@ export function FixturesTab() {
             {(['translate', 'rotate', 'scale'] as const).map((mode) => <button class={`btn ${transform === mode ? 'primary' : ''}`} aria-pressed={transform === mode} onClick={() => ui.patch({ fixtureTransform: mode })}>{mode === 'translate' ? 'Offset gizmo' : mode === 'rotate' ? 'Rotate gizmo' : 'Scale gizmo'}</button>)}
           </div>
           <label class="check"><input type="checkbox" checked={selected.mirror} disabled={type ? !type.mirrorable : false} onChange={(e) => patch({ mirror: (e.target as HTMLInputElement).checked })} /> Mirror to the other side</label>
+          <FacePlacementControls key={selected.id} fixture={selected} />
+          <details><summary>Advanced surface coordinates (u/v)</summary>
           <Slider id="u" label="Position along car" value={selected.anchor.u} min={0} max={1} step={0.002} unit="%" scale={100} onChange={(u) => patch({ anchor: { ...selected.anchor, u } }, 'fx-u')} />
           <Slider id="v" label="Position around body" value={selected.anchor.v} min={0} max={1} step={0.002} unit="%" scale={100} onChange={(v) => patch({ anchor: { ...selected.anchor, v } }, 'fx-v')} />
+          </details>
           <Slider id="offset" label="Offset from surface" value={selected.offset} min={-0.1} max={0.3} step={0.002} unit="mm" scale={1000} onChange={(offset) => patch({ offset }, 'fx-o')} />
           {(['X', 'Y', 'Z'] as const).map((axis, i) => <Slider key={`offset${axis}`} id={`offset${axis}`} label={`Local offset ${axis}`} value={selected.localOffset?.[i] ?? 0} min={-5} max={5} step={0.001} unit="mm" scale={1000}
             onChange={(v) => patch({ localOffset: [0, 1, 2].map((k) => k === i ? v : selected.localOffset?.[k] ?? 0) as [number, number, number] }, `fx-offset${i}`)} />)}

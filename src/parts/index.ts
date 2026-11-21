@@ -17,3 +17,6 @@ export {
 } from './catalog';
 
 export { GRILLE_SHAPES, GRILLE_PATTERNS, DEFAULT_GRILLE_POINTS, GRILLE_TRIANGLE_BUDGET, grilleOutline, parseGrillePoints, grilleParams, resolveGrillePlacement, resolveGrilleConform } from './grille';
+
+export { facePlacement, facePlacementAnchor, type FixtureFace, type FacePlacement } from './face-placement';
+export { WHEEL_ERA_PRESETS } from './wheels';

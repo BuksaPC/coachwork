@@ -5,7 +5,7 @@ Pure TypeScript generators for wheels, fixtures, interior and paint. No DOM / th
 ## Public API (src/parts/index.ts)
 - `wheelParamDefs`, `interiorParamDefs`, `paintParamDefs`: slider definitions (wheel size ids from src/core/wheels.ts).
 - `buildWheels(design, layout)`: per corner `tire_XX`, `tirewall_XX` (white wall, material `plate`), `rim_XX`, `lugs_XX`, `disc_XX` on part `wheel_XX`; `caliper_XX`, `pistons_XX`, `knuckle_XX` on `hub_XX`. Sizes come from `tireDims()`, positions from the layout hub points; the rim face points outward on both sides. `TireSpec.grip` = compound x tyre type; `brakeDiscRadius` is fitted inside the rim.
-- `FIXTURE_TYPES`, `buildFixtures(design, surface, panels?)`, `defaultFixtures(template, layout?)`, `fixtureFrame(surface, u, v, rotation, offset)`. Passing `BodyResult.panels` lets fixture placement reject anchors on template panels listed in `design.body.removedPanels`; user `body.cuts` are checked directly.
+- `FIXTURE_TYPES`, `buildFixtures(design, surface, panels?)`, `defaultFixtures(template, surface?)`, `fixtureFrame(surface, u, v, rotation, offset)`. Passing `BodyResult.panels` lets fixture placement reject anchors on template panels listed in `design.body.removedPanels`; user `body.cuts` are checked directly.
 - `buildInterior(design, layout)`: part `interior`, plus the steering wheel as mesh `steering_wheel` (and `steering_wheel_hub`, `steering_wheel_trim_chrome`) on part `steer`.
 - `materialLook(id, paint)`: PBR values for every MaterialId. Upholstery colour is `paint.seatColor`, dash colour `paint.interiorColor`, rim colour `paint.rimColor`, caliper `paint.caliperColor`.
 
@@ -30,7 +30,7 @@ geom.ts (mesh builder, lathe/sweep/slab/extrude), wheels.ts, fixture-lib.ts, fix
 ## Limitations
 - Local builders use part `body`; BeamNG assigns each fixture half to the nearest actual panel/body skin group.
   Breakable aero retains its own cage, with mounts to that supporting panel.
-- Default anchors are tuned on the analytic mock surface; the real body may need nudging.
+- End-face catalogue/default anchors query the real surface; extreme custom sculpt shapes may need nudging.
 - Brake/tyre/rim meshes are single-sided where hidden (hole walls, disc hat interior).
 
 ## Catalogue (src/parts/catalog.ts)
@@ -96,3 +96,43 @@ PNG/SVG uploads retain their source data URL and a bounded RGBA decode cache (lo
 uploads must be self-contained paths/shapes, not scripts, external references or embedded documents.
 Image transforms remain editable; imported bitmap detail is limited by its source/cache resolution.
 The source SVG is retained but is not reinterpreted by the DOM-free export worker.
+
+## Real-car fixture fit and era parts
+
+New catalogue installs use the measured end-face height and width; tall lamps shrink on a low nose, round
+headlights retain their diameter, and the full footprint is packed inside the face. Default hatchback round
+headlamps are full-size rather than shallow dots. Grilles sit between the lights, plates at bumper height,
+and mirror placement searches near the cabin firewall/cowl, not a wheel-arch rise. These are install-time
+choices only: saved u/v anchors and explicit sizes are retained when loading or rebuilding.
+
+`face-placement.ts` exposes `facePlacement(position, normal, layout)` and `facePlacementAnchor(surface, coords)`.
+Front/rear **across** is signed vehicle X (+ = car left), **height** is ground-relative Z; side **along** is
+rearward metres from `layout.frontAxleY`. A directional ray converts these metres back to the existing u/v
+anchor, refined at degenerate caps. Misses return null, not a projection onto a different panel. No new
+position field or design migration is needed. See the Fixtures tab's advanced u/v controls for roof/hood parts.
+
+New styles: headlight `triple_round` (three bezel/reflector/lens assemblies in a shaped cover); taillights
+`rect_segments` (1970s horizontal red/amber/white blocks), `round_in_rect` and `wraparound`. Round lamps expose
+a wider bezel and reflector annulus. `overGrille` adds a 55 mm lamp stand-off, off for existing designs.
+
+Grille visibility is a bug fix: non-open patterns have an opaque back panel just outside the uncut body skin,
+raised infill, and a lip with the requested relative recess depth. Bars/slats span the entire outline in their
+rotated basis rather than spacing a few bars across an oversized bounding circle. The `grille_scudetto` catalogue
+preset is a chrome-framed shield with diamond mesh. `open` still has no back panel or infill.
+
+`bumper` is a non-mirrored, full-width front/rear fixture. Styles `chrome_blade`, `rubber`, `sculpted` include
+rubber strips/end caps, black plastic, or a paint-matched shell/lower lip respectively. Width, height, thickness,
+normal protrusion, corner wrap, overriders and a genuine stepped plate recess are editable. It follows the normal
+fixture surface transform and exports through the breakable fixture cage/mount path (not a new fixed body panel).
+
+Wheel style `steel_hubcap` adds a broad domed chrome hubcap to the steel wheel. `WHEEL_ERA_PRESETS` offers
+175/70 R13 on 5-inch steel wheels, 1980s 15-inch cross-lace and 2000s 17-inch multi-spoke. These are explicit
+apply-only UI actions, never implicit changes to saved wheel values. The R13 tyre's outer diameter is 575.2 mm.
+
+New mirror installs carry `doorFrame: true`, rotating the housing cross-section to stay upright on a flank while
+the optical face still points rearward. The optional flag defaults false so existing saved mirror meshes retain
+their orientation. New plate installs have a 45 mm stand-off to clear the stock bumper's plate recess.
+
+Software-rendered Golf/Alfa fit checks and the updated recreation spec are in
+[`fixtures-fit/`](fixtures-fit/README.md). These are preview-quality visual checks; mesh/export/unit tests cover
+all body types, styles, old opt-in defaults, face-coordinate round-trips, and lint-clean bumper mount groups.
