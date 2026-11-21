@@ -439,12 +439,27 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
       const rDoor = side.spans[1];
       const yFront0 = side.dloFront + 0.02;
       const qw = bool(P, 'cabin.quarterWindow');
+      // Zero retains the exact legacy partition; clamp divider travel at both ends
+      // so growing quarter glass cannot consume or overlap the adjacent door pane.
+      const growth = qw ? n('cabin.quarterGlassSize') : 0;
+      const dividerMove = (front0: number, front1: number, min0: number, min1: number) => clamp(growth,
+        -Math.max(0, Math.min(side.dloRearBottom - front0 - 0.06, side.dloRearTop - front1 - 0.025)),
+        Math.max(0, Math.min(front0 - min0 - 0.12, front1 - min1 - 0.12)));
       if (fDoor) {
-        const yB = fDoor.yRear - frame;
-        win('glass_side_FL', Math.max(yFront0, fDoor.yFront + frame), side.dloFrontTop + 0.01, yB, Math.min(fDoor.yRearTop - frame, side.dloRearTop), doorsL[0]?.id);
-        if (rDoor) {
+        const twoDoorMove = !rDoor && growth ? dividerMove(fDoor.yRear + side.bpw,
+          Math.min(fDoor.yRearTop, side.dloRearTop - 0.15) + side.bpw, yFront0, side.dloFrontTop) : 0;
+        const yB = fDoor.yRear - frame - twoDoorMove;
+        win('glass_side_FL', Math.max(yFront0, fDoor.yFront + frame), side.dloFrontTop + 0.01, yB, Math.min(fDoor.yRearTop - frame, side.dloRearTop) - twoDoorMove, doorsL[0]?.id);
+        if (rDoor && growth) {
+          const front0 = rDoor.yRear + frame, front1 = rDoor.yRearTop + frame;
+          const move = dividerMove(front0, front1, rDoor.yFront, rDoor.yFrontTop);
+          win('glass_side_RL', rDoor.yFront + frame, rDoor.yFrontTop + frame, Math.min(rDoor.yRear - frame - move, side.dloRearBottom), Math.min(rDoor.yRearTop - frame - move, side.dloRearTop), doorsL[1]?.id);
+          if (side.dloRearBottom - rDoor.yRear + move > 0.12) win('glass_quarter_L', front0 - move, front1 - move, side.dloRearBottom, side.dloRearTop);
+        } else if (rDoor) {
           win('glass_side_RL', rDoor.yFront + frame, rDoor.yFrontTop + frame, Math.min(rDoor.yRear - frame, side.dloRearBottom), Math.min(rDoor.yRearTop - frame, side.dloRearTop), doorsL[1]?.id);
           if (qw && side.dloRearBottom - rDoor.yRear > 0.12) win('glass_quarter_L', rDoor.yRear + frame, rDoor.yRearTop + frame, side.dloRearBottom, side.dloRearTop);
+        } else if (qw && growth) {
+          win('glass_quarter_L', fDoor.yRear + side.bpw - twoDoorMove, Math.min(fDoor.yRearTop, side.dloRearTop - 0.15) + side.bpw - twoDoorMove, side.dloRearBottom, side.dloRearTop);
         } else if (qw) {
           win('glass_quarter_L', fDoor.yRear + side.bpw, Math.min(fDoor.yRearTop, side.dloRearTop - 0.15) + side.bpw, side.dloRearBottom, side.dloRearTop);
         }

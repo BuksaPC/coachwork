@@ -156,6 +156,14 @@ Over-constrained inputs are resolved, not rejected: roof length + rear window an
 `deckLength` acts as a minimum (the glass steepens); pins (cowl, header, roof end, deck start, tail top) are kept
 ordered; a too-short length grows to wheelbase + minimal overhangs. Each case adds a warning.
 
+## Nose face, rounded tail and greenhouse forms
+
+18 additive sliders in **Nose face**, **Rounded tail**, **Greenhouse** and **Fender shoulder** provide split
+bumper-centred nose rake, hood edge roll/height, plan curvature, a body-integrated bonnet V, rounded/tucked
+convex tails, independent daylight/rail shape, rear-pillar rake, quarter glass sizing and front shoulder pressing.
+All default to zero and preserve existing body cages/creases byte-for-byte on every body type. See
+[body-forms.md](body-forms.md) for ids, units, constraints, regression tests and the inspected 159 recreation PNGs.
+
 ## Sculpt
 
 * Stored in `design.body.sculpt` at **subdivision level 2** (165 × 104 vertices). `offsets[vertexIndex] =

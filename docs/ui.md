@@ -259,3 +259,10 @@ points can be inserted, removed or edited numerically; resizing/moving also tran
 Lights expose **Recessed housing with flush lens**, outline/optics/depth/edge controls and a normalized polygon
 editor when the freeform housing is selected. Grille Designer's normal parameter panel now includes **Cut into
 body**, depth and optional hood-ridge termination. Its outline tiles include the deep triangular scudetto.
+## Body form slider groups
+
+**Nose face**, **Rounded tail**, **Greenhouse** and **Fender shoulder** are generated from the body ParamDefs
+like the existing sections. Each of the 18 controls includes clickable reference marks, display units and
+plain-language help. Zero means the saved shape (all additions are neutral by default). Daylight height and
+upper-line shape no longer require changing beltline height; quarter-glass growth requires Rear quarter window.
+See [body-forms.md](body-forms.md) for the full control map and form/fixture placement interactions.

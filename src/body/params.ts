@@ -5,6 +5,7 @@
  */
 import type { Values } from '../core/design';
 import type { ParamDef } from '../core/params';
+import { bodyFormParamDefs } from './form-params';
 
 export const BODY_TYPES: { id: string; label: string }[] = [
   { id: 'coupe', label: 'Coupe' },
@@ -62,6 +63,7 @@ export const TAIL_TYPES = ['fastback', 'notchback', 'hatch', 'kammback', 'wagon'
 export type TailType = (typeof TAIL_TYPES)[number];
 
 export const bodyParamDefs: ParamDef[] = [
+  ...bodyFormParamDefs,
   ...group('Size', [
     m('size.length', 'Length', 2.2, 7.5, 4.45, [2.9, 5.8]),
     m('size.width', 'Width', 1.2, 2.8, 1.84, [1.42, 2.1]),

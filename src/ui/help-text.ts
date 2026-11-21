@@ -554,6 +554,27 @@ export const HELP_TEXT: Readonly<Record<string, HelpText>> = T;
 /** Longest hover text we still consider "enough" without a popover entry. */
 const SHORT_HELP = 60;
 
+/* ------------------------------------------------------- Additive body form controls */
+add({
+  'nose.upperFaceRake': h('Additional upper nose lean measured above the bumper centre.', '0 retains the saved shape; 10–25 degrees gives a sloping face.', 'Independent of the chin and side taper.'),
+  'nose.lowerFaceRake': h('Additional tuck of the face below the bumper centre.', '0 retains the saved shape; 15–35 degrees gives a tucked chin.', 'Leaves the upper nose and wheel openings alone.'),
+  'nose.hoodEdgeRoundness': h('Rolls the hood leading edge down into the face.', '0 retains the saved edge; 40–90 mm gives a rounded edge.', 'Softens the transverse leading-edge crease.'),
+  'nose.hoodEdgeHeight': h('Hood leading-edge height adjustment relative to the lamp shoulder.', '0 retains the saved height; try −40 to +60 mm.', 'Fades away at the cowl; does not edit fixture settings.'),
+  'nose.planRoundness': h('Additional plan curvature across the front face.', '0 retains the saved face; 80–180 mm rounds its corners.', 'Independent of plan taper and V-nose projection.'),
+  'nose.bonnetVDepth': h('Depth of two body-integrated bonnet ridges converging at the nose centre.', '0 off; 10–25 mm for a crisp pressed bonnet.', 'Follows the hood from the cowl; no added fixtures or body lines.'),
+  'rear.planRoundness': h('Rounds the rear face corners across its full height in plan view.', '0 retains the saved face; 80–180 mm for rounded corners.', 'Does not change the rear axle width or plan taper.'),
+  'rear.topRoll': h('Rolls the deck edge down into the tail face.', '0 retains the saved edge; 50–100 mm for a saloon.', 'Softens the transverse deck crease as the radius grows.'),
+  'rear.tumbleUnder': h('Tucks the rear lower body forward and inward below the bumper.', '0 retains the saved shape; 15–30 degrees gives a rounded bumper.', 'Fades out before the rear wheel; deck height stays fixed.'),
+  'rear.faceConvexity': h('Vertical rounding of the tail face around its tip height.', '0 retains the saved face; 40–100 mm for a convex tail.', 'The tip is limited between the floor and actual deck height.'),
+  'rear.haunchBlend': h('Blends the rear fender haunch and shoulder into the tail.', '0 retains the saved shape; 50–100 percent softens the rear quarters.', 'Does not lower the rear arch lip or move the front fenders.'),
+  'cabin.glassHeight': h('Adjusts daylight-opening height by moving the roof rail, not the beltline.', '0 retains the saved height; −80 mm makes low glass.', 'Limited by a positive roof crown and minimum glass height.'),
+  'cabin.windowUpperLine': h('Changes the side window upper rail between straight and arched.', '−100 percent straight; 0 saved; +100 percent arched.', 'Beltline and roof centre stay fixed.'),
+  'cabin.cPillarRake': h('Moves the rear roof landing forward or rearward relative to the rear glass base.', 'Negative is fast; positive is formal; 0 saved.', 'The deck base stays fixed; cabin length may limit travel.'),
+  'cabin.quarterGlassSize': h('Grows the rear quarter window toward the front, or shrinks it.', '0 retains the saved divider; +100–250 mm grows the pane.', 'Requires Rear quarter window. Growing it reduces the rear door pane; travel is limited.'),
+  'cabin.roofSideCurve': h('Rounds the roof cross-section into the side rail.', '0 retains the saved roof; 50–100 percent is softer.', 'Relaxes the rail crease but leaves the beltline and roof centre fixed.'),
+  'nose.shoulderRise': h('Raises the fender shoulder over the front wheel and blends it into the beltline.', '0 off; 30–70 mm for a pronounced front shoulder.', 'Leaves the hood centre and wheel opening unchanged.'),
+  'nose.fenderSharpness': h('Adds crispness to the front fender top and shoulder ridge.', '0 retains the saved crease; 2 crisp; 4 hard.', 'Fades into the cabin without sharpening the roof or rear fenders.')
+});
 /** The help to show for a param: our table first, else def.help, else undefined. */
 export function helpFor(def: Pick<ParamDef, 'id' | 'help'>): HelpText | undefined {
   const t = T[def.id];
