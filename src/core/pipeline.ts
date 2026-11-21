@@ -14,7 +14,7 @@ import { chassisParamDefs, drivetrainParamDefs, buildVehicle } from '../beamng';
 import { ENGINE_PRESETS, buildEngineMeshes, engineParamDefs, simulateEngine } from '../engine';
 import { buildFixtures, buildInterior, buildWheels, interiorParamDefs, paintParamDefs, wheelParamDefs } from '../parts';
 import type { BodySurface, BuiltCar, CarLayout, EngineSpec } from './contracts';
-import { DESIGN_FORMAT, DESIGN_VERSION, type CarDesign } from './design';
+import { DESIGN_FORMAT, DESIGN_VERSION, type CarDesign, type ReferenceImage } from './design';
 import { transformMesh, type MeshData, type Vec3 } from './mesh';
 import { defaultsOf, resolveParams } from './params';
 import { installElectricMotors } from '../engine/electric-installation';
@@ -98,6 +98,32 @@ export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): Ca
 }
 
 /** Validates and upgrades a loaded design (missing params get defaults, unknown ones are dropped). */
+function normalizeReferences(input: unknown[]): ReferenceImage[] {
+  const views = ['side', 'front', 'rear', 'top'];
+  const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+  const out: ReferenceImage[] = [];
+  for (const r of input as Partial<ReferenceImage>[]) {
+    if (!r || typeof r.dataUrl !== 'string' || !r.dataUrl.startsWith('data:image/')) continue;
+    const off = Array.isArray(r.offset) ? r.offset : [];
+    out.push({
+      id: String(r.id ?? `ref_${out.length + 1}`),
+      name: String(r.name ?? 'Reference'),
+      view: views.includes(r.view as string) ? (r.view as ReferenceImage['view']) : 'side',
+      dataUrl: r.dataUrl,
+      width: Math.max(1, num(r.width, 1)),
+      height: Math.max(1, num(r.height, 1)),
+      opacity: Math.min(1, Math.max(0, num(r.opacity, 0.5))),
+      visible: r.visible !== false,
+      flipX: !!r.flipX,
+      flipY: !!r.flipY,
+      scale: Math.max(1e-5, num(r.scale, 0.005)),
+      offset: [num(off[0], 0), num(off[1], 0)],
+      front: r.front !== false
+    });
+  }
+  return out;
+}
+
 export function normalizeDesign(input: unknown): CarDesign {
   const d = input as Partial<CarDesign> | null;
   if (!d || typeof d !== 'object' || d.format !== DESIGN_FORMAT) throw new Error('Not a Coachwork design file');
@@ -138,7 +164,8 @@ export function normalizeDesign(input: unknown): CarDesign {
     ...(d.partPaint !== undefined ? { partPaint: normalizePartPaint(d.partPaint) } : {}),
     ...(d.artwork !== undefined ? { artwork: normalizeArtwork(d.artwork) } : {}),
     ...(d.exportQuality !== undefined ? { exportQuality: d.exportQuality === 'high' ? 'high' as const : 'standard' as const } : {}),
-    paint: resolveParams(paintParamDefs, d.paint)
+    paint: resolveParams(paintParamDefs, d.paint),
+    ...(Array.isArray(d.references) ? { references: normalizeReferences(d.references) } : {})
   };
 }
 

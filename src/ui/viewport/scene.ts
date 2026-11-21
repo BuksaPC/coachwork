@@ -11,6 +11,8 @@ import type { MaterialId, MeshData, Vec3 } from '../../core/mesh';
 import { instanceOfMesh } from '../../parts/light-meshes';
 import { materialLook } from '../../parts';
 import type { BuiltLite, PillarHandle } from '../build/types';
+import type { ReferenceImage } from '../../core/design';
+import { VIEW_AXES, viewOfDirection } from '../reference/reference';
 
 export interface ViewOptions {
   wireframe: boolean;
@@ -46,7 +48,7 @@ const SHELL = /^(body|hood|trunk|roof|glass|door_|bumper_|fender_|aero)/;
 export class SceneController {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(32, 1, 0.05, 200);
+  readonly camera = new THREE.PerspectiveCamera(32, 1, 0.05, 600);
   readonly controls: OrbitControls;
   readonly morph: MorphEditor;
   readonly lines: LineEditor;
@@ -89,6 +91,7 @@ export class SceneController {
     this.renderer.domElement.classList.add('gl');
 
     this.camera.up.set(0, 0, 1);
+    this.scene.add(this.refGroup);
     this.camera.position.set(5, -6, 2.6);
     const pm = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -166,6 +169,7 @@ export class SceneController {
       if (this.controls.update()) this.dirty = true;
       if (this.dirty) {
         this.dirty = false;
+        this.syncReferenceVisibility();
         this.renderer.render(this.scene, this.camera);
       }
     };
@@ -191,6 +195,7 @@ export class SceneController {
     this.lines.dispose();
     this.fixtures.dispose();
     this.paintTexture?.dispose();
+    for (const r of this.refMeshes.values()) this.disposeRef(r.mesh);
     for (const m of [...this.mats.values(), ...this.xmats.values()]) m.dispose();
     this.controls.dispose();
     this.renderer.dispose();
@@ -588,7 +593,7 @@ export class SceneController {
     const max = b?.max ?? [0.9, 2.2, 1.4];
     const c = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
     const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
-    const dist = size * 1.75;
+    const dist = size * 1.75 * (Math.tan(THREE.MathUtils.degToRad(32 / 2)) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     const dirs: Record<string, [number, number, number]> = {
       front34: [0.72, -0.85, 0.42],
       side: [1, 0, 0.12],
@@ -599,6 +604,94 @@ export class SceneController {
     const d = new THREE.Vector3(...(dirs[preset] ?? dirs.front34)).normalize();
     const toPos = c.clone().addScaledVector(d, dist);
     this.startTween(toPos, c, instant);
+  }
+
+  // ---- reference (tracing) images -------------------------------------------------------------------------------
+  private refGroup = new THREE.Group();
+  private refMeshes = new Map<string, { mesh: THREE.Mesh; key: string; view: ReferenceImage['view']; visible: boolean }>();
+  private refMatchOnly = true;
+  private refTex = new THREE.TextureLoader();
+
+  private disposeRef(m: THREE.Mesh) {
+    this.refGroup.remove(m);
+    (m.material as THREE.MeshBasicMaterial).map?.dispose();
+    (m.material as THREE.Material).dispose();
+    m.geometry.dispose();
+  }
+
+  /** Shows `refs` as textured planes in the view plane they belong to; the plane is only drawn when matchOnly is off or the camera looks along its axis. */
+  setReferences(refs: ReferenceImage[], matchOnly: boolean) {
+    this.refMatchOnly = matchOnly;
+    const live = new Set(refs.map((r) => r.id));
+    for (const [id, r] of this.refMeshes) if (!live.has(id)) { this.disposeRef(r.mesh); this.refMeshes.delete(id); }
+    for (const r of refs) {
+      const key = `${r.id}:${r.dataUrl.length}:${r.dataUrl.slice(-24)}`;
+      let e = this.refMeshes.get(r.id);
+      if (e && e.key !== key) { this.disposeRef(e.mesh); this.refMeshes.delete(r.id); e = undefined; }
+      if (!e) {
+        const mat = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false, toneMapped: false, opacity: 0 });
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+        mesh.frustumCulled = false;
+        mesh.userData.refId = r.id;
+        this.refGroup.add(mesh);
+        e = { mesh, key, view: r.view, visible: r.visible };
+        this.refMeshes.set(r.id, e);
+        this.refTex.load(r.dataUrl, (t) => { t.colorSpace = THREE.SRGBColorSpace; mat.map = t; mat.needsUpdate = true; this.dirty = true; });
+      }
+      const m = e.mesh, ax = VIEW_AXES[r.view];
+      const R = new THREE.Vector3(...ax.right), U = new THREE.Vector3(...ax.up), N = new THREE.Vector3().crossVectors(R, U);
+      m.matrix.makeBasis(R, U, N).setPosition(R.clone().multiplyScalar(r.offset[0]).addScaledVector(U, r.offset[1]).addScaledVector(N, r.front ? 0 : -6));
+      m.matrixAutoUpdate = false;
+      m.matrix.multiply(new THREE.Matrix4().makeScale(r.width * r.scale * (r.flipX ? -1 : 1), r.height * r.scale * (r.flipY ? -1 : 1), 1));
+      m.matrixWorldNeedsUpdate = true;
+      (m.material as THREE.MeshBasicMaterial).opacity = r.opacity;
+      m.renderOrder = r.front ? 50 : -10;
+      (m.material as THREE.MeshBasicMaterial).depthTest = !r.front; // behind the car: moved 6 m back along the view axis
+      e.view = r.view;
+      e.visible = r.visible;
+    }
+    this.syncReferenceVisibility();
+    this.dirty = true;
+  }
+
+  private cameraView() {
+    const d = this.camera.position.clone().sub(this.controls.target);
+    return viewOfDirection([d.x, d.y, d.z]);
+  }
+
+  private syncReferenceVisibility() {
+    if (!this.refMeshes.size) return;
+    const cv = this.refMatchOnly ? this.cameraView() : null;
+    for (const e of this.refMeshes.values()) e.mesh.visible = e.visible && (!this.refMatchOnly || e.view === cv);
+  }
+
+  /** Narrow field of view at a large distance: same framing, parallel projection for tracing. */
+  setOrthographic(on: boolean) {
+    const fov = on ? 1.5 : 32;
+    if (Math.abs(this.camera.fov - fov) < 1e-6) return;
+    const ratio = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    const off = this.camera.position.clone().sub(this.controls.target).multiplyScalar(ratio);
+    this.camera.position.copy(this.controls.target).add(off);
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+    this.controls.maxDistance = on ? 30 * ratio : 30;
+    this.controls.minDistance = on ? 1.2 * ratio : 1.2;
+    this.controls.update();
+    this.dirty = true;
+  }
+
+  /** Plane point (view-plane h, v) under a pointer, for dragging a reference image; null if it misses. */
+  referencePoint(refId: string, clientX: number, clientY: number): [number, number] | null {
+    const e = this.refMeshes.get(refId);
+    if (!e) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const ax = VIEW_AXES[e.view];
+    const R = new THREE.Vector3(...ax.right), U = new THREE.Vector3(...ax.up);
+    const plane = new THREE.Plane(new THREE.Vector3().crossVectors(R, U), 0);
+    const hit = this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+    return hit ? [hit.dot(R), hit.dot(U)] : null;
   }
 
   frame() {

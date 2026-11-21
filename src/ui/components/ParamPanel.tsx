@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { helpFor } from '../help-text';
 import type { ChoiceParam, GroupPreset, NumberParam, ParamDef, ParamValue } from '../../core/params';
+import { CHOICE_TILES } from './choice-tiles';
 
 interface Props {
   defs: ParamDef[];
@@ -348,6 +349,18 @@ function NumberControl({ def, value, derived, onChange, onEnd }: { def: NumberPa
 }
 
 function ChoiceControl({ def, value, onChange }: { def: ChoiceParam; value: string; onChange(id: string, v: ParamValue): void }) {
+  const tiles = CHOICE_TILES[def.id];
+  if (tiles)
+    return (
+      <div class="tiles" role="radiogroup" aria-label={def.label} data-testid={`tiles-${def.id}`}>
+        {def.options.map((o) => (
+          <button key={o.value} role="radio" aria-checked={o.value === value} class={`tile ${o.value === value ? 'on' : ''}`} title={o.label} onClick={() => onChange(def.id, o.value)}>
+            {tiles[o.value]?.()}
+            <span>{o.label}</span>
+          </button>
+        ))}
+      </div>
+    );
   const short = def.options.length <= 4 && def.options.every((o) => o.label.length <= 12);
   if (short)
     return (

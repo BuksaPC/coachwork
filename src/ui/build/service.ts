@@ -3,18 +3,25 @@ import type { DetailedDyno } from '../../engine/cycle';
 import type { BodyHole, CarDesign, FixtureInstance, Values } from '../../core/design';
 import type { BrushStroke } from '../../body';
 import type { Vec3 } from '../../core/mesh';
+import { stripReferences } from '../reference/reference';
 import { BuildHost } from './host';
 import type { BuildBackend, BuiltLite, Request, Response } from './types';
 
 type DistOmit<T, K extends string> = T extends unknown ? Omit<T, K> : never;
 type Pending = { resolve: (v: { result: unknown; ms: number }) => void; reject: (e: Error) => void };
 
+/** Reference images are editor-only: keep them out of every build request. */
+function withoutReferences<T extends object>(req: T): T {
+  const d = (req as { design?: { references?: unknown } }).design;
+  return d && d.references !== undefined ? { ...req, design: stripReferences(d) } : req;
+}
+
 class MainBackend implements BuildBackend {
   readonly mode = 'main' as const;
   private host = new BuildHost();
   private async call(req: Request) {
     await new Promise((r) => setTimeout(r, 0)); // let the UI paint first
-    const r = this.host.handle(req, false);
+    const r = this.host.handle(withoutReferences(req), false);
     return { result: await r.result, ms: r.ms };
   }
   private id = 0;
@@ -79,7 +86,7 @@ class WorkerBackend implements BuildBackend {
     const id = ++this.id;
     return new Promise<{ result: unknown; ms: number }>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ ...req, id });
+      this.worker.postMessage({ ...withoutReferences(req), id });
     });
   }
   async detailedDyno(values: Values) {

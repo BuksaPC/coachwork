@@ -1,3 +1,4 @@
+import { EngineFitNotice } from '../components/EngineFitNotice';
 import { HandlingPanel } from '../components/HandlingPanel';
 import { useState } from 'preact/hooks';
 import { BodyGallery } from '../components/BodyGallery';
@@ -14,7 +15,7 @@ import { useStore } from '../state/store';
 export function BodyTab() {
   const [open, setOpen] = useState(false);
   const template = useStore(designStore.state, (s) => s.design.body.template);
-  return <div class="stack"><button class="btn" onClick={() => setOpen(true)}>Change body type</button>
+  return <div class="stack"><EngineFitNotice /><button class="btn" onClick={() => setOpen(true)}>Change body type</button>
     {open && <BodyGallery title="Change body type" current={template} onClose={() => setOpen(false)} onChoose={(id) => {
       if (!window.confirm('Apply this body preset? Body sliders, sculpt, lines, holes and panel edits will reset. Engine, wheels, chassis, paint and installed fixtures stay. You can undo this change.')) return;
       designStore.update((d) => changeBodyType(d, id)); ui.patch({ selection: null }); setOpen(false);
