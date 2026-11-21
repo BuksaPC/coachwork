@@ -524,7 +524,15 @@ add({
   centre: h('Where the wheel centre sits below the part anchor, in mm.', undefined, 'Align this with the wheel.'),
   band: h('Width of the trim band, in mm.', undefined, 'Cosmetic.'),
   arc: h('How much of the arch the part covers, in degrees.', undefined, 'Cosmetic.'),
-  slats: h('Number of slats.', undefined, 'Cosmetic.')
+  slats: h('Number of slats.', undefined, 'Cosmetic.'),
+  fitOpening: h('Makes the grille fill the opening in the body nose instead of using its own size and shape.', undefined, 'Follows the Nose sliders for grille size and height.'),
+  splitGap: h('Gap between the two halves of a split grille (twin kidney or upper/lower), in mm.', undefined, 'Cosmetic.'),
+  frameStyle: h('The surround around the grille: none, thin, thick, chrome or body colour.', undefined, 'Cosmetic.'),
+  badge: h('Adds a badge placeholder on the grille.', undefined, 'Cosmetic.'),
+  badgeX: h('Sideways position of the badge on the grille.', undefined, 'Cosmetic.'),
+  badgeY: h('Height of the badge on the grille.', undefined, 'Cosmetic.'),
+  badgeSize: h('Size of the badge.', undefined, 'Cosmetic.'),
+  curvature: h('How much the grille bends to follow the curve of the nose.', '0 = flat, 1 = follows the body', 'Cosmetic.')
 });
 
 /** Fixture param ids that are described by their own generic text above (kept for the coverage test). */

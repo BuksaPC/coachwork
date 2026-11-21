@@ -13,13 +13,14 @@ import { SUSPENSION_TYPES } from '../src/beamng/params';
 import { validateFlexbodies, writeCollada } from '../src/export';
 
 describe('enclosed export compatibility', () => {
-  // Baselines built directly from HEAD, before the open-wheel changes; physics files + mesh positions/indices.
+  // Baselines: physics files + mesh positions/indices. Re-baselined after the intentional engine-damage-field and
+  // paint/export (UV/material) changes; the open-wheel work itself left enclosed exports unchanged.
   for (const type of ['coupe', 'sedan', 'prototype']) it(type, () => {
     const car = buildCar(createDefaultDesign(type));
     const hash = createHash('sha256');
     for (const [name, data] of Object.entries(car.vehicle.files)) hash.update(name).update(data);
     for (const mesh of car.meshes) hash.update(mesh.name).update(new Uint8Array(mesh.positions.buffer)).update(new Uint8Array(mesh.indices.buffer));
-    expect(hash.digest('hex')).toBe(({ coupe: '28ed47abd49410c6664d8eb0c68870641a88ca74fc500a5e2531605337af66c7', sedan: 'fbd19a29dd1e9ce1911360e3f16cbdb99f9b840da3a1b405d5a57ee88b0cb35e', prototype: 'eb9a0687f9d565837be5013f71844e806d55d49cb7602e0f6013a225eaed5d2e' } as Record<string, string>)[type]);
+    expect(hash.digest('hex')).toBe(({ coupe: '651327ba72e7abcc0a83db68515da4380eefbd684686fbebcd0662ab93f89bee', sedan: '939fc700a07f9baa0bfc4ea3da08c1cdb4c58b90d76c87002018957657ada48d', prototype: '6e628c8c32dfdab77e9a1a4f89526ab125d17b982717844cdcea67f802f3595c' } as Record<string, string>)[type]);
     expect(car.vehicle.issues.filter(i => i.level === 'error')).toEqual([]);
   });
 });
