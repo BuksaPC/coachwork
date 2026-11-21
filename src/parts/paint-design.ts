@@ -1,6 +1,6 @@
 /** Editable paint data; deliberately independent of DOM, three.js and texture resolution. */
 import type { CarDesign } from '../core/design';
-export const FINISHES = ['gloss', 'metallic', 'pearl', 'matte', 'satin', 'chrome', 'carbon'] as const;
+export const FINISHES = ['solid', 'gloss', 'metallic', 'pearl', 'matte', 'satin', 'chrome', 'carbon'] as const;
 export type PaintFinish = typeof FINISHES[number];
 export interface PartPaint {
   color: string;

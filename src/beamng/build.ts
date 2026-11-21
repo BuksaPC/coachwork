@@ -26,7 +26,7 @@ import { isPlateFixtureMesh } from '../parts/light-meshes';
 import { lintVehicle, vehicleMass } from './lint';
 
 const G = 9.81;
-const GLASS = new Set(['glass', 'glass_tinted', 'glass_clear']);
+const GLASS = new Set(['glass', 'glass_tinted', 'glass_clear', 'glass_optical', 'glass_tinted_optical']);
 
 export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   const { design, body } = input;
@@ -165,7 +165,14 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
       rows.push({ deformGroup: dg, deformMaterialBase: `${vid}_${mesh.material}`, deformMaterialDamaged: 'invis' });
       rows.push([mesh.name, groups]);
       rows.push({ deformGroup: '' });
-    } else rows.push([mesh.name, groups]);
+    } else {
+      const panel = mesh.paintChart && panels.find(p => p.partName === mesh.part);
+      if (panel) {
+        rows.push({ deformGroup: panel.deformGroup, deformMaterialBase: `${vid}_${mesh.material}`, deformMaterialDamaged: `${vid}_${mesh.material}_damaged` });
+        rows.push([mesh.name, groups]);
+        rows.push({ deformGroup: '' });
+      } else rows.push([mesh.name, groups]);
+    }
     flexbodies[mesh.name] = groups[0];
   };
   const panelOf = new Map<string, PanelBuild>(panels.map((p) => [p.partName, p]));

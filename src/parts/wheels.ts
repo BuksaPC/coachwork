@@ -153,7 +153,7 @@ function buildTyre(o: TyreOpts): { tire: MB; wall: MB } {
     }
     return row;
   });
-  const tire = new MB('rubber');
+  const tire = new MB('rubber_tire');
   tire.grid(rows, { closedI: true, closedJ: true });
   const wall = new MB('plate');
   if (o.whitewall) {

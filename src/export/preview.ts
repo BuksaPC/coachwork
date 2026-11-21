@@ -1,3 +1,4 @@
+import type { TextureRaster } from './texture-raster';
 import { rasterPaint } from '../parts/paint-texture';
 import type { BuiltCar } from '../core/contracts';
 import { computeNormals, meshBounds, type MaterialId, type MeshData } from '../core/mesh';
@@ -12,9 +13,9 @@ export const PREVIEW_H = 281;
  * Software rasteriser: z-buffer, Gouraud lambert shading, sky gradient, 3/4 front view (camera front-left, above).
  * Opaque meshes first, then translucent ones blended without depth write. Returns PNG bytes.
  */
-export function renderPreview(built: BuiltCar, width = PREVIEW_W, height = PREVIEW_H, view?: [number, number, number]): Uint8Array {
+export function renderPreview(built: BuiltCar, width = PREVIEW_W, height = PREVIEW_H, view?: [number, number, number], rasters?: Record<string, TextureRaster>): Uint8Array {
   const scale = width * height <= 600000 ? 2 : 1;
-  const hi = renderPreviewRgb(built.meshes, built.design.paint, width * scale, height * scale, view, built.design);
+  const hi = renderPreviewRgb(built.meshes, built.design.paint, width * scale, height * scale, view, built.design, rasters);
   if (scale === 1) return encodePng(width, height, hi);
   const rgb = new Uint8Array(width * height * 3);
   for (let y=0;y<height;y++) for(let x=0;x<width;x++) for(let c=0;c<3;c++) {
@@ -24,7 +25,7 @@ export function renderPreview(built: BuiltCar, width = PREVIEW_W, height = PREVI
   return encodePng(width, height, rgb);
 }
 
-export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['paint'], W: number, H: number, view: [number, number, number] = [0.75, -1, 0.42], design?: BuiltCar['design']): Uint8Array {
+export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['paint'], W: number, H: number, view: [number, number, number] = [0.75, -1, 0.42], design?: BuiltCar['design'], rasters?: Record<string, TextureRaster>): Uint8Array {
   const texture = design?.artwork?.layers.length ? rasterPaint(design, meshes, 1024) : null;
   const linear = (c: number) => c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4);
   const img = new Float32Array(W * H * 3);
@@ -62,6 +63,9 @@ export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['
     let look = lookCache.get(m.material);
     if (!look) lookCache.set(m.material, (look = materialLook(m.material, paint, design?.partPaint)));
     const alpha = look.opacity;
+    const ao = m.paintChart ? rasters?.['body_ao.data.png'] : undefined;
+    const glass = m.material === 'glass' || m.material === 'glass_tinted' ? rasters?.[`${m.material}.color.png`] : undefined;
+    const dirt = m.paintChart ? rasters?.['body_dirt.data.png'] : undefined;
     const p = m.positions;
     const nv = p.length / 3;
     const n = m.normals ?? computeNormals(m);
@@ -112,23 +116,41 @@ export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['
           if (z >= zbuf[o]) continue;
           const s = w0 * shade[a] + w1 * shade[b] + w2 * shade[c];
           const k = o * 3;
-          let cr=lr,cg=lg,cb=lb;
-          if(texture && m.paintChart && m.uvs){
-            const q0=w0/sz[a],q1=w1/sz[b],q2=w2/sz[c],q=q0+q1+q2;
-            const u=(q0*m.uvs[a*2]+q1*m.uvs[b*2]+q2*m.uvs[c*2])/q;
-            const v=(q0*m.uvs[a*2+1]+q1*m.uvs[b*2+1]+q2*m.uvs[c*2+1])/q;
-            const ti=(Math.max(0,Math.min(texture.size-1,Math.floor(v*texture.size)))*texture.size+Math.max(0,Math.min(texture.size-1,Math.floor(u*texture.size))))*3;
-            cr=linear(texture.rgb[ti]/255);cg=linear(texture.rgb[ti+1]/255);cb=linear(texture.rgb[ti+2]/255);
+          let cr = lr, cg = lg, cb = lb, pixelAlpha = alpha;
+          if (m.uvs && (texture && m.paintChart || ao || glass || dirt)) {
+            const q0 = w0 / sz[a], q1 = w1 / sz[b], q2 = w2 / sz[c], q = q0 + q1 + q2;
+            const u = (q0 * m.uvs[a * 2] + q1 * m.uvs[b * 2] + q2 * m.uvs[c * 2]) / q;
+            const v = (q0 * m.uvs[a * 2 + 1] + q1 * m.uvs[b * 2 + 1] + q2 * m.uvs[c * 2 + 1]) / q;
+            const texel = (size: number, channels: number) => (Math.max(0, Math.min(size - 1, Math.floor(v * size))) * size + Math.max(0, Math.min(size - 1, Math.floor(u * size)))) * channels;
+            if (texture && m.paintChart) {
+              const ti = texel(texture.size, 3);
+              cr = linear(texture.rgb[ti] / 255); cg = linear(texture.rgb[ti + 1] / 255); cb = linear(texture.rgb[ti + 2] / 255);
+            }
+            if (glass) {
+              const ti = texel(glass.size, 4);
+              cr = linear(glass.pixels[ti] / 255); cg = linear(glass.pixels[ti + 1] / 255); cb = linear(glass.pixels[ti + 2] / 255);
+              pixelAlpha = glass.pixels[ti + 3] / 255;
+            }
+            if (ao) {
+              const occlusion = ao.pixels[texel(ao.size, 3)] / 255;
+              cr *= occlusion; cg *= occlusion; cb *= occlusion;
+            }
+            if (dirt) {
+              const amount = dirt.pixels[texel(dirt.size, 3)] / 255 * Number(paint['paint.grime'] ?? 0);
+              cr = cr * (1 - amount) + linear(.12) * amount;
+              cg = cg * (1 - amount) + linear(.095) * amount;
+              cb = cb * (1 - amount) + linear(.065) * amount;
+            }
           }
-          if (alpha >= 1) {
+          if (pixelAlpha >= 1) {
             zbuf[o] = z;
             img[k] = cr * s;
             img[k + 1] = cg * s;
             img[k + 2] = cb * s;
           } else {
-            img[k] = img[k] * (1 - alpha) + cr * s * alpha;
-            img[k + 1] = img[k + 1] * (1 - alpha) + cg * s * alpha;
-            img[k + 2] = img[k + 2] * (1 - alpha) + cb * s * alpha;
+            img[k] = img[k] * (1 - pixelAlpha) + cr * s * pixelAlpha;
+            img[k + 1] = img[k + 1] * (1 - pixelAlpha) + cg * s * pixelAlpha;
+            img[k + 2] = img[k + 2] * (1 - pixelAlpha) + cb * s * pixelAlpha;
           }
         }
       }

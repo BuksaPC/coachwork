@@ -22,6 +22,8 @@ export type MaterialId =
   | 'carbon'
   | 'glass'
   | 'glass_tinted'
+  | 'glass_optical' // legacy fixture lens, no cabin ceramic frit
+  | 'glass_tinted_optical' // instrument/smoked cover, no cabin ceramic frit
   | 'glass_clear' // optically clear housing cover, independent of cabin privacy tint
   | 'light_head' // headlight lens (emissive when lights on)
   | 'light_tail' // red tail lens
@@ -30,7 +32,8 @@ export type MaterialId =
   | 'light_fog'
   | 'light_brake'
   | `light_${'head' | 'tail' | 'indicator'}_${'L' | 'R'}`
-  | 'rubber' // tyres, seals
+  | 'rubber_tire' // tyre-only cylindrical UVs/detail, distinct from window seals
+  | 'rubber' // seals
   | 'rim' // wheel rim
   | 'brake_disc'
   | 'brake_caliper'
