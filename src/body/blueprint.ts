@@ -385,6 +385,9 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
           // packaging floors hold the centre of the bonnet / roof (the two upper rows)
           if (row >= ROW.roofSide) for (const f of floors) if (y >= f.y0 && y <= f.y1 && z < f.z) { z = f.z; hit?.add(f.label); }
           add(s, row, null, z);
+          // The profile top sets the centre line; on the bonnet and boot deck (roof-side row near the belt, i.e. not the
+          // greenhouse) carry the roof-side row by the same amount so the ridges / crown keep their shape under the lift.
+          if (c.id === 'top' && row === ROW.roof && usableStations(cage, ROW.roofSide)[s] && co(s, ROW.roofSide, 2) - co(s, ROW.belt, 2) < 0.2) add(s, ROW.roofSide, null, co(s, ROW.roofSide, 2) + z - co(s, row, 2));
           // The sill line (on the sill-bottom row, or the arch-lip row when a front-view section shows the floor
           // running out under the sill) carries the arch-lip row above it by the same amount, so the body side bottom rises or
           // drops with the drawn sill without folding. Between the wheels the floor rows keep the slider floor (the
@@ -395,7 +398,23 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
             if (row < ROW.lip) add(s, ROW.lip, null, co(s, ROW.lip, 2) + dz);
             if (s < ST.fArch0 || s > ST.rArch1) for (let k = 0; k < row; k++) add(s, k, null, Math.max(co(s, k, 2), Math.min(co(s, k, 2) + 0.1, z - 0.004 * (row - k))));
           }
-        } else add(s, row, v, null);
+        } else {
+          add(s, row, v, null);
+          // The plan outline is the width of the whole flank at that station, not of one row: scale the side rows
+          // from the sill to the beltline with it (full weight at the governed row, easing off further away), so
+          // a drawn taper narrows the flank instead of cutting a groove along the widest row.
+          if (c.id === 'plan' && !curves.some((o) => curveDef(o.id)?.kind === 'section' && (o.station ?? curveDef(o.id)?.station) === s)) {
+            const x0 = co(s, row, 0);
+            if (Math.abs(x0) > 0.05) {
+              const f = v / x0;
+              for (let k = ROW.sillBottom; k <= ROW.belt; k++) {
+                if (k === row || !inSpan(k, s) || !usableStations(cage, k)[s]) continue;
+                const w = 1 - 0.35 * Math.min(1, Math.abs(k - row) / 4);
+                add(s, k, co(s, k, 0) * (1 + (f - 1) * w), null);
+              }
+            }
+          }
+        }
       }
     } else {
       const s = c.station ?? def.station!;
