@@ -245,23 +245,29 @@ const centroid = (l: UV[]): UV => [l.reduce((s, p) => s + p[0], 0) / l.length, l
 
 const fOf = (g: GridLike) => Math.round((g.U - 1) / (NS - 1));
 
-/**
- * Door cuts from the door curves (left side projected, mirrored to the right). The front fender's rear edge follows
- * the new front door edge so the panels keep meeting. Only used for the default cut layout (no user cuts).
- */
-export function blueprintDoorCuts(g: GridLike, bp: BodyBlueprint | undefined, cuts: PanelCut[]): void {
-  if (!blueprintActive(bp)) return;
+/** Left-side (u, v) loop of a door curve ('doorF' / 'doorR') projected onto the grid, or null without that curve. */
+export function doorLoopFromCurve(g: GridLike, bp: BodyBlueprint | undefined, id: 'doorF' | 'doorR'): UV[] | null {
+  if (!blueprintActive(bp)) return null;
+  const c = curveOf(bp, id);
+  if (!c) return null;
   const f = fOf(g);
-  let proj: ViewProjector | null = null;
+  return projectLoop(new ViewProjector(g, 'side', ST.fSupF * f, ST.rSupR * f, 0, (KH - 1) * f), c);
+}
+
+/**
+ * Door cuts from the door curves (left side projected, mirrored to the right). The door curves are the one source of
+ * the door lines: they drive the template layout and any stored (panel-line) cut set alike. With `fender` (the
+ * template layout) the front fender's rear edge follows the new front door edge so the panels keep meeting.
+ */
+export function blueprintDoorCuts(g: GridLike, bp: BodyBlueprint | undefined, cuts: PanelCut[], fender = true): void {
+  if (!blueprintActive(bp)) return;
   for (const [id, cutId] of [['doorF', 'door_F'], ['doorR', 'door_R']] as const) {
-    const c = curveOf(bp, id);
-    if (!c) continue;
-    proj ??= new ViewProjector(g, 'side', ST.fSupF * f, ST.rSupR * f, 0, (KH - 1) * f);
-    const left = projectLoop(proj, c);
+    const left = doorLoopFromCurve(g, bp, id);
     const L = cuts.find((x) => x.id === `${cutId}L`), R = cuts.find((x) => x.id === `${cutId}R`);
     if (!left || !L) continue;
     L.loop = left;
     if (R) R.loop = mirrorLoop(left);
+    if (!fender) continue;
     if (id === 'doorF') {
       const fl = cuts.find((x) => x.id === 'fender_FL'), fr = cuts.find((x) => x.id === 'fender_FR');
       if (fl) {

@@ -1,10 +1,11 @@
 /**
- * Blueprint panel lines: door / bonnet / boot / bumper seams drawn in the side, top, front and rear views are projected
+ * Blueprint panel lines: bonnet / boot / bumper seams drawn in the side, top, front and rear views are projected
  * onto the built body surface and turned into PanelCut loops in surface (u, v) space (design.body.cuts).
  *
  *  - side lines project along X onto the left side, top lines along Z, front / rear lines along Y;
  *  - half lines (bonnet, boot, bumpers) are joined in `order` (side -> front/rear, centre first) and mirrored across the
- *    centre; closed lines (doors) are drawn on the left side and mirrored by the 'LR' cut;
+ *    centre; the doors come from the blueprint door feature curves (doorF / doorR, the one door mechanism) and the
+ *    front fender follows the bumper split, the bonnet edge and the front door's front edge;
  *  - every result is validated (closed, simple, in the right region); a panel whose lines do not validate keeps its
  *    template cut and a warning says why.
  * `extractPanelLines` goes the other way (current cuts -> editable lines) for "Start from current body".
@@ -16,6 +17,7 @@ import { buildShape, SCULPT_LEVEL } from './build';
 import type { SurfaceGrid } from './grid';
 import { defaultCuts } from './index';
 import { PANEL_LINE_DEFS, panelLineDef, type PanelLineDef } from './panel-line-defs';
+import { doorLoopFromCurve } from './blueprint-features';
 
 type P2 = [number, number];
 type P3 = [number, number, number];
@@ -245,18 +247,6 @@ function projectLine(proj: Projector, c: BlueprintCurve, def: PanelLineDef, trac
 
 const rectOf = (l: UV[]) => ({ u0: Math.min(...l.map((p) => p[0])), u1: Math.max(...l.map((p) => p[0])), v0: Math.min(...l.map((p) => p[1])), v1: Math.max(...l.map((p) => p[1])) });
 
-/** Closed side-view outline -> left-side loop. */
-function doorLoop(ch: Chain): { loop: UV[] } | { err: string } {
-  const loop = dedupe(ch.uv);
-  if (loop.length < 4) return { err: 'too few points' };
-  const r = rectOf(loop);
-  if (r.v1 > 0.5) return { err: 'the outline reaches the roof centre or the far side; keep it on the near side of the car' };
-  if (r.u0 < 0.05 || r.u1 > 0.95) return { err: 'the outline reaches the nose or tail' };
-  if (selfIntersects(loop)) return { err: 'the outline crosses itself' };
-  if (Math.abs(loopArea(loop)) < 2e-4) return { err: 'the outline is too small' };
-  return { loop: loopArea(loop) < 0 ? loop.slice().reverse() : loop };
-}
-
 /** Joins the chains of a half-line panel (in order) and mirrors it into a closed loop. */
 function halfChain(chains: Chain[]): UV[] {
   const out: UV[] = [];
@@ -285,20 +275,18 @@ export function linesToCuts(design: CarDesign, lines: BlueprintCurve[] | undefin
   const set = (cut: PanelCut) => { out.set(cut.id, cut); res.applied.push(cut.id); };
   const keep = (id: string) => base.find((c) => c.id === id);
 
-  // doors: drawn on the left side, mirrored to the right
+  // doors: the blueprint door curves (feature curves doorF / doorR), projected as the build projects them
   const doorLoops: Record<string, UV[]> = {};
-  for (const id of ['door_F', 'door_R']) {
-    const entry = byPanel.get(id)?.[0];
-    if (!entry) continue;
-    const ch = projectLine(proj, entry.c, entry.def, res.traces);
-    if (!ch.ok) { warn(id, ch.why!); continue; }
-    const r = doorLoop(ch);
-    if ('err' in r) { warn(id, `${entry.def.label}: ${r.err}`); continue; }
-    doorLoops[id] = r.loop;
+  const bp = design.body.blueprint;
+  const doorBp = bp ? { ...bp, enabled: true } : undefined;
+  for (const [id, cid] of [['door_F', 'doorF'], ['door_R', 'doorR']] as const) {
+    const loop = doorLoopFromCurve(sb.grid, doorBp, cid);
+    if (!loop) continue;
+    doorLoops[id] = loop;
     const L = keep(`${id}L`), R = keep(`${id}R`);
-    const hinge = saneHinge('door', L?.hinge, 'front'), gap = L?.gap ?? base[0]?.gap ?? 0.004;
-    set({ id: `${id}L`, kind: 'door', side: 'L', loop: r.loop, hinge, gap });
-    set({ id: `${id}R`, kind: 'door', side: 'R', loop: r.loop.map(mirrorUV).reverse(), hinge: saneHinge('door', R?.hinge, hinge), gap });
+    if (!L) continue;
+    out.set(`${id}L`, { ...L, loop });
+    if (R) out.set(`${id}R`, { ...R, loop: loop.map(mirrorUV).reverse() });
   }
 
   // bonnet: top-view half outline from the centre front to the centre rear
@@ -354,8 +342,10 @@ export function linesToCuts(design: CarDesign, lines: BlueprintCurve[] | undefin
   // front fenders: between the bumper split, the bonnet edge, the front door and the sill (follows the drawn lines)
   const fenderBase = keep('fender_FL');
   // without a bumper split line (or a front door line) the template fender is kept as it is
-  if (fenderBase && res.traces['pl.bumpFSide'] && res.traces['pl.doorF'] && (res.applied.includes('bumper_F') || doorLoops.door_F || res.applied.includes('hood'))) {
-    const fl = fenderLoop(res, byPanel.get('door_F')?.[0]?.c, out.get('hood'), fenderBase);
+  // (only with a front door curve: the template door and fender already meet)
+  const doorF = doorLoops.door_F;
+  if (fenderBase && res.traces['pl.bumpFSide'] && doorF && (res.applied.includes('bumper_F') || res.applied.includes('hood'))) {
+    const fl = fenderLoop(res, doorFrontEdge(doorF, proj), out.get('hood'), fenderBase);
     if (!fl) { out.delete('fender_FL'); out.delete('fender_FR'); res.failed.push('fender'); res.warnings.push('fender: could not follow the new bumper / door / bonnet lines; the front fender panel was removed (the body skin stays).'); }
     else {
       out.set('fender_FL', { ...fenderBase, loop: fl }); out.set('fender_FR', { ...(keep('fender_FR') ?? fenderBase), id: 'fender_FR', side: 'R', loop: fl.map(mirrorUV).reverse() });
@@ -366,17 +356,31 @@ export function linesToCuts(design: CarDesign, lines: BlueprintCurve[] | undefin
   return res;
 }
 
+/**
+ * Front edge of a (left) door loop, bottom to top: from the front-bottom corner up while the edge stays the door's
+ * front (it ends where the outline turns back along the window frame / belt).
+ */
+function doorFrontEdge(loop: UV[], proj: Projector): UV[] {
+  const s = densify(loop, 0.01, proj), n = s.length;
+  if (n < 4) return [];
+  let k0 = 0, lo = Infinity;
+  s.forEach((q, i) => { const sc = q.p[1] + 0.5 * q.p[2]; if (sc < lo) { lo = sc; k0 = i; } });
+  const dir = s[(k0 + 3) % n].p[2] >= s[(k0 - 3 + n) % n].p[2] ? 1 : -1;
+  const out: UV[] = [];
+  let yMin = Infinity;
+  for (let k = 0; k < n; k++) {
+    const q = s[(k0 + dir * k + n * 2) % n];
+    yMin = Math.min(yMin, q.p[1]);
+    if (q.p[1] > yMin + 0.03 && out.length > 3) break;
+    out.push(q.uv);
+  }
+  return out;
+}
+
 /** Fender loop (left): bumper split line, along the bonnet edge back to the door's front-top corner, down the door's front edge, back under the arch. */
-function fenderLoop(res: PanelLineResult, door: BlueprintCurve | undefined, hood: PanelCut | undefined, base: PanelCut): UV[] | null {
-  const split = res.traces['pl.bumpFSide']?.uv, dt = res.traces['pl.doorF'];
-  if (!split || !dt || !door || !hood || split.length < 3) return null;
-  // the door line starts at its front-bottom corner and climbs the front edge up to its first corner handle
-  const ci = door.points.findIndex((p, i) => i > 0 && p.corner);
-  if (ci < 1) return null;
-  let k = 0, bd = Infinity;
-  dt.src.forEach((q, i) => { const d = Math.hypot(q[0] - door.points[ci].h, q[1] - door.points[ci].v); if (d < bd) { bd = d; k = i; } });
-  const front = dt.uv.slice(0, k + 1);
-  if (front.length < 2) return null;
+function fenderLoop(res: PanelLineResult, front: UV[], hood: PanelCut | undefined, base: PanelCut): UV[] | null {
+  const split = res.traces['pl.bumpFSide']?.uv;
+  if (!split || !hood || split.length < 3 || front.length < 2) return null;
   const vLip = Math.min(...base.loop.map((p) => p[1]), ...split.map((p) => p[1]));
   const top = front[front.length - 1], a = split[split.length - 1];
   const hoodEdge = hood.loop.filter((p) => p[1] < Math.max(top[1], a[1]) + 0.03 && p[0] > a[0] && p[0] < top[0]).sort((x, y) => x[0] - y[0]);
@@ -472,19 +476,8 @@ function extractRaw(design: CarDesign): BlueprintCurve[] {
   for (const cut of cuts) {
     if (cut.loop.length < 3) continue;
     const id = cut.id;
-    if (/^door_[FR][L]?$/.test(id) || (cut.kind === 'door' && (cut.side === 'L' || cut.side === 'LR'))) {
-      if (cut.side === 'R') continue;
-      const key = id.startsWith('door_R') ? 'pl.doorR' : 'pl.doorF';
-      let s = sample(cut.loop).map((q) => q.p);
-      if (!s.length) continue;
-      // start at the front-bottom corner and climb the front edge first
-      let lo = Infinity, k0 = 0;
-      s.forEach((p, i) => { const sc = p[1] + 0.5 * p[2]; if (sc < lo) { lo = sc; k0 = i; } });
-      s = [...s.slice(k0), ...s.slice(0, k0)];
-      if (s[Math.min(s.length - 1, 3)][2] < s[0][2]) s = [s[0], ...s.slice(1).reverse()];
-      s.push(s[0]);
-      push(mk(key, s.map((p) => [p[1], p[2]] as P2), 0.006));
-    } else if (cut.kind === 'hood' || cut.kind === 'trunk') {
+    if (cut.kind === 'door') continue; // doors are the blueprint feature curves doorF / doorR
+    if (cut.kind === 'hood' || cut.kind === 'trunk') {
       const s = sample(cut.loop), half = halfOf(s.map((q) => q.p), s);
       if (!half.length) continue;
       if (cut.kind === 'hood') push(mk('pl.hood', half.map(({ p }) => [Math.max(0, p[0]), p[1]] as P2), 0.006));

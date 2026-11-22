@@ -65,7 +65,7 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
   const warnings = [...sb.warnings];
   const userCuts = Array.isArray(design.body.cuts) && design.body.cuts.length ? design.body.cuts : null;
   const l2 = computeLayout2D(probeFor(sb), userCuts, design.body.blueprint);
-  const cuts = expandCuts(userCuts ?? l2.cuts);
+  const cuts = expandCuts(l2.used);
   const probe = probeFor(sb);
   const removed = new Set(Array.isArray(design.body.removedPanels) ? design.body.removedPanels : []);
   const panes: GlassPane[] = l2.panes.filter((p) => !removed.has(p.part));

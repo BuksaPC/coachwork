@@ -122,6 +122,8 @@ const mirrorLoop = (loop: UV[]): UV[] => loop.map(([u, v]) => [u, 1 - v] as UV).
 
 export interface Layout2D {
   cuts: PanelCut[];
+  /** The cut set the layout used (stored cuts, with door loops from the blueprint door curves, or `cuts`). */
+  used: PanelCut[];
   ops: Op[];
   panes: GlassPane[];
 }
@@ -368,8 +370,11 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null, bluepri
     cuts.push({ id: 'fender_FR', kind: 'fender', side: 'R', loop: mirrorLoop(left), hinge: 'none', gap });
   }
 
-  if (!(cutsIn && cutsIn.length)) blueprintDoorCuts(probe.g, blueprint, cuts);
-  const cuts2 = expandCuts(cutsIn && cutsIn.length ? cutsIn : cuts);
+  // the blueprint door curves are the only door lines: they also override the doors of a stored cut set
+  const user = cutsIn && cutsIn.length ? (blueprint?.enabled ? cutsIn.map((c) => ({ ...c })) : cutsIn) : null;
+  blueprintDoorCuts(probe.g, blueprint, user ?? cuts, !user);
+  const used = user ?? cuts;
+  const cuts2 = expandCuts(used);
 
   // ------------------------------------------------------------------ glass
   const panes: GlassPane[] = [];
@@ -558,7 +563,7 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null, bluepri
     ops.push({ type: 'material', region: { loops: [[[u0, vR], [u1, vR], [u1, 1 - vR], [u0, 1 - vR]]] }, material: 'paint2' });
   }
 
-  return { cuts, ops, panes };
+  return { cuts, used, ops, panes };
 }
 
 export function partName(c: PanelCut): string {

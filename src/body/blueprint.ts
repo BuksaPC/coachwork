@@ -12,7 +12,7 @@ import type { BlueprintCurve, BlueprintFit, BlueprintHandle, BodyBlueprint, CarD
 import { buildCage, KH, NS, RING, ROW, ST, type Cage } from './cage';
 import { subdivide } from './subdiv';
 import { FEATURE_CURVES } from './blueprint-feature-defs';
-import { panelLineDef, type PanelLineDef } from './panel-line-defs';
+import { LEGACY_DOOR_LINES, panelLineDef, type PanelLineDef } from './panel-line-defs';
 
 export interface BlueprintCurveDef {
   id: string;
@@ -532,12 +532,19 @@ export function normalizeBlueprint(input: unknown): BodyBlueprint | undefined {
   const b = input as Partial<BodyBlueprint> | null;
   if (!b || typeof b !== 'object') return undefined;
   const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
-  const curves: BlueprintCurve[] = (Array.isArray(b.curves) ? b.curves : []).filter((c): c is BlueprintCurve =>
+  // the former panel-line door outlines become the door feature curves (the one door mechanism) unless those exist
+  const rawCurves: BlueprintCurve[] = Array.isArray(b.curves) ? [...b.curves] : [];
+  const rawLines: BlueprintCurve[] = Array.isArray(b.panelLines) ? b.panelLines : [];
+  for (const c of rawLines) {
+    const id = c && LEGACY_DOOR_LINES[c.id];
+    if (id && !rawCurves.some((x) => x?.id === id)) rawCurves.push({ ...c, id, view: 'side' });
+  }
+  const curves: BlueprintCurve[] = rawCurves.filter((c): c is BlueprintCurve =>
     !!c && typeof c.id === 'string' && !!curveDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
   ).map((c) => ({ ...c, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}) })) }));
   const f = b.fit;
   const fit = f && Array.isArray(f.offsets) && f.offsets.length === NS * KH * 3 && f.offsets.every(fin) ? { offsets: f.offsets, strength: fin(f.strength) ? Math.min(1, Math.max(0, f.strength)) : 1 } : undefined;
-  const panelLines: BlueprintCurve[] = (Array.isArray(b.panelLines) ? b.panelLines : []).filter((c): c is BlueprintCurve =>
+  const panelLines: BlueprintCurve[] = rawLines.filter((c): c is BlueprintCurve =>
     !!c && typeof c.id === 'string' && !!panelLineDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
   ).map((c) => ({ id: c.id, view: panelLineDef(c.id)!.view, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}) })), ...(c.visible === false ? { visible: false } : {}) }));
   return { enabled: b.enabled === true, curves, ...(fit ? { fit } : {}), ...(b.live ? { live: true } : {}), ...(panelLines.length ? { panelLines } : {}) };

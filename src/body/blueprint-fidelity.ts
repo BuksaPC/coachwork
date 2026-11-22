@@ -54,7 +54,7 @@ export function builtFeatures(design: CarDesign, sb: ShapeBuild = buildShape(des
   const probe = new Probe({ U, V, pos: sb.base, nrm: sb.grid.nrm, us, vs }, sb.cage.info);
   const userCuts = Array.isArray(design.body.cuts) && design.body.cuts.length ? design.body.cuts : null;
   const l2 = computeLayout2D(probe, userCuts, design.body.blueprint);
-  const cuts = expandCuts(userCuts ?? l2.cuts);
+  const cuts = expandCuts(l2.used);
   const features: BuiltFeatures = { holes: {}, cuts: {}, arches: {} };
   for (const p of l2.panes) {
     const r = p.region as { loops?: [number, number][][] };

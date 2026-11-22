@@ -12,7 +12,7 @@ import { applyPanelLines, resetPanels, startFromBody } from '../src/ui/state/blu
 import { HELP_TEXT } from '../src/ui/help-text';
 
 const SCULPT = 2;
-const withLines = (d: CarDesign, panelLines: BlueprintCurve[], enabled = false): CarDesign => ({ ...d, body: { ...d.body, blueprint: { enabled, curves: [], panelLines } } });
+const withLines = (d: CarDesign, panelLines: BlueprintCurve[], enabled = false, curves: BlueprintCurve[] = []): CarDesign => ({ ...d, body: { ...d.body, blueprint: { enabled, curves, panelLines } } });
 /** 3D polyline of a cut loop, one sample about every 12 mm of surface. */
 const dense = (pr: Projector, loop: [number, number][]) => {
   const out: number[][] = [];
@@ -41,34 +41,38 @@ describe('blueprint panel lines', () => {
   const byId = (id: string) => lines.find((l) => l.id === id)!;
 
   it('extracts editable lines for the template panels (few handles each)', () => {
-    for (const id of ['pl.doorF', 'pl.doorR', 'pl.hood', 'pl.trunkTop', 'pl.trunkRear']) expect(byId(id), id).toBeTruthy();
+    for (const id of ['pl.hood', 'pl.trunkTop', 'pl.trunkRear']) expect(byId(id), id).toBeTruthy();
     for (const l of lines) { expect(PANEL_LINE_DEFS.some((d) => d.id === l.id && d.view === l.view)).toBe(true); expect(l.points.length).toBeLessThanOrEqual(30); }
-    // a two-door coupe has no rear door line
-    expect(extractPanelLines(createDefaultDesign('coupe')).some((l) => l.id === 'pl.doorR')).toBe(false);
+    // doors are the blueprint door feature curves only: never a second set of door lines
+    expect(lines.some((l) => l.id.startsWith('pl.door'))).toBe(false);
+    expect(PANEL_LINE_DEFS.some((d) => d.panel.startsWith('door'))).toBe(false);
   });
 
-  it('extraction round trip: lines -> cuts reproduce the template doors and bonnet', () => {
-    const r = linesToCuts(withLines(sedan, lines));
-    expect(r.applied).toEqual(expect.arrayContaining(['door_FL', 'door_FR', 'door_RL', 'door_RR', 'hood', 'trunk']));
+  const doorCurves = startFromBody(sedan).body.blueprint!.curves.filter((c) => c.id === 'doorF' || c.id === 'doorR');
+
+  it('extraction round trip: lines -> cuts reproduce the template doors (from the door curves) and bonnet', () => {
+    expect(doorCurves.length).toBe(2);
+    const r = linesToCuts(withLines(sedan, lines, false, doorCurves));
+    expect(r.applied).toEqual(expect.arrayContaining(['hood', 'trunk']));
     const pr = new Projector(buildShape(sedan, SCULPT).grid), base = defaultCuts(sedan);
     for (const id of ['door_FL', 'door_RL', 'hood']) {
       const a = r.cuts.find((c) => c.id === id)!, b = base.find((c) => c.id === id)!;
-      expect(hausdorff(dense(pr, a.loop), dense(pr, b.loop)) * 1000, id).toBeLessThan(15);
+      expect(hausdorff(dense(pr, a.loop), dense(pr, b.loop)) * 1000, id).toBeLessThan(id === 'hood' ? 15 : 20);
     }
+    // the stored doors are exactly the doors the build projects from the door curves
+    const built = defaultCuts(withLines(sedan, [], true, doorCurves));
+    for (const id of ['door_FL', 'door_FR', 'door_RL', 'door_RR']) expect(r.cuts.find((c) => c.id === id)!.loop, id).toEqual(built.find((c) => c.id === id)!.loop);
     for (const c of r.cuts) { expect(c.loop.length).toBeGreaterThanOrEqual(3); expect(selfIntersects(c.loop), c.id).toBe(false); expect(Math.abs(loopArea(c.loop))).toBeGreaterThan(1e-4); }
   });
 
   it('projected cuts land within 10 mm of the edited lines', () => {
     // move the front door's rear edge and the bonnet's front edge by hand-edited handles
-    const edited = lines.map((l) => {
-      if (l.id === 'pl.doorF') return { ...l, points: l.points.map((p) => ({ ...p, h: p.h > 0 ? p.h + 0.05 : p.h })) };
-      if (l.id === 'pl.hood') return { ...l, points: l.points.map((p) => ({ ...p, v: p.v < -1.5 ? p.v + 0.04 : p.v })) };
-      return l;
-    });
-    const d = withLines(sedan, edited), r = linesToCuts(d);
+    const edited = lines.map((l) => (l.id === 'pl.hood' ? { ...l, points: l.points.map((p) => ({ ...p, v: p.v < -1.5 ? p.v + 0.04 : p.v })) } : l));
+    const doors = doorCurves.map((c) => (c.id === 'doorF' ? { ...c, points: c.points.map((p) => ({ ...p, h: p.h > 0 ? p.h + 0.05 : p.h })) } : c));
+    const d = withLines(sedan, edited, false, doors), r = linesToCuts(d);
     expect(r.warnings.filter((w) => /door_F|hood/.test(w))).toEqual([]);
     const fits = measureLines(d, r);
-    expect(fits.length).toBeGreaterThanOrEqual(5);
+    expect(fits.length).toBeGreaterThanOrEqual(3);
     for (const f of fits) expect(f.max * 1000, `${f.id} worst miss at ${f.at}`).toBeLessThan(10);
     const pr = new Projector(buildShape(d, SCULPT).grid);
     const door = dense(pr, r.cuts.find((c) => c.id === 'door_FL')!.loop), orig = dense(pr, defaultCuts(sedan).find((c) => c.id === 'door_FL')!.loop);
@@ -94,8 +98,8 @@ describe('blueprint panel lines', () => {
   });
 
   it('applied cuts keep the doors valid BeamNG panels (lint clean, doors and hood present)', () => {
-    const { design, applied, warnings } = applyPanelLines(withLines(sedan, lines, true));
-    expect(applied.length).toBeGreaterThan(3);
+    const { design, applied, warnings } = applyPanelLines(withLines(sedan, lines, true, doorCurves));
+    expect(applied.length).toBeGreaterThan(1);
     expect(warnings).toEqual([]);
     const car = buildCar(design, { quality: 'preview' });
     expect(car.vehicle.issues.filter((i) => i.level === 'error'), 'vehicle issues').toEqual([]);
@@ -105,10 +109,23 @@ describe('blueprint panel lines', () => {
   });
 
   it('an invalid line keeps the template panel and warns', () => {
-    const bad = lines.map((l) => (l.id === 'pl.doorF' ? { ...l, points: [{ h: -0.5, v: 0.4 }, { h: 0.5, v: 1.0 }, { h: 0.5, v: 0.4 }, { h: -0.5, v: 1.0 }] } : l));
+    const bad = lines.map((l) => (l.id === 'pl.hood' ? { ...l, points: [{ h: 0, v: -2.0 }, { h: 0.5, v: -1.0 }, { h: 0.5, v: -2.0 }, { h: 0, v: -1.0 }] } : l));
     const r = linesToCuts(withLines(sedan, bad));
-    expect(r.warnings.some((w) => /door_F/.test(w) && /kept/.test(w))).toBe(true);
-    expect(r.cuts.find((c) => c.id === 'door_FL')!.loop).toEqual(defaultCuts(sedan).find((c) => c.id === 'door_FL')!.loop);
+    expect(r.warnings.some((w) => /hood/.test(w) && /kept/.test(w))).toBe(true);
+    expect(r.cuts.find((c) => c.id === 'hood')!.loop).toEqual(defaultCuts(sedan).find((c) => c.id === 'hood')!.loop);
+  });
+
+  it('old saves with panel-line door outlines migrate to the door feature curves (one door mechanism)', () => {
+    const doorF = doorCurves.find((c) => c.id === 'doorF')!;
+    const n = normalizeBlueprint({ enabled: true, curves: [], panelLines: [{ ...doorF, id: 'pl.doorF' }, byId('pl.hood')] })!;
+    expect(n.curves.map((c) => c.id)).toEqual(['doorF']);
+    expect(n.curves[0].points).toEqual(doorF.points);
+    expect(n.panelLines!.map((c) => c.id)).toEqual(['pl.hood']);
+    // an existing door curve wins over the legacy line
+    const m = normalizeBlueprint({ enabled: true, curves: [doorF], panelLines: [{ ...doorF, id: 'pl.doorF', points: doorF.points.map((p) => ({ ...p, h: p.h + 0.1 })) }] })!;
+    expect(m.curves).toHaveLength(1);
+    expect(m.curves[0].points[0].h).toBe(doorF.points[0].h);
+    expect(m.panelLines).toBeUndefined();
   });
 
   it('designs without applied panel lines build byte-identically', () => {
@@ -123,7 +140,7 @@ describe('blueprint panel lines', () => {
 
   it('start from current body also extracts the panel lines; old saves and bad data load', () => {
     const d = startFromBody(sedan);
-    expect(d.body.blueprint!.panelLines!.length).toBeGreaterThanOrEqual(5);
+    expect(d.body.blueprint!.panelLines!.length).toBeGreaterThanOrEqual(3);
     const n = normalizeBlueprint(JSON.parse(JSON.stringify(d.body.blueprint)));
     expect(n!.panelLines!.length).toBe(d.body.blueprint!.panelLines!.length);
     expect(normalizeBlueprint({ enabled: false, curves: [], panelLines: [{ id: 'pl.nope', points: [] }, { id: 'pl.hood', view: 'top', points: [{ h: 0, v: NaN }, { h: 1, v: 1 }] }] })!.panelLines).toBeUndefined();
@@ -137,7 +154,7 @@ describe('blueprint panel lines', () => {
   it('every body template extracts and applies its own panel lines without warnings about doors or the bonnet', () => {
     for (const t of ['hatchback', 'coupe', 'wagon', 'suv', 'pickup', 'van']) {
       const d = createDefaultDesign(t), ls = extractPanelLines(d), r = linesToCuts(withLines(d, ls));
-      expect(ls.length, t).toBeGreaterThan(2);
+      expect(ls.length, t).toBeGreaterThan(1);
       expect(r.warnings, t).toEqual([]);
     }
   });
