@@ -396,3 +396,20 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .ref-thumb { position: relative; line-height: 0; border: 1px solid var(--line-strong); cursor: crosshair; }
 .ref-thumb img { width: 100%; height: auto; }
 .ref-pin { position: absolute; transform: translate(-50%, -50%); background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 11px; line-height: 1; padding: 3px 5px; border-radius: 50%; pointer-events: none; }
+
+/* Blueprint tab */
+.bp-editor { display: flex; flex-direction: column; gap: 6px; }
+.bp-editor svg { width: 100%; height: 300px; background: var(--surface-1, #14181d); border: 1px solid var(--line-strong); border-radius: 8px; touch-action: none; cursor: grab; }
+.bp-editor svg.calibrating { cursor: crosshair; }
+.bp-curve { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.bp-curve.mirror { opacity: 0.35; stroke-dasharray: 4 3; }
+.bp-hit { fill: none; stroke: transparent; stroke-width: 12; vector-effect: non-scaling-stroke; cursor: copy; }
+.bp-surface { fill: none; stroke: #8a94a3; stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; opacity: 0.7; pointer-events: none; }
+.bp-ground, .bp-axis { stroke: #8a94a3; stroke-width: 1; opacity: 0.35; vector-effect: non-scaling-stroke; pointer-events: none; }
+.bp-handle { fill: #0f1318; stroke-width: 2; vector-effect: non-scaling-stroke; cursor: move; }
+.bp-handle.on { fill: #fff; }
+.bp-grid { stroke: #8a94a3; stroke-width: 1; opacity: 0.12; vector-effect: non-scaling-stroke; }
+.bp-grid.major { opacity: 0.25; }
+.bp-guides circle, .bp-guides rect, .bp-guides line { fill: none; stroke: #8a94a3; stroke-width: 1; stroke-dasharray: 5 3; opacity: 0.7; vector-effect: non-scaling-stroke; }
+.bp-label { fill: #aab3c0; }
+.warn-text { color: #f0b04a; font-size: 12px; }

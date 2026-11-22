@@ -1,0 +1,319 @@
+import { useMemo, useRef, useState } from 'preact/hooks';
+import { BLUEPRINT_CURVES, blueprintBounds, curveDef, insertHandle, moveHandle, removeHandle, sampleCurve, surfaceCurves, toggleCorner } from '../../body/blueprint';
+import type { BlueprintCurve, ReferenceImage, ReferenceView } from '../../core/design';
+import { buildStore, designStore, notify, ui } from '../state/app';
+import { BLUEPRINT_TEMPLATES, startFromTemplate, clearBlueprint, fitDesign, patchBlueprint, patchCurve, setBlueprintEnabled, startFromBody } from '../state/blueprint-ops';
+import { useStore } from '../state/store';
+import { calibrateTwoPoints, targetsWithLength, updateReference } from '../reference/reference';
+import { helpFor } from '../help-text';
+
+const VIEWS: { id: ReferenceView; label: string }[] = [{ id: 'side', label: 'Side' }, { id: 'top', label: 'Top' }, { id: 'front', label: 'Front' }, { id: 'rear', label: 'Rear' }];
+const COLORS = ['#e8b84a', '#5ec2a0', '#6aa7ff', '#f07f6b', '#c58cf0', '#7fd0e8', '#f0c36b', '#9ad66a', '#ff9ec7'];
+
+/** Plane coordinates of a curve handle for a view: sections store world x, the rear view looks along -x. */
+const toPlane = (view: ReferenceView, h: number) => (view === 'rear' ? -h : h);
+const fromPlane = (view: ReferenceView, h: number) => (view === 'rear' ? -h : h);
+
+function Hint({ id }: { id: string }) {
+  const t = helpFor({ id } as never);
+  return t ? <span class="muted" title={`${t.what}${t.typical ? ` Typical: ${t.typical}` : ''}${t.effect ? ` ${t.effect}` : ''}`}> (i)</span> : null;
+}
+
+export function BlueprintTab() {
+  const bp = useStore(designStore.state, (s) => s.design.body.blueprint);
+  const values = useStore(designStore.state, (s) => s.design.body.values);
+  const wheels = useStore(designStore.state, (s) => s.design.wheels);
+  const refs = useStore(designStore.state, (s) => s.design.references) ?? [];
+  const layout = useStore(buildStore, (s) => s.car?.body.layout);
+  const [view, setView] = useState<ReferenceView>('side');
+  const [sel, setSel] = useState<{ id: string; i: number } | null>(null);
+  const [info, setInfo] = useState<string>('');
+  const enabled = !!bp?.enabled;
+
+  const doFit = (key?: string) => {
+    let msg = '';
+    designStore.update((d) => {
+      const r = fitDesign(d);
+      if (r.result) msg = `Fitted ${r.result.constrained} points, worst miss ${(r.result.residual * 1000).toFixed(1)} mm${r.result.fit.strength < 0.999 ? `; eased to ${Math.round(r.result.fit.strength * 100)}% to avoid folds` : ''}.${r.result.warnings.length ? ' ' + r.result.warnings.join(' ') : ''}`;
+      return r.design;
+    }, key);
+    setInfo(msg);
+  };
+
+  return (
+    <div class="stack" data-testid="blueprint-tab">
+      <div class="stack">
+        <span class="field-label">Start from template</span>
+        <div class="row-actions wrap" role="list" aria-label="Curve templates">
+          {BLUEPRINT_TEMPLATES.map((t) => <button class="btn small" role="listitem" key={t.id} data-testid={`bp-template-${t.id}`} title={`Replace the body with a ${t.label} and its editable curves (no images needed)`}
+            onClick={() => { designStore.update((d) => startFromTemplate(d, t.id)); setSel(null); setInfo(`${t.label} curves loaded and fitted.`); }}>{t.label}</button>)}
+        </div>
+      </div>
+      <div class="stack">
+        <span class="field-label">Body driven by<Hint id="blueprint.enabled" /></span>
+        <div class="mode-seg" role="radiogroup" aria-label="Body driven by">
+          <button role="radio" aria-checked={!enabled} class={!enabled ? 'on' : ''} onClick={() => designStore.update((d) => setBlueprintEnabled(d, false))}>Sliders / Sculpt</button>
+          <button role="radio" aria-checked={enabled} class={enabled ? 'on' : ''} onClick={() => { designStore.update((d) => setBlueprintEnabled(d, true)); }}>Blueprint curves</button>
+        </div>
+        {!enabled && <p class="muted">Blueprint is off: the body is built from the sliders, sculpt, morphs and lines exactly as before. Curves are kept but ignored.</p>}
+        {enabled && <p class="muted">Curves shape the body. Sliders still set the starting cage; press Fit again after changing them. Sculpt, morphs and lines apply on top.</p>}
+      </div>
+
+      <div class="row-actions wrap">
+        <button class="btn" title="Measure the current body and turn its main lines into editable curves" onClick={() => { designStore.update((d) => startFromBody(d)); setSel(null); setInfo('Curves measured from the current body.'); }}>Start from current body</button>
+        <button class="btn" onClick={() => ui.patch({ referenceOpen: !ui.get().referenceOpen })}>Reference images…</button>
+        {bp && <button class="btn" onClick={() => { designStore.update((d) => clearBlueprint(d)); setSel(null); }}>Remove blueprint</button>}
+      </div>
+
+      {!bp && <p class="muted">No curves yet. Load blueprint images with Reference images, then Start from current body. Hover the (i) marks for help.</p>}
+
+      {bp && <>
+        <div class="row-actions wrap">
+          <button class="btn primary" data-testid="blueprint-fit" title="Fit the body control cage to the curves" onClick={() => doFit()}>Fit<Hint id="blueprint.fit" /></button>
+          <label class="check"><input type="checkbox" checked={!!bp.live} onChange={(e) => designStore.update((d) => patchBlueprint(d, { live: e.currentTarget.checked }))} />Live fit<Hint id="blueprint.live" /></label>
+          <span class="muted mono" data-testid="blueprint-strength">{bp.fit ? `Fit ${Math.round(bp.fit.strength * 100)}%` : 'Not fitted'}<Hint id="blueprint.strength" /></span>
+        </div>
+        {info && <p class={/held at the limit/.test(info) ? 'warn-text' : 'muted'} role="status" data-testid="blueprint-info">{info}</p>}
+
+        <div class="mode-seg" role="tablist" aria-label="Blueprint view">
+          {VIEWS.map((v) => <button role="tab" aria-selected={view === v.id} class={view === v.id ? 'on' : ''} onClick={() => { setView(v.id); setSel(null); }}>{v.label}</button>)}
+        </div>
+        <Editor view={view} sel={sel} setSel={setSel} onFit={() => doFit('bp:live')} layout={layout} refs={refs} values={values} wheels={wheels} />
+        <CurveList view={view} sel={sel} setSel={setSel} />
+        <Handle sel={sel} setSel={setSel} onFit={() => bp.live && doFit('bp:live')} />
+      </>}
+    </div>
+  );
+}
+
+function CurveList({ view, sel, setSel }: { view: ReferenceView; sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void }) {
+  const bp = useStore(designStore.state, (s) => s.design.body.blueprint)!;
+  const list = bp.curves.filter((c) => c.view === view);
+  return (
+    <div class="stack" role="list" aria-label="Curves in this view">
+      {list.map((c) => {
+        const def = curveDef(c.id)!, ci = BLUEPRINT_CURVES.findIndex((x) => x.id === c.id);
+        return (
+          <label class="check" key={c.id} role="listitem">
+            <input type="checkbox" checked={c.visible !== false} onChange={(e) => designStore.update((d) => patchCurve(d, { ...c, visible: e.currentTarget.checked }))} />
+            <span style={{ color: COLORS[ci % COLORS.length] }}>●</span> {def.label} <span class="muted">{c.points.length} handles{sel?.id === c.id ? ' (selected)' : ''}</span>
+          </label>
+        );
+      })}
+      <p class="muted">Drag handles. Double-click a curve to add a handle; Delete removes the selected one. Scroll to zoom, drag empty space to pan.</p>
+    </div>
+  );
+}
+
+function Handle({ sel, setSel, onFit }: { sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void; onFit(): void }) {
+  const bp = useStore(designStore.state, (s) => s.design.body.blueprint)!;
+  const c = sel && bp.curves.find((x) => x.id === sel.id);
+  const p = c && sel && c.points[sel.i];
+  if (!c || !p || !sel) return null;
+  const set = (n: BlueprintCurve) => { designStore.update((d) => patchCurve(d, n), 'bp:field'); };
+  return (
+    <div class="stack selected-box" data-testid="blueprint-handle">
+      <div class="row-actions wrap">
+        <strong>{curveDef(c.id)?.label} #{sel.i + 1}</strong>
+        <button class={`btn small ${p.corner ? 'on' : ''}`} aria-pressed={!!p.corner} onClick={() => { set(toggleCorner(c, sel.i)); onFit(); }}>{p.corner ? 'Corner' : 'Smooth'}<Hint id="blueprint.corner" /></button>
+        <button class="btn small" disabled={c.points.length <= 3 || sel.i === 0 || sel.i === c.points.length - 1} onClick={() => { set(removeHandle(c, sel.i)); setSel(null); onFit(); }}>Delete</button>
+      </div>
+      <div class="row-actions">
+        {(['h', 'v'] as const).map((k) => <label class="field" key={k}><span>{k === 'h' ? 'Horizontal' : 'Vertical'} (mm)</span>
+          <input class="numeric mono" type="number" step={5} value={Math.round(p[k] * 1000)} onChange={(e) => { const v = +e.currentTarget.value / 1000; if (Number.isFinite(v)) { set(moveHandle(c, sel.i, k === 'h' ? v : p.h, k === 'v' ? v : p.v)); onFit(); designStore.endCoalesce(); } }} /></label>)}
+      </div>
+    </div>
+  );
+}
+
+interface EditorProps { view: ReferenceView; sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void; onFit(): void; layout: unknown; refs: ReferenceImage[]; values: unknown; wheels: unknown }
+
+function Editor({ view, sel, setSel, onFit, refs, values, wheels }: EditorProps) {
+  const bp = useStore(designStore.state, (s) => s.design.body.blueprint)!;
+  const svg = useRef<SVGSVGElement>(null);
+  const layout = useStore(buildStore, (s) => s.car?.body.layout);
+  const bounds = useMemo(() => blueprintBounds(designStore.design), [values, wheels]);
+  const surf = useMemo(() => surfaceCurves(designStore.design), [values, wheels, bp.fit, bp.enabled, bp.curves.length]);
+  const frame = useMemo(() => {
+    const pad = 0.35;
+    if (view === 'side') return { x: bounds.yF - pad, y: -(bounds.zMax + pad), w: bounds.yR - bounds.yF + 2 * pad, h: bounds.zMax + 2 * pad };
+    if (view === 'top') return { x: -bounds.xMax - pad, y: -(bounds.yR + pad), w: 2 * bounds.xMax + 2 * pad, h: bounds.yR - bounds.yF + 2 * pad };
+    return { x: -bounds.xMax - pad, y: -(bounds.zMax + pad), w: 2 * bounds.xMax + 2 * pad, h: bounds.zMax + 2 * pad };
+  }, [view, bounds]);
+  const [vb, setVb] = useState<{ view: ReferenceView; x: number; y: number; w: number; h: number } | null>(null);
+  const box = vb && vb.view === view ? vb : { view, ...frame };
+  const drag = useRef<{ kind: 'handle'; id: string; i: number; last: number } | { kind: 'pan'; x: number; y: number } | null>(null);
+  const [calib, setCalib] = useState<{ id: string; pts: { x: number; y: number }[] } | null>(null);
+  const images = refs.filter((r) => r.view === view && r.visible);
+  const unit = box.w / 600;
+
+  const toSvg = (e: { clientX: number; clientY: number }) => {
+    const el = svg.current!, m = el.getScreenCTM();
+    if (!m) return { x: 0, y: 0 };
+    const pt = el.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const q = pt.matrixTransform(m.inverse());
+    return { x: q.x, y: q.y };
+  };
+  const planeOf = (q: { x: number; y: number }) => ({ h: q.x, v: -q.y });
+  const curvePlane = (c: BlueprintCurve) => c.points.map((p) => ({ ...p, h: toPlane(view, p.h) }));
+  const draw = (c: BlueprintCurve, mirror: boolean) => 'M' + sampleCurve(curvePlane(c).map((p) => (mirror ? { ...p, h: -p.h } : p))).map(([h, v]) => `${h.toFixed(4)},${(-v).toFixed(4)}`).join('L');
+  const mirrored = (c: BlueprintCurve) => curveDef(c.id)?.view !== 'side';
+
+  const place = (c: BlueprintCurve, i: number, q: { x: number; y: number }, commit: boolean) => {
+    const pl = planeOf(q), def = curveDef(c.id)!;
+    // outline curves store (h, v) in the view plane; section curves store world x
+    const h = def.kind === 'section' ? fromPlane(view, pl.h) : pl.h;
+    designStore.update((d) => {
+      const cur = d.body.blueprint?.curves.find((x) => x.id === c.id);
+      return cur ? patchCurve(d, moveHandle(cur, i, h, pl.v)) : d;
+    }, `bp:drag:${c.id}:${i}`);
+    if (bp.live && commit) onFit();
+  };
+
+  const down = (e: PointerEvent) => {
+    const q = toSvg(e);
+    if (calib) {
+      const r = refs.find((x) => x.id === calib.id);
+      if (!r) return;
+      const pl = planeOf(q), fx = r.flipX ? -1 : 1, fy = r.flipY ? -1 : 1;
+      const px = r.width / 2 + (pl.h - r.offset[0]) / (r.scale * fx), py = r.height / 2 + (r.offset[1] - pl.v) / (r.scale * fy);
+      const pts = [...calib.pts, { x: px, y: py }];
+      if (pts.length < 2) { setCalib({ ...calib, pts }); return; }
+      if (!layout) { notify('Waiting for the car to build.', 'error'); setCalib(null); return; }
+      const t = targetsWithLength(r.view, layout, r.view === 'front' ? layout.trackFront : r.view === 'rear' ? layout.trackRear : layout.wheelbase);
+      const c = calibrateTwoPoints(r, pts[0], pts[1], t.a, t.b);
+      if (!c) notify('Click two different points.', 'error');
+      else { designStore.update((d) => updateReference(d, r.id, c)); notify(`Scaled to ${t.lengthLabel.toLowerCase()} ${t.length.toFixed(2)} m.`); }
+      setCalib(null);
+      return;
+    }
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    drag.current = { kind: 'pan', x: e.clientX, y: e.clientY };
+    setSel(null);
+  };
+  const move = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    if (d.kind === 'handle') {
+      const c = bp.curves.find((x) => x.id === d.id);
+      if (!c) return;
+      const now = performance.now(), commit = now - d.last > 90;
+      if (commit) d.last = now;
+      place(c, d.i, toSvg(e), commit);
+    } else {
+      const el = svg.current!.getBoundingClientRect(), k = box.w / el.width;
+      setVb({ ...box, x: box.x - (e.clientX - d.x) * k, y: box.y - (e.clientY - d.y) * k });
+      d.x = e.clientX; d.y = e.clientY;
+    }
+  };
+  const up = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d?.kind === 'handle') { if (bp.live) onFit(); designStore.endCoalesce(); }
+  };
+  const wheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const q = toSvg(e), f = e.deltaY > 0 ? 1.15 : 1 / 1.15;
+    setVb({ view, x: q.x - (q.x - box.x) * f, y: q.y - (q.y - box.y) * f, w: box.w * f, h: box.h * f });
+  };
+  const startHandle = (e: PointerEvent, id: string, i: number) => {
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    drag.current = { kind: 'handle', id, i, last: 0 };
+    setSel({ id, i });
+  };
+  const addAt = (e: MouseEvent, c: BlueprintCurve) => {
+    const pl = planeOf(toSvg(e)), def = curveDef(c.id)!;
+    designStore.update((d) => patchCurve(d, insertHandle(c, def.kind === 'section' ? fromPlane(view, pl.h) : pl.h, pl.v)));
+  };
+  const key = (e: KeyboardEvent) => {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && sel) {
+      const c = bp.curves.find((x) => x.id === sel.id);
+      if (c) { designStore.update((d) => patchCurve(d, removeHandle(c, sel.i))); setSel(null); onFit(); e.preventDefault(); }
+    }
+  };
+  const curves = bp.curves.filter((c) => c.view === view);
+  const sideImg = images.find((r) => r.view === 'side' || r.view === 'top') ?? images[0];
+
+  return (
+    <div class="bp-editor" data-testid="blueprint-editor">
+      <svg ref={svg} class={calib ? 'calibrating' : ''} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} tabIndex={0} role="application" aria-label={`${view} blueprint view`}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel} onKeyDown={key}>
+        {images.map((r) => {
+          const fx = r.flipX ? -1 : 1, fy = r.flipY ? -1 : 1;
+          return <image key={r.id} href={r.dataUrl} width={r.width} height={r.height} opacity={r.opacity} pointer-events="none"
+            transform={`translate(${r.offset[0]} ${-r.offset[1]}) scale(${r.scale * fx} ${r.scale * fy}) translate(${-r.width / 2} ${-r.height / 2})`} />;
+        })}
+        <Grid frame={box} />
+        <Guides view={view} bounds={bounds} layout={layout} />
+        {view === 'side' && <line x1={frame.x} x2={frame.x + frame.w} y1={0} y2={0} class="bp-ground" />}
+        {view !== 'side' && <line x1={0} x2={0} y1={frame.y} y2={frame.y + frame.h} class="bp-axis" />}
+        {curves.map((c) => surf[c.id] && <path key={`s${c.id}`} class="bp-surface" d={'M' + surf[c.id].map(([h, v]) => {
+          const def = curveDef(c.id)!; const hh = def.kind === 'section' ? toPlane(view, h) : h;
+          return `${hh.toFixed(4)},${(-v).toFixed(4)}`;
+        }).join('L')} />)}
+        {curves.map((c) => {
+          const ci = BLUEPRINT_CURVES.findIndex((x) => x.id === c.id), col = COLORS[ci % COLORS.length];
+          if (c.visible === false) return null;
+          return <g key={c.id}>
+            {mirrored(c) && <path d={draw(c, true)} class="bp-curve mirror" stroke={col} />}
+            <path d={draw(c, false)} class="bp-curve" stroke={col} />
+            <path d={draw(c, false)} class="bp-hit" onDblClick={(e) => addAt(e, c)} />
+            {c.points.map((p, i) => {
+              const x = toPlane(view, curveDef(c.id)!.kind === 'section' ? p.h : p.h), y = -p.v, on = sel?.id === c.id && sel.i === i, r = unit * (on ? 5.5 : 4);
+              return p.corner
+                ? <rect key={i} x={x - r} y={y - r} width={2 * r} height={2 * r} class={`bp-handle ${on ? 'on' : ''}`} stroke={col} onPointerDown={(e) => startHandle(e, c.id, i)} />
+                : <circle key={i} cx={x} cy={y} r={r} class={`bp-handle ${on ? 'on' : ''}`} stroke={col} onPointerDown={(e) => startHandle(e, c.id, i)} />;
+            })}
+          </g>;
+        })}
+      </svg>
+      <div class="row-actions wrap">
+        <button class="btn small" onClick={() => setVb(null)}>Reset view</button>
+        {sideImg && (view === 'side' || view === 'top') && <button class={`btn small ${calib ? 'on' : ''}`} title="Click the front then the rear wheel centre in the image" onClick={() => setCalib(calib ? null : { id: sideImg.id, pts: [] })}>{calib ? `Click wheel centre ${calib.pts.length + 1} of 2…` : 'Calibrate by wheelbase'}</button>}
+        {!images.length && <span class="muted">No {view} image: load one with Reference images.</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Plain 0.5 m grid (finer 0.1 m when zoomed in) so the editor works without any reference image. */
+function Grid({ frame }: { frame: { x: number; y: number; w: number; h: number } }) {
+  const step = frame.w < 2 ? 0.1 : 0.5, lines: preact.JSX.Element[] = [];
+  const x0 = Math.floor(frame.x / step) * step, y0 = Math.floor(frame.y / step) * step;
+  for (let x = x0; x <= frame.x + frame.w; x += step) lines.push(<line key={`x${x.toFixed(2)}`} x1={x} x2={x} y1={frame.y} y2={frame.y + frame.h} class={Math.abs(x % 1) < 1e-6 ? 'bp-grid major' : 'bp-grid'} />);
+  for (let y = y0; y <= frame.y + frame.h; y += step) lines.push(<line key={`y${y.toFixed(2)}`} x1={frame.x} x2={frame.x + frame.w} y1={y} y2={y} class={Math.abs(y % 1) < 1e-6 ? 'bp-grid major' : 'bp-grid'} />);
+  return <g pointer-events="none">{lines}</g>;
+}
+
+/** Dimension guides: ground line, wheel circles / axles, wheelbase and overall length / height / width. */
+function Guides({ view, bounds, layout }: { view: ReferenceView; bounds: { yF: number; yR: number; xMax: number; zMax: number }; layout: { wheelbase: number; trackFront: number; trackRear: number; wheelRadiusFront: number; wheelRadiusRear: number } | undefined }) {
+  if (!layout) return null;
+  const wb = layout.wheelbase, mid = (bounds.yF + bounds.yR) / 2, rf = layout.wheelRadiusFront, rr = layout.wheelRadiusRear;
+  // wheel centres sit at +-wheelbase/2 around the layout origin (see calibrationTargets)
+  const label = (x: number, y: number, t: string) => <text x={x} y={y} class="bp-label" font-size={0.07}>{t}</text>;
+  if (view === 'side') {
+    const yF = -wb / 2, yR = wb / 2;
+    return <g pointer-events="none" class="bp-guides">
+      <circle cx={yF} cy={-rf} r={rf} /><circle cx={yR} cy={-rr} r={rr} />
+      <line x1={yF} x2={yR} y1={-rf} y2={-rr} />
+      {label(0, -rf - 0.04, `wheelbase ${wb.toFixed(2)} m`)}
+      {label(bounds.yF, 0.12, `length ${(bounds.yR - bounds.yF).toFixed(2)} m`)}
+      {label(mid, -bounds.zMax - 0.05, `height ${bounds.zMax.toFixed(2)} m`)}
+    </g>;
+  }
+  if (view === 'top') {
+    const wf = layout.trackFront / 2, wr = layout.trackRear / 2;
+    return <g pointer-events="none" class="bp-guides">
+      <rect x={-wf - 0.1} y={-(-wb / 2) - rf} width={0.2} height={2 * rf} /><rect x={wf - 0.1} y={wb / 2 - rf} width={0.2} height={2 * rf} />
+      <rect x={-wr - 0.1} y={-(wb / 2) - rr} width={0.2} height={2 * rr} /><rect x={wr - 0.1} y={-(wb / 2) - rr} width={0.2} height={2 * rr} />
+      {label(-bounds.xMax, -bounds.yF + 0.1, `width ${(2 * bounds.xMax).toFixed(2)} m`)}
+    </g>;
+  }
+  const t = (view === 'front' ? layout.trackFront : layout.trackRear) / 2, r = view === 'front' ? rf : rr;
+  return <g pointer-events="none" class="bp-guides">
+    <rect x={-t - 0.12} y={-2 * r} width={0.24} height={2 * r} /><rect x={t - 0.12} y={-2 * r} width={0.24} height={2 * r} />
+    <line x1={-bounds.xMax} x2={bounds.xMax} y1={0} y2={0} />
+    {label(-bounds.xMax, -bounds.zMax - 0.05, `width ${(2 * bounds.xMax).toFixed(2)} m, height ${bounds.zMax.toFixed(2)} m`)}
+  </g>;
+}

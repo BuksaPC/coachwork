@@ -1,4 +1,5 @@
 import { normalizeLines } from '../body/lines';
+import { normalizeBlueprint } from '../body/blueprint';
 import { normalizeArtwork, normalizePartPaint } from '../parts/paint-design';
 import { prepareBodyPaint, applyPaintMaterials } from '../parts/paint-meshes';
 /**
@@ -143,6 +144,7 @@ export function normalizeDesign(input: unknown): CarDesign {
       cuts: Array.isArray(d.body?.cuts) ? d.body.cuts : [],
       removedPanels: Array.isArray(d.body?.removedPanels) ? d.body.removedPanels.filter((x): x is string => typeof x === 'string') : [],
       holes: Array.isArray(d.body?.holes) ? d.body.holes : [],
+      ...(d.body?.blueprint !== undefined && normalizeBlueprint(d.body.blueprint) ? { blueprint: normalizeBlueprint(d.body.blueprint) } : {}),
       ...(d.body?.lines !== undefined ? { lines: normalizeLines(d.body.lines) } : {}),
       ...(d.body?.selections !== undefined ? { selections: normalizeSelections(d.body.selections) } : {}),
       ...(d.body?.morphs !== undefined ? { morphs: normalizeMorphs(d.body.morphs) } : {})

@@ -11,6 +11,7 @@ import { FixturesTab } from './tabs/FixturesTab';
 import { PanelsTab } from './tabs/PanelsTab';
 import { SummaryTab } from './tabs/SummaryTab';
 import { SculptTab } from './tabs/SculptTab';
+import { BlueprintTab } from './tabs/BlueprintTab';
 import { buildStore, designStore, downloadBlob, notify, requestView, setTab, startApp, TABS, ui, type TabId } from './state/app';
 import { newCar, removeFixture, removeHole, setPanelRemoved } from './state/design-ops';
 import { useStore } from './state/store';
@@ -20,6 +21,7 @@ import './styles.css';
 const TAB_VIEW: Record<TabId, () => preact.JSX.Element> = {
   body: BodyTab,
   sculpt: SculptTab,
+  blueprint: BlueprintTab,
   panels: PanelsTab,
   fixtures: FixturesTab,
   wheels: WheelsTab,
@@ -31,7 +33,7 @@ const TAB_VIEW: Record<TabId, () => preact.JSX.Element> = {
   summary: SummaryTab,
   export: ExportTab
 };
-const WIDE: TabId[] = ['engine', 'drivetrain', 'export', 'fixtures', 'chassis', 'summary'];
+const WIDE: TabId[] = ['blueprint', 'engine', 'drivetrain', 'export', 'fixtures', 'chassis', 'summary'];
 
 export function App() {
   useEffect(() => {

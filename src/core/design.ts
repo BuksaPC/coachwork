@@ -35,6 +35,8 @@ export interface CarDesign {
     morphs?: BodyMorph[];
     /** Editable surface-anchored feature lines; evaluated after sculpt/morphs. */
     lines?: BodyLine[];
+    /** Optional curve-first body: character curves fitted to the control cage (src/body/blueprint.ts). Off/absent = ignored. */
+    blueprint?: BodyBlueprint;
     /** Panel cut lines; empty = the template's default panels. */
     cuts: PanelCut[];
     /** Ids of panels (PanelInfo.id / PanelCut.id, e.g. 'hood', 'door_FL') removed completely: no mesh, no BeamNG part. */
@@ -207,4 +209,40 @@ export interface BodyLine {
   falloff: number;
   mirror: boolean;
   visible: boolean;
+}
+
+/** One handle of a blueprint spline, in the view plane (metres): see VIEW_AXES in src/ui/reference. */
+export interface BlueprintHandle {
+  h: number;
+  v: number;
+  /** Sharp corner instead of a smooth tangent. */
+  corner?: boolean;
+}
+
+export interface BlueprintCurve {
+  /** One of the BLUEPRINT_CURVES ids (side profile top, belt, shoulder, rocker, plan, roof plan, sections). */
+  id: string;
+  view: ReferenceView;
+  /** Cage row the curve governs (outline curves). */
+  row?: number;
+  /** Cage station the curve governs (section curves). */
+  station?: number;
+  points: BlueprintHandle[];
+  visible?: boolean;
+}
+
+export interface BlueprintFit {
+  /** Solved cage offsets for the half cage: (station * KH + row) * 3 -> dx, dy, dz in metres. Replayed by the build. */
+  offsets: number[];
+  /** 0..1 share of the solved offsets applied (reduced when the fit would fold the surface). */
+  strength: number;
+}
+
+export interface BodyBlueprint {
+  /** "Body driven by": false = sliders/sculpt, true = blueprint curves. */
+  enabled: boolean;
+  curves: BlueprintCurve[];
+  fit?: BlueprintFit;
+  /** Refit while handles are dragged. */
+  live?: boolean;
 }

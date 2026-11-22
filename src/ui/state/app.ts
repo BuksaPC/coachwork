@@ -13,6 +13,7 @@ import { DesignStore, Store } from './store';
 export const TABS = [
   { id: 'body', label: 'Body', key: '1' },
   { id: 'sculpt', label: 'Sculpt', key: '2' },
+  { id: 'blueprint', label: 'Blueprint', key: 'b' },
   { id: 'panels', label: 'Panels', key: '3' },
   { id: 'fixtures', label: 'Fixtures', key: '4' },
   { id: 'wheels', label: 'Wheels', key: '5' },

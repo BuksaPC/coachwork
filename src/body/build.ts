@@ -9,6 +9,7 @@ import { constrainTub, tubHalfWidth } from './open-wheel';
 import type { CarDesign, SculptLayer } from '../core/design';
 import { combineSculpt } from './sculpt-layers';
 import { buildCage, KH, NS, RING, type Cage } from './cage';
+import { applyBlueprint } from './blueprint';
 import { bodyPreset } from './params';
 import { subdivide } from './subdiv';
 import { gridFrames, gridNormals, pushClear, type SurfaceGrid } from './grid';
@@ -130,6 +131,7 @@ function offsetsAtLevel(layer: SculptLayer, level: number): Float64Array | null 
 export function buildShape(design: CarDesign, level: number): ShapeBuild {
   const cage = buildCage(design.body.values, design.wheels);
   const warnings = [...cage.info.warnings];
+  applyBlueprint(cage, design.body.blueprint, warnings);
   const sub = subdivide({ U: NS, V: RING, pos: cage.pos, sharpU: cage.sharpU, sharpV: cage.sharpV }, level);
   const { U, V } = sub;
   const base = sub.pos;
