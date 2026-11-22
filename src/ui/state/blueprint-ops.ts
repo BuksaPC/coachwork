@@ -13,24 +13,44 @@ const withBp = (d: CarDesign, bp: BodyBlueprint | undefined): CarDesign => {
 };
 
 let pkgKey = '', pkgVal: PackageFloor[] = [];
+/** Length of one engine floor step along the car (m) and the overlap each step gets on both sides. */
+const FLOOR_STEP = 0.05, FLOOR_SLACK = 0.03, FLOOR_END = 0.12, CAMBER = 0.1;
 /**
- * Packaging limits from the slider body with its engine installed: the profile top stays above the engine's top
- * (plus margin) along the engine's length and above driver head room over the cabin.
+ * Packaging limits from the slider body with its engine installed: the profile top stays above the engine's real top
+ * (plus margin) over the engine's own footprint, and above driver head room over the cabin.
+ *
+ * The engine floor follows the engine's shape: its top height is taken in 5 cm steps along the car, with the engine
+ * as low as the sump clearance allows, at the engine's own position, so the bonnet only needs clearance over the block
+ * where it really sits and the nose ahead of it (and the cowl behind it) can drop.
  */
 export function packageFloors(d: CarDesign): PackageFloor[] {
-  const key = JSON.stringify([d.body.template, d.body.values, d.wheels, d.engines, d.activeEngine]);
+  const key = JSON.stringify([d.body.template, d.body.values, d.wheels, d.engines, d.activeEngine, d.drivetrain?.['engine.orientation']]);
   if (key === pkgKey) return pkgVal;
   const { blueprint: _drop, ...body } = d.body;
   const car = buildCar({ ...d, body, fixtures: [], references: undefined }, { quality: 'preview' });
   const out: PackageFloor[] = [];
   const meshes = car.engineVariants.find((e) => e.id === d.activeEngine)?.meshes ?? [];
-  let y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-  for (const m of meshes) for (let i = 0; i < m.positions.length; i += 3) { y0 = Math.min(y0, m.positions[i + 1]); y1 = Math.max(y1, m.positions[i + 1]); z1 = Math.max(z1, m.positions[i + 2]); z0 = Math.min(z0, m.positions[i + 2]); }
+  let y0 = Infinity, y1 = -Infinity, z0 = Infinity;
+  for (const m of meshes) for (let i = 0; i < m.positions.length; i += 3) { y0 = Math.min(y0, m.positions[i + 1]); y1 = Math.max(y1, m.positions[i + 1]); z0 = Math.min(z0, m.positions[i + 2]); }
   const layout = car.body.surface.layout, bay = layout.engineBay;
-  // The engine is re-placed under the edited bonnet: as low as the sump clearance allows and up to 0.3 m along the bay.
-  // Keep the bonnet above that lowest placement (plus margin) over the whole bay.
-  const lowest = Math.min(bay.min[2], Math.max(0.1, layout.floorZ - 0.03));
-  if (Number.isFinite(z1)) out.push({ y0: Math.min(y0, bay.min[1]) - 0.3, y1: Math.max(y1, bay.max[1]) + 0.3, z: lowest + (z1 - z0) + 0.03, label: 'engine' });
+  if (Number.isFinite(z0) && y1 > y0) {
+    const lowest = Math.min(bay.min[2], Math.max(0.1, layout.floorZ - 0.03));
+    const dy = 0; // where the slider body's placement puts it (placeEngine re-places it under the fitted bonnet)
+    const n = Math.max(1, Math.ceil((y1 - y0) / FLOOR_STEP));
+    const top = new Array<number>(n).fill(-Infinity);
+    for (const m of meshes) for (let i = 0; i < m.positions.length; i += 3) {
+      const k = Math.min(n - 1, Math.floor((m.positions[i + 1] - y0) / FLOOR_STEP));
+      // the floor holds the bonnet's centre line; off-centre the cambered bonnet sits lower, so a block point off the
+      // centre asks for a little more height at the centre
+      const xr = m.positions[i] / 0.5;
+      top[k] = Math.max(top[k], m.positions[i + 2] + CAMBER * xr * xr);
+    }
+    // a step whose few vertices miss the block's top (a gap between parts) takes its neighbours' height
+    const near = top.map((_, k) => Math.max(top[k], top[k - 1] ?? -Infinity, top[k + 1] ?? -Infinity));
+    for (let k = 0; k < n; k++) if (Number.isFinite(near[k]))
+      // the end steps reach a little past the block: the fitted bonnet is smooth and would otherwise sag over its edges
+      out.push({ y0: y0 + dy + k * FLOOR_STEP - FLOOR_SLACK - (k === 0 ? FLOOR_END : 0), y1: y0 + dy + (k + 1) * FLOOR_STEP + FLOOR_SLACK + (k === n - 1 ? FLOOR_END : 0), z: lowest + (near[k] - z0) + 0.03, label: 'engine' });
+  }
   const eye = layout.driverEye;
   out.push({ y0: eye[1] - 0.3, y1: eye[1] + 0.3, z: eye[2] + 0.12, label: 'driver head room' });
   pkgKey = key; pkgVal = out;

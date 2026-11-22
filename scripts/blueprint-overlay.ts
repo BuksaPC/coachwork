@@ -14,6 +14,7 @@ import { overlaySegments } from '../src/body/blueprint-overlay';
 import { blueprintFidelity } from '../src/body/blueprint-fidelity';
 import { sampleAny } from '../src/body/blueprint-features';
 import { curveDef } from '../src/body/blueprint';
+import { denseLine } from '../src/body/panel-lines';
 
 function decodePng(buf: Buffer) {
   let p = 8, w = 0, h = 0, ct = 0, depth = 8, pal: Buffer | null = null;
@@ -66,8 +67,9 @@ const base = file.split('/').pop().replace(/\.coachwork\.json$|\.json$/, '');
 const COL = { silhouette: [220, 30, 30], glass: [30, 90, 230], cut: [230, 120, 0], arch: [200, 0, 160], wheel: [150, 150, 150] };
 for (const ref of design.references ?? []) {
   const img = decodePng(Buffer.from(ref.dataUrl.split(',')[1], 'base64'));
-  const { w, h } = img, rgb = new Uint8Array(img.rgb.length);
-  for (let i = 0; i < rgb.length; i++) rgb[i] = 255 - Math.round((255 - img.rgb[i]) * 0.55); // dim the drawing
+  // PAD=<px> adds a white margin so a body reaching past the drawing's edge stays visible
+  const pad = Number(process.env.PAD ?? 0) | 0, w = img.w + 2 * pad, h = img.h + 2 * pad, rgb = new Uint8Array(w * h * 3).fill(255);
+  for (let y = 0; y < img.h; y++) for (let x = 0; x < img.w * 3; x++) rgb[((y + pad) * w + pad) * 3 + x] = 255 - Math.round((255 - img.rgb[y * img.w * 3 + x]) * 0.55); // dim the drawing
   const fx = ref.flipX ? -1 : 1, fy = ref.flipY ? -1 : 1;
   const px = (hh: number, vv: number) => [w / 2 + (hh - ref.offset[0]) / (ref.scale * fx), h / 2 + (ref.offset[1] - vv) / (ref.scale * fy)];
   const dot = (x: number, y: number, c: number[], r: number) => {
@@ -87,6 +89,12 @@ for (const ref of design.references ?? []) {
     const pl = sampleAny(c).map(([hh, vv]) => (ref.view === 'rear' ? [-hh, vv] : [hh, vv]));
     const mirror = ref.view !== 'side' && curveDef(c.id)?.kind !== 'loop';
     for (const s of mirror ? [1, -1] : [1]) for (let i = 0; i + 1 < pl.length; i++) line(px(pl[i][0] * s, pl[i][1]), px(pl[i + 1][0] * s, pl[i + 1][1]), [0, 170, 60]);
+  }
+  // drawn panel lines (dark green; half lines mirrored across the centre)
+  for (const c of design.body.blueprint?.panelLines ?? []) {
+    if (c.view !== ref.view || c.visible === false) continue;
+    const pl = denseLine(c).map(([hh, vv]) => (ref.view === 'rear' ? [-hh, vv] : [hh, vv]));
+    for (const s of ref.view === 'side' ? [1] : [1, -1]) for (let i = 0; i + 1 < pl.length; i++) line(px(pl[i][0] * s, pl[i][1]), px(pl[i + 1][0] * s, pl[i + 1][1]), [0, 110, 40]);
   }
   for (const s of overlaySegments(design, ref.view)) line(px(...s.a), px(...s.b), COL[s.kind], s.kind === 'wheel' ? 0 : 1);
   const out = join(outDir, `${base}-overlay-${ref.view}.png`);

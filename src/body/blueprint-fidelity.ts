@@ -13,6 +13,8 @@ import { archLip3D, builtFeaturePolyline, loop3D, planEnvelope, resample, sample
 import { buildShape, SCULPT_LEVEL, type ShapeBuild } from './build';
 import { KH, ROW, ST } from './cage';
 import { computeLayout2D, expandCuts, Probe } from './panels';
+import { panelLineDef } from './panel-line-defs';
+import { denseLine } from './panel-lines';
 
 type P2 = [number, number];
 
@@ -96,7 +98,7 @@ function archSpans(sb: ShapeBuild): [number, number][] {
 export function blueprintFidelity(design: CarDesign): CurveFidelity[] {
   const bp = design.body.blueprint;
   if (!bp?.curves.length) return [];
-  const { sb, features } = builtFeatures(design);
+  const { sb, features, cuts } = builtFeatures(design);
   const out: CurveFidelity[] = [];
   const order = new Map(ALL_BLUEPRINT_CURVES.map((d, i) => [d.id, i]));
   for (const c of [...bp.curves].sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99))) {
@@ -112,6 +114,19 @@ export function blueprintFidelity(design: CarDesign): CurveFidelity[] {
     const d = built ? polylineDistance(drawn, built) : { rms: Infinity, max: Infinity, n: drawn.length };
     const rms = d.rms * 1000, max = d.max * 1000;
     out.push({ id: c.id, label: def.label, view: def.view, rms, max, samples: d.n, grade: fidelityGrade(rms) });
+  }
+  // panel lines (bonnet, boot lid, bumpers): the drawn seam against the panel's cut as built, in the line's view
+  for (const c of bp.panelLines ?? []) {
+    const def = panelLineDef(c.id);
+    if (!def || c.visible === false || c.points.length < 2) continue;
+    const loops = cuts.filter((x) => x.id === def.panel || x.id.startsWith(`${def.panel}_`) || x.id === `${def.panel}L`);
+    const plane = (p: [number, number, number]): P2 => (def.view === 'side' ? [p[1], p[2]] : def.view === 'top' ? [p[0], p[1]] : [p[0], p[2]]);
+    const built = loops.map((x) => { const l = loop3D(sb.grid, x.loop as [number, number][]); return [...l, l[0]].map(plane); });
+    const drawn = resample(denseLine(c), 0.005);
+    let s2 = 0, mx = 0;
+    for (const p of drawn) { const dd = Math.min(Infinity, ...built.map((b) => polylineDistance([p], b).max)); s2 += dd * dd; mx = Math.max(mx, dd); }
+    const rms = built.length ? Math.sqrt(s2 / drawn.length) * 1000 : Infinity, max = built.length ? mx * 1000 : Infinity;
+    out.push({ id: c.id, label: def.label, view: def.view, rms, max, samples: drawn.length, grade: fidelityGrade(rms) });
   }
   return out;
 }

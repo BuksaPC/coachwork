@@ -376,6 +376,7 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
       for (let s = 0; s < NS; s++) {
         if (!ok[s] || !inSpan(row, s)) continue;
         if (def.axis === 'x' && (s < 3 || s > NS - 4)) continue; // steep nose / tail caps: x(y) is ill-conditioned there
+        if (c.id === 'sill' && row > ROW.sillBottom && (s < 3 || s > NS - 4)) continue; // above the sill-bottom row the caps are the nose / tail face
         const y = co(s, row, 1);
         const v = evalAt(poly, y, pi);
         if (v === null) continue;
@@ -384,6 +385,16 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
           // packaging floors hold the centre of the bonnet / roof (the two upper rows)
           if (row >= ROW.roofSide) for (const f of floors) if (y >= f.y0 && y <= f.y1 && z < f.z) { z = f.z; hit?.add(f.label); }
           add(s, row, null, z);
+          // The sill line (on the sill-bottom row, or the arch-lip row when a front-view section shows the floor
+          // running out under the sill) carries the arch-lip row above it by the same amount, so the body side bottom rises or
+          // drops with the drawn sill without folding. Between the wheels the floor rows keep the slider floor (the
+          // seats, pedals, tunnel and the engine's sump sit on or above it); ahead of the front wheels and behind the
+          // rear ones nothing mechanical sits that low, so there the whole underside rises with the sill (never drops).
+          if (c.id === 'sill' && row <= ROW.lip) {
+            const dz = z - co(s, row, 2);
+            if (row < ROW.lip) add(s, ROW.lip, null, co(s, ROW.lip, 2) + dz);
+            if (s < ST.fArch0 || s > ST.rArch1) for (let k = 0; k < row; k++) add(s, k, null, Math.max(co(s, k, 2), Math.min(co(s, k, 2) + 0.1, z - 0.004 * (row - k))));
+          }
         } else add(s, row, v, null);
       }
     } else {

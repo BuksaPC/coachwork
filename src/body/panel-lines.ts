@@ -232,9 +232,12 @@ function projectLine(proj: Projector, c: BlueprintCurve, def: PanelLineDef, trac
     uv.push([hit.u, hit.v]); kept.push(m);
     refine(mid, b, depth + 1);
   };
+  // a half line lies on the left (x >= 0, v < 0.5): a hit on the right half is a ray that slipped over a nose / tail
+  // cap, where the v rings meet at the centre
+  const wrongSide = (h: P2, hit: Hit) => !def.closed && def.view !== 'side' && h[0] > 0.003 && hit.v > 0.5 + 1e-6;
   for (const h of drawn) {
     const hit = proj.project(def.view, h[0], h[1]);
-    if (!hit) { miss++; prev = null; continue; }
+    if (!hit || wrongSide(h, hit)) { miss++; prev = null; continue; }
     const cur = { h, hit };
     if (prev) refine(prev, cur, 0);
     uv.push([hit.u, hit.v]); kept.push(h);
