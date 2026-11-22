@@ -2,7 +2,9 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { BLUEPRINT_CURVES, blueprintBounds, curveDef, insertHandle, moveHandle, removeHandle, sampleCurve, surfaceCurves, toggleCorner } from '../../body/blueprint';
 import type { BlueprintCurve, ReferenceImage, ReferenceView } from '../../core/design';
 import { buildStore, designStore, notify, ui } from '../state/app';
-import { BLUEPRINT_TEMPLATES, startFromTemplate, clearBlueprint, fitDesign, patchBlueprint, patchCurve, setBlueprintEnabled, startFromBody } from '../state/blueprint-ops';
+import { PanelLinesBar } from './PanelLinesBar';
+import { PANEL_LINE_DEFS } from '../../body/panel-line-defs';
+import { allCurves, BLUEPRINT_TEMPLATES, startFromTemplate, clearBlueprint, fitDesign, patchBlueprint, patchCurve, setBlueprintEnabled, startFromBody } from '../state/blueprint-ops';
 import { useStore } from '../state/store';
 import { calibrateTwoPoints, targetsWithLength, updateReference } from '../reference/reference';
 import { helpFor } from '../help-text';
@@ -11,6 +13,7 @@ const VIEWS: { id: ReferenceView; label: string }[] = [{ id: 'side', label: 'Sid
 const COLORS = ['#e8b84a', '#5ec2a0', '#6aa7ff', '#f07f6b', '#c58cf0', '#7fd0e8', '#f0c36b', '#9ad66a', '#ff9ec7'];
 
 /** Plane coordinates of a curve handle for a view: sections store world x, the rear view looks along -x. */
+const colorOf = (id: string) => { const i = BLUEPRINT_CURVES.findIndex((x) => x.id === id); return COLORS[(i >= 0 ? i : BLUEPRINT_CURVES.length + PANEL_LINE_DEFS.findIndex((x) => x.id === id)) % COLORS.length]; };
 const toPlane = (view: ReferenceView, h: number) => (view === 'rear' ? -h : h);
 const fromPlane = (view: ReferenceView, h: number) => (view === 'rear' ? -h : h);
 
@@ -80,6 +83,7 @@ export function BlueprintTab() {
         </div>
         <Editor view={view} sel={sel} setSel={setSel} onFit={() => doFit('bp:live')} layout={layout} refs={refs} values={values} wheels={wheels} />
         <CurveList view={view} sel={sel} setSel={setSel} />
+        <PanelLinesBar />
         <Handle sel={sel} setSel={setSel} onFit={() => bp.live && doFit('bp:live')} />
       </>}
     </div>
@@ -88,15 +92,15 @@ export function BlueprintTab() {
 
 function CurveList({ view, sel, setSel }: { view: ReferenceView; sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void }) {
   const bp = useStore(designStore.state, (s) => s.design.body.blueprint)!;
-  const list = bp.curves.filter((c) => c.view === view);
+  const list = allCurves(bp).filter((c) => c.view === view);
   return (
     <div class="stack" role="list" aria-label="Curves in this view">
       {list.map((c) => {
-        const def = curveDef(c.id)!, ci = BLUEPRINT_CURVES.findIndex((x) => x.id === c.id);
+        const def = curveDef(c.id)!;
         return (
           <label class="check" key={c.id} role="listitem">
             <input type="checkbox" checked={c.visible !== false} onChange={(e) => designStore.update((d) => patchCurve(d, { ...c, visible: e.currentTarget.checked }))} />
-            <span style={{ color: COLORS[ci % COLORS.length] }}>●</span> {def.label} <span class="muted">{c.points.length} handles{sel?.id === c.id ? ' (selected)' : ''}</span>
+            <span style={{ color: colorOf(c.id) }}>●</span> {def.label} <span class="muted">{c.points.length} handles{sel?.id === c.id ? ' (selected)' : ''}</span>
           </label>
         );
       })}
@@ -107,7 +111,7 @@ function CurveList({ view, sel, setSel }: { view: ReferenceView; sel: { id: stri
 
 function Handle({ sel, setSel, onFit }: { sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void; onFit(): void }) {
   const bp = useStore(designStore.state, (s) => s.design.body.blueprint)!;
-  const c = sel && bp.curves.find((x) => x.id === sel.id);
+  const c = sel && allCurves(bp).find((x) => x.id === sel.id);
   const p = c && sel && c.points[sel.i];
   if (!c || !p || !sel) return null;
   const set = (n: BlueprintCurve) => { designStore.update((d) => patchCurve(d, n), 'bp:field'); };
@@ -156,15 +160,16 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels }: EditorProps)
   };
   const planeOf = (q: { x: number; y: number }) => ({ h: q.x, v: -q.y });
   const curvePlane = (c: BlueprintCurve) => c.points.map((p) => ({ ...p, h: toPlane(view, p.h) }));
-  const draw = (c: BlueprintCurve, mirror: boolean) => 'M' + sampleCurve(curvePlane(c).map((p) => (mirror ? { ...p, h: -p.h } : p))).map(([h, v]) => `${h.toFixed(4)},${(-v).toFixed(4)}`).join('L');
-  const mirrored = (c: BlueprintCurve) => curveDef(c.id)?.view !== 'side';
+  const closedOf = (c: BlueprintCurve) => { const d = curveDef(c.id); return !!d && 'closed' in d && d.closed; };
+  const draw = (c: BlueprintCurve, mirror: boolean) => 'M' + sampleCurve((closedOf(c) ? [...curvePlane(c), { ...curvePlane(c)[0], corner: true }] : curvePlane(c)).map((p) => (mirror ? { ...p, h: -p.h } : p))).map(([h, v]) => `${h.toFixed(4)},${(-v).toFixed(4)}`).join('L');
+  const mirrored = (c: BlueprintCurve) => { const d = curveDef(c.id); return !!d && d.view !== 'side' && !('closed' in d && d.closed); };
 
   const place = (c: BlueprintCurve, i: number, q: { x: number; y: number }, commit: boolean) => {
     const pl = planeOf(q), def = curveDef(c.id)!;
     // outline curves store (h, v) in the view plane; section curves store world x
     const h = def.kind === 'section' ? fromPlane(view, pl.h) : pl.h;
     designStore.update((d) => {
-      const cur = d.body.blueprint?.curves.find((x) => x.id === c.id);
+      const cur = d.body.blueprint && allCurves(d.body.blueprint).find((x) => x.id === c.id);
       return cur ? patchCurve(d, moveHandle(cur, i, h, pl.v)) : d;
     }, `bp:drag:${c.id}:${i}`);
     if (bp.live && commit) onFit();
@@ -195,7 +200,7 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels }: EditorProps)
     const d = drag.current;
     if (!d) return;
     if (d.kind === 'handle') {
-      const c = bp.curves.find((x) => x.id === d.id);
+      const c = allCurves(bp).find((x) => x.id === d.id);
       if (!c) return;
       const now = performance.now(), commit = now - d.last > 90;
       if (commit) d.last = now;
@@ -228,11 +233,11 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels }: EditorProps)
   };
   const key = (e: KeyboardEvent) => {
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel) {
-      const c = bp.curves.find((x) => x.id === sel.id);
+      const c = allCurves(bp).find((x) => x.id === sel.id);
       if (c) { designStore.update((d) => patchCurve(d, removeHandle(c, sel.i))); setSel(null); onFit(); e.preventDefault(); }
     }
   };
-  const curves = bp.curves.filter((c) => c.view === view);
+  const curves = allCurves(bp).filter((c) => c.view === view);
   const sideImg = images.find((r) => r.view === 'side' || r.view === 'top') ?? images[0];
 
   return (
@@ -253,7 +258,7 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels }: EditorProps)
           return `${hh.toFixed(4)},${(-v).toFixed(4)}`;
         }).join('L')} />)}
         {curves.map((c) => {
-          const ci = BLUEPRINT_CURVES.findIndex((x) => x.id === c.id), col = COLORS[ci % COLORS.length];
+          const col = colorOf(c.id);
           if (c.visible === false) return null;
           return <g key={c.id}>
             {mirrored(c) && <path d={draw(c, true)} class="bp-curve mirror" stroke={col} />}

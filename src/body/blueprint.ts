@@ -11,6 +11,7 @@
 import type { BlueprintCurve, BlueprintFit, BlueprintHandle, BodyBlueprint, CarDesign, ReferenceView } from '../core/design';
 import { buildCage, KH, NS, RING, ROW, ST, type Cage } from './cage';
 import { subdivide } from './subdiv';
+import { panelLineDef, type PanelLineDef } from './panel-line-defs';
 
 export interface BlueprintCurveDef {
   id: string;
@@ -34,7 +35,7 @@ export const BLUEPRINT_CURVES: BlueprintCurveDef[] = [
   { id: 'secM', label: 'Cabin section (half)', view: 'front', kind: 'section', station: 21 },
   { id: 'secR', label: 'Rear section (half)', view: 'rear', kind: 'section', station: 37 }
 ];
-export const curveDef = (id: string) => BLUEPRINT_CURVES.find((c) => c.id === id);
+export const curveDef = (id: string): BlueprintCurveDef | PanelLineDef | undefined => BLUEPRINT_CURVES.find((c) => c.id === id) ?? panelLineDef(id);
 
 type P2 = [number, number];
 const sub2 = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
@@ -260,7 +261,10 @@ export function moveHandle(c: BlueprintCurve, i: number, h: number, v: number): 
   const pts = c.points.map((p) => ({ ...p }));
   if (!pts[i]) return c;
   let nh = h, nv = v;
-  if (def?.kind === 'section') {
+  if (def && 'panel' in def) {
+    // panel lines: free handles; half lines (not the side view) stay on the left of the centre line
+    if (def.view !== 'side') nh = Math.max(0, nh);
+  } else if (def?.kind === 'section') {
     if (i === 0 || i === pts.length - 1) nh = 0;
     else nh = Math.max(0, nh);
   } else {
@@ -492,5 +496,8 @@ export function normalizeBlueprint(input: unknown): BodyBlueprint | undefined {
   ).map((c) => ({ ...c, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}) })) }));
   const f = b.fit;
   const fit = f && Array.isArray(f.offsets) && f.offsets.length === NS * KH * 3 && f.offsets.every(fin) ? { offsets: f.offsets, strength: fin(f.strength) ? Math.min(1, Math.max(0, f.strength)) : 1 } : undefined;
-  return { enabled: b.enabled === true, curves, ...(fit ? { fit } : {}), ...(b.live ? { live: true } : {}) };
+  const panelLines: BlueprintCurve[] = (Array.isArray(b.panelLines) ? b.panelLines : []).filter((c): c is BlueprintCurve =>
+    !!c && typeof c.id === 'string' && !!panelLineDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
+  ).map((c) => ({ id: c.id, view: panelLineDef(c.id)!.view, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}) })), ...(c.visible === false ? { visible: false } : {}) }));
+  return { enabled: b.enabled === true, curves, ...(fit ? { fit } : {}), ...(b.live ? { live: true } : {}), ...(panelLines.length ? { panelLines } : {}) };
 }

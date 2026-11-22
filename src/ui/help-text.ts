@@ -32,6 +32,9 @@ add({
   'blueprint.start': h('Measures the current body and turns its main lines into editable curves, so any preset becomes a curve set.', 'Use it first, then edit the curves.', 'Replaces the existing curves and the stored fit.'),
   'blueprint.corner': h('Makes the selected handle a sharp corner instead of a smooth point on the curve.', 'Use at the windscreen base, bumper edges and the tail.', 'Sharp corners give creased character lines in the fitted surface.'),
   'blueprint.calibrate': h('Click the front and rear wheel centres in the side image to set its scale and position from the wheelbase.', 'Do this once per side image.', 'Moves and scales the reference image only, not the car.'),
+  'blueprint.panelLines': h('Panel-line curves: the shut lines of the doors, bonnet, boot lid and bumpers, drawn in the side, top, front and rear views.', 'Trace them over the reference images, then press Apply panel lines.', 'They do not change the body shape; they only decide where the panel cuts (and BeamNG panel parts) run.'),
+  'blueprint.applyPanelLines': h('Projects the panel-line curves onto the built body (side lines along X, top lines along Z, front and rear lines along Y) and stores them as the design\'s panel cuts.', 'Press it after editing the lines or refitting the body.', 'A panel whose lines do not give a valid closed outline keeps its template cut and a warning says why. Fenders follow the new bumper, door and bonnet lines.'),
+  'blueprint.templatePanels': h('Drops the stored panel cuts so the body uses its template panels again.', 'Use to undo Apply panel lines.', 'The panel-line curves stay editable; apply them again any time.'),
   'blueprint.strength': h('How much of the solved fit is applied. It is lowered automatically when the full fit would fold the surface.', '100% is a clean fit.', 'Below 100% the curves are only partly followed; smooth the curves or make smaller changes.')
 });
 

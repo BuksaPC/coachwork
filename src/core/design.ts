@@ -245,4 +245,9 @@ export interface BodyBlueprint {
   fit?: BlueprintFit;
   /** Refit while handles are dragged. */
   live?: boolean;
+  /**
+   * Panel-line curves (src/body/panel-lines.ts): door / bonnet / boot / bumper seams drawn in the views. Same shape as
+   * `curves` but never read by the fit; "Apply panel lines" projects them onto the body into `design.body.cuts`.
+   */
+  panelLines?: BlueprintCurve[];
 }
