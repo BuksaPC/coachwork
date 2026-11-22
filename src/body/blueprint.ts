@@ -443,7 +443,7 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = []): Bl
     // correcting the cage by the remaining surface error each pass.
     for (let pass = 0; pass < 7; pass++) {
       store(solveField(needX, wx), solveField(needZ, wz), false);
-      const rr = measure(fitted(1), true); if (process.env.BPDBG) console.log("pass", pass, rr.toFixed(4), Math.max(...offsets.map(Math.abs)).toFixed(4));
+      const rr = measure(fitted(1), true);
     }
     store(solveField(needX, wx), solveField(needZ, wz), true);
   }
