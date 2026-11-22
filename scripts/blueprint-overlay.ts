@@ -1,7 +1,8 @@
 // @ts-nocheck -- dev tool; runs under Node (no @types/node in this project)
 /**
- * Blueprint overlay check: draws the BUILT car (silhouette, glass, panel cuts, arch lips, wheels) in red over the
- * design's reference images (dimmed) and the drawn blueprint curves in green, one PNG per view, and prints the
+ * Blueprint overlay check: draws the BUILT car (silhouette, glass, panel cuts, arch lips, wheels) as thin pale lines over the
+ * design's reference images (dimmed) and the drawn blueprint curves in their role colours and line styles (the editor's
+ * legend, src/body/blueprint-roles.ts), one PNG per view, and prints the
  * per-curve fidelity (mm).
  *
  *   node --experimental-transform-types --import ./scripts/body-node.mjs scripts/blueprint-overlay.ts design.coachwork.json [outDir]
@@ -15,6 +16,9 @@ import { blueprintFidelity } from '../src/body/blueprint-fidelity';
 import { sampleAny } from '../src/body/blueprint-features';
 import { curveDef } from '../src/body/blueprint';
 import { denseLine } from '../src/body/panel-lines';
+import { BUILT_STYLE, DASH_PX, roleColor, roleStyle } from '../src/body/blueprint-roles';
+
+const HALO_RGB = [11, 14, 18];
 
 function decodePng(buf: Buffer) {
   let p = 8, w = 0, h = 0, ct = 0, depth = 8, pal: Buffer | null = null;
@@ -64,7 +68,6 @@ const file = process.argv[2], outDir = process.argv[3] ?? 'artifacts';
 mkdirSync(outDir, { recursive: true });
 const design = normalizeDesign(JSON.parse(readFileSync(file, 'utf8')));
 const base = file.split('/').pop().replace(/\.coachwork\.json$|\.json$/, '');
-const COL = { silhouette: [220, 30, 30], glass: [30, 90, 230], cut: [230, 120, 0], arch: [200, 0, 160], wheel: [150, 150, 150] };
 for (const ref of design.references ?? []) {
   const img = decodePng(Buffer.from(ref.dataUrl.split(',')[1], 'base64'));
   // PAD=<px> adds a white margin so a body reaching past the drawing's edge stays visible
@@ -83,20 +86,42 @@ for (const ref of design.references ?? []) {
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2));
     for (let k = 0; k <= n; k++) dot(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n, c, r);
   };
-  // drawn curves (green, thin) under the built lines
+  // Every line is drawn twice: a dark casing first (so pale colours read over the white drawing), then its role colour,
+  // dashed or dotted by the role's line style (src/body/blueprint-roles.ts).
+  const strokes = [];
+  const hexRgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const addStroke = (pts: number[][], color: string, style: string, r: number) => strokes.push({ pts, col: hexRgb(color), dash: DASH_PX[style], r });
   for (const c of design.body.blueprint?.curves ?? []) {
     if (c.view !== ref.view || c.visible === false) continue;
     const pl = sampleAny(c).map(([hh, vv]) => (ref.view === 'rear' ? [-hh, vv] : [hh, vv]));
     const mirror = ref.view !== 'side' && curveDef(c.id)?.kind !== 'loop';
-    for (const s of mirror ? [1, -1] : [1]) for (let i = 0; i + 1 < pl.length; i++) line(px(pl[i][0] * s, pl[i][1]), px(pl[i + 1][0] * s, pl[i + 1][1]), [0, 170, 60]);
+    for (const s of mirror ? [1, -1] : [1]) addStroke(pl.map(([hh, vv]) => px(hh * s, vv)), roleColor(c.id), roleStyle(c.id), 1);
   }
-  // drawn panel lines (dark green; half lines mirrored across the centre)
   for (const c of design.body.blueprint?.panelLines ?? []) {
     if (c.view !== ref.view || c.visible === false) continue;
     const pl = denseLine(c).map(([hh, vv]) => (ref.view === 'rear' ? [-hh, vv] : [hh, vv]));
-    for (const s of ref.view === 'side' ? [1] : [1, -1]) for (let i = 0; i + 1 < pl.length; i++) line(px(pl[i][0] * s, pl[i][1]), px(pl[i + 1][0] * s, pl[i + 1][1]), [0, 110, 40]);
+    for (const s of ref.view === 'side' ? [1] : [1, -1]) addStroke(pl.map(([hh, vv]) => px(hh * s, vv)), roleColor(c.id), roleStyle(c.id), 1);
   }
-  for (const s of overlaySegments(design, ref.view)) line(px(...s.a), px(...s.b), COL[s.kind], s.kind === 'wheel' ? 0 : 1);
+  // built car, thin and pale, in the legend's "Built ..." colours (arch lips in their role colour)
+  const built = new Map();
+  for (const s of overlaySegments(design, ref.view)) {
+    const k = (s.role ?? s.kind) + '|' + s.kind;
+    if (!built.has(k)) built.set(k, { color: s.role ? roleColor(s.role) : BUILT_STYLE[s.kind].color, thick: s.kind === 'wheel' ? 0 : 1, segs: [] });
+    built.get(k).segs.push(s);
+  }
+  const builtStrokes = [];
+  for (const g of built.values()) for (const s of g.segs) builtStrokes.push({ pts: [px(...s.a), px(...s.b)], col: hexRgb(g.color), dash: null, r: g.thick, halo: g.thick + 1 });
+  for (const pass of [0, 1]) for (const st of [...strokes, ...builtStrokes]) {
+    let dist = 0;
+    for (let i = 0; i + 1 < st.pts.length; i++) {
+      const a = st.pts[i], b = st.pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2)), seg = Math.hypot(b[0] - a[0], b[1] - a[1]) / n;
+      for (let k = 0; k <= n; k++) {
+        const on = !st.dash || (dist + k * seg) % (st.dash[0] + st.dash[1]) < st.dash[0];
+        if (pass === 0 || on) dot(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n, pass === 0 ? HALO_RGB : st.col, pass === 0 ? (st.halo ?? st.r + 1) : st.r);
+      }
+      dist += seg * n;
+    }
+  }
   const out = join(outDir, `${base}-overlay-${ref.view}.png`);
   writeFileSync(out, encodePng(w, h, rgb));
   console.log('wrote', out);

@@ -1,10 +1,13 @@
-import { type PackageFloor } from '../../body/blueprint';
+import { outlineRow, type PackageFloor } from '../../body/blueprint';
+import { ROLES, roleInfo, type RoleInfo } from '../../body/blueprint-roles';
+import type { BlueprintHandle, ReferenceView } from '../../core/design';
 import { extractBlueprintFull, solveBlueprint, type BlueprintSolveResult } from '../../body/blueprint-solve';
 import { featureCurvesFrom } from '../../body/blueprint-features';
 import { builtFeatures } from '../../body/blueprint-fidelity';
 import { buildCar } from '../../core/pipeline';
 import { changeBodyType } from './design-ops';
 import type { BlueprintCurve, BodyBlueprint, CarDesign } from '../../core/design';
+import { ALL_BLUEPRINT_CURVES } from '../../body/blueprint';
 import { extractPanelLines, linesToCuts } from '../../body/panel-lines';
 
 const withBp = (d: CarDesign, bp: BodyBlueprint | undefined): CarDesign => {
@@ -143,4 +146,107 @@ export function startFromTemplate(d: CarDesign, id: string): CarDesign {
   const { blueprint: _drop, ...body } = base.body;
   const fresh = startFromBody({ ...base, body });
   return fitDesign(setBlueprintEnabled(fresh, true)).design;
+}
+
+/* ------------------------------------------------------------------ draw a line / change its role */
+
+/** The editor plane's horizontal axis for a view: the rear view looks along -x, so handles hold the negated plane h. */
+export const storedH = (view: ReferenceView, planeH: number) => (view === 'rear' ? -planeH : planeH);
+const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
+
+/**
+ * Turns clicked points (handle coordinates as stored: see storedH) into the handles of a role, the way the extracted
+ * curves of that role look: outlines ordered along the car, half curves on x >= 0 (sections from the centre at the
+ * bottom to the centre at the top), loops closed without repeating the first point, glass edges in build order.
+ */
+export function normalizeLine(role: RoleInfo, input: BlueprintHandle[]): { points?: BlueprintHandle[]; error?: string } {
+  let pts = input.map((p) => ({ h: r5(p.h), v: r5(p.v), ...(p.corner ? { corner: true } : {}) }));
+  const far = (a: BlueprintHandle, b: BlueprintHandle, tol: number) => Math.hypot(a.h - b.h, a.v - b.v) > tol;
+  pts = pts.filter((p, i) => i === 0 || far(p, pts[i - 1], 0.002));
+  if (role.closed && pts.length > 3 && !far(pts[0], pts[pts.length - 1], 0.01)) pts.pop();
+  if (role.half) pts = pts.map((p) => ({ ...p, h: Math.abs(p.h) }));
+  if (role.kind === 'outline') {
+    const k = role.views[0] === 'top' ? 'v' : 'h';
+    pts.sort((a, b) => a[k] - b[k]);
+    pts = pts.filter((p, i) => i === 0 || p[k] - pts[i - 1][k] > 0.005);
+  } else if (role.kind === 'section') {
+    if (pts.length > 1 && pts[0].v > pts[pts.length - 1].v) pts.reverse();
+    pts[0] = { ...pts[0], h: 0 }; pts[pts.length - 1] = { ...pts[pts.length - 1], h: 0 };
+  } else if (role.id === 'wsSide' && pts[0].v > pts[pts.length - 1].v) pts.reverse();
+  else if (role.id === 'rwSide' && pts[0].v < pts[pts.length - 1].v) pts.reverse();
+  else if ((role.id === 'archF' || role.id === 'archR') && pts[0].h > pts[pts.length - 1].h) pts.reverse();
+  if (pts.length < 3) return { error: `A ${role.short.toLowerCase()} needs at least 3 distinct points.` };
+  return { points: pts };
+}
+
+const roleIndex = (id: string) => ROLES.findIndex((r) => r.id === id);
+/** The drawn curve of a role, if any. */
+export const curveOfRole = (bp: BodyBlueprint | undefined, id: string): BlueprintCurve | undefined => (bp ? allCurves(bp).find((c) => c.id === id) : undefined);
+/** Ids of the roles already drawn. */
+export const drawnRoles = (bp: BodyBlueprint | undefined): Set<string> => new Set(bp ? allCurves(bp).map((c) => c.id) : []);
+
+/** Stores a curve in its role's array (replacing the role's existing curve), in role order like extracted blueprints. */
+function putCurve(d: CarDesign, role: RoleInfo, c: BlueprintCurve, drop?: string): CarDesign {
+  const bp = d.body.blueprint!;
+  const keep = (x: BlueprintCurve) => x.id !== role.id && x.id !== drop;
+  const byRole = (a: BlueprintCurve, b: BlueprintCurve) => roleIndex(a.id) - roleIndex(b.id);
+  const curves = bp.curves.filter(keep), lines = (bp.panelLines ?? []).filter(keep);
+  if (role.store === 'curves') curves.push(c); else lines.push(c);
+  curves.sort(byRole); lines.sort(byRole);
+  const { panelLines: _p, ...rest } = bp;
+  return withBp(d, { ...rest, curves, ...(lines.length ? { panelLines: lines } : {}) });
+}
+
+const curveFor = (d: CarDesign, role: RoleInfo, points: BlueprintHandle[], visible = true): BlueprintCurve => {
+  const view = role.views[0];
+  if (role.kind === 'outline') return { id: role.id, view, row: outlineRow(d, role.id), points, visible };
+  if (role.kind === 'section') return { id: role.id, view, station: ALL_STATIONS[role.id], points, visible };
+  return { id: role.id, view, points, visible };
+};
+const ALL_STATIONS: Record<string, number | undefined> = Object.fromEntries(ALL_BLUEPRINT_CURVES.map((def) => [def.id, def.station]));
+
+export interface LineResult { design: CarDesign; error?: string; /** The role already had a curve and `replace` was not set. */ exists?: boolean; replaced?: boolean }
+
+/**
+ * Adds the line drawn in the editor as the curve of `roleId` (points in editor plane coordinates: h across, v up). Stored
+ * exactly like an extracted curve of that role. An existing curve of the role is only replaced with `replace`.
+ */
+export function addDrawnLine(d: CarDesign, roleId: string, planePoints: BlueprintHandle[], view: ReferenceView, replace = false): LineResult {
+  const role = roleInfo(roleId);
+  if (!role) return { design: d, error: `Unknown line type ${roleId}.` };
+  if (!role.views.includes(view)) return { design: d, error: `${role.short} is drawn in the ${role.views.join(' / ')} view, not the ${view} view.` };
+  if (!d.body.blueprint) return { design: d, error: 'Start a blueprint first.' };
+  const had = curveOfRole(d.body.blueprint, roleId);
+  if (had && !replace) return { design: d, exists: true, error: `${role.short} is already drawn.` };
+  const n = normalizeLine(role, planePoints.map((p) => ({ ...p, h: storedH(view, p.h) })));
+  if (!n.points) return { design: d, error: n.error };
+  return { design: putCurve(d, role, curveFor(d, role, n.points, had?.visible !== false)), replaced: !!had };
+}
+
+/**
+ * Changes what a drawn line is, keeping its points. Refused (with a message) when the new role belongs to another view,
+ * when a half curve (mirrored) would become a full outline or the other way round, when a closed outline would become an
+ * open line, or when the points do not suit the role. An open line becomes a closed outline by joining its ends.
+ */
+export function reassignRole(d: CarDesign, curveId: string, roleId: string, replace = false): LineResult {
+  const bp = d.body.blueprint, cur = curveOfRole(bp, curveId), from = roleInfo(curveId), to = roleInfo(roleId);
+  if (!bp || !cur || !from || !to) return { design: d, error: 'Select a line first.' };
+  if (from.id === to.id) return { design: d };
+  if (!to.views.includes(cur.view)) return { design: d, error: `${to.short} is a ${to.views.join(' / ')}-view line; this one is in the ${cur.view} view.` };
+  if (from.half !== to.half) return { design: d, error: from.half ? `${to.short} is a full outline; this line is a half curve mirrored across the centre line.` : `${to.short} is a half curve mirrored across the centre line; this line is a full outline.` };
+  if (from.closed && !to.closed) return { design: d, error: `${to.short} is an open line; this is a closed outline. Draw the line again instead.` };
+  const had = curveOfRole(bp, to.id);
+  if (had && !replace) return { design: d, exists: true, error: `${to.short} is already drawn.` };
+  const n = normalizeLine(to, cur.points);
+  if (!n.points) return { design: d, error: n.error };
+  return { design: putCurve(d, to, curveFor(d, to, n.points, cur.visible !== false), from.id), replaced: !!had };
+}
+
+/** Removes a drawn line. */
+export function deleteCurve(d: CarDesign, id: string): CarDesign {
+  const bp = d.body.blueprint;
+  if (!bp) return d;
+  const lines = (bp.panelLines ?? []).filter((c) => c.id !== id);
+  const { panelLines: _p, ...rest } = bp;
+  return withBp(d, { ...rest, curves: bp.curves.filter((c) => c.id !== id), ...(lines.length ? { panelLines: lines } : {}) });
 }

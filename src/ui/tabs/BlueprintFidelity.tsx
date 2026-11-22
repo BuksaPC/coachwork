@@ -10,6 +10,8 @@ import { designStore } from '../state/app';
 import { addFeatureCurves } from '../state/blueprint-ops';
 import { useStore } from '../state/store';
 import { helpFor } from '../help-text';
+import { BUILT_STYLE, HALO, roleColor } from '../../body/blueprint-roles';
+import { Swatch } from './BlueprintRoles';
 
 const GRADE_COLOR: Record<CurveFidelity['grade'], string> = { good: '#3aa757', fair: '#e0a526', poor: '#d9534f' };
 const mm = (x: number) => (Number.isFinite(x) ? x.toFixed(1) : '–');
@@ -36,7 +38,7 @@ export function BlueprintFidelity() {
         {rows.map((r) => (
           <div role="listitem" key={r.id} class="row-actions" data-grade={r.grade} title={`${r.samples} samples`}>
             <span style={{ color: GRADE_COLOR[r.grade] }}>●</span>
-            <span>{r.label}</span>
+            <Swatch id={r.id} /><span>{r.label}</span>
             <span class="muted mono">{mm(r.rms)} / {mm(r.max)}</span>
           </div>
         ))}
@@ -49,18 +51,30 @@ export function BlueprintFidelity() {
   );
 }
 
-/** Built-car line drawing (silhouette, glass, panel cuts, arch lips) for an editor view, in SVG plane coordinates. */
+/** Built-car line drawing (silhouette, glass, panel cuts, arch lips) for an editor view, in SVG plane coordinates. Thin pale lines
+ * from the role registry (arch lips take their role colour), over a dark casing. */
 export function BuiltOverlay({ view }: { view: ReferenceView }) {
   const design = useStore(designStore.state, (s) => s.design);
-  const [d, setD] = useState('');
+  const [groups, setGroups] = useState<{ key: string; color: string; d: string }[]>([]);
   const key = useMemo(() => [design.body, design.wheels], [design.body, design.wheels]);
   useEffect(() => {
     const t = setTimeout(() => {
       try {
-        setD(overlaySegments(designStore.design, view).map((s) => `M${s.a[0].toFixed(4)},${(-s.a[1]).toFixed(4)}L${s.b[0].toFixed(4)},${(-s.b[1]).toFixed(4)}`).join(''));
-      } catch { setD(''); }
+        const by = new Map<string, { color: string; d: string }>();
+        for (const s of overlaySegments(designStore.design, view)) {
+          const k = s.role ?? s.kind, g = by.get(k) ?? { color: s.role ? roleColor(s.role) : BUILT_STYLE[s.kind].color, d: '' };
+          g.d += `M${s.a[0].toFixed(4)},${(-s.a[1]).toFixed(4)}L${s.b[0].toFixed(4)},${(-s.b[1]).toFixed(4)}`;
+          by.set(k, g);
+        }
+        setGroups([...by].map(([key, g]) => ({ key, ...g })));
+      } catch { setGroups([]); }
     }, 250);
     return () => clearTimeout(t);
   }, [key, view]);
-  return <path d={d} class="bp-built" data-testid="blueprint-built-overlay" pointer-events="none" />;
+  return (
+    <g data-testid="blueprint-built-overlay" class="bp-built" pointer-events="none">
+      {groups.map((g) => <path key={`h${g.key}`} d={g.d} stroke={HALO} class="bp-built-halo" />)}
+      {groups.map((g) => <path key={g.key} d={g.d} stroke={g.color} class="bp-built-line" />)}
+    </g>
+  );
 }

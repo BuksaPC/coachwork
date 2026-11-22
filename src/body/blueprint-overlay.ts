@@ -9,7 +9,7 @@ import { archLip3D, loop3D } from './blueprint-features';
 import { builtFeatures } from './blueprint-fidelity';
 
 type P2 = [number, number];
-export interface OverlaySeg { a: P2; b: P2; kind: 'silhouette' | 'glass' | 'cut' | 'arch' | 'wheel' }
+export interface OverlaySeg { a: P2; b: P2; kind: 'silhouette' | 'glass' | 'cut' | 'arch' | 'wheel'; /** Arch lips: the role (archF / archR) whose colour the line takes. */ role?: string }
 
 const VIEW: Record<ReferenceView, { dir: [number, number, number]; plane: (p: [number, number, number]) => P2 }> = {
   // dir: from the car towards the viewer
@@ -66,14 +66,14 @@ export function overlaySegments(design: CarDesign, view: ReferenceView): Overlay
   const zbuf = depthBuffer(g, view, 0.006);
   const out: OverlaySeg[] = [];
   // 3D segment -> visible 2D pieces (about 1 cm long)
-  const add3 = (a: [number, number, number], b: [number, number, number], kind: OverlaySeg['kind']) => {
+  const add3 = (a: [number, number, number], b: [number, number, number], kind: OverlaySeg['kind'], role?: string) => {
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.01));
     for (let k = 0; k < n; k++) {
       const t0 = k / n, t1 = (k + 1) / n, tm = (t0 + t1) / 2;
       const at = (t: number): [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
       const m = at(tm);
       if (depthOf(dir, m) < zbuf(plane(m)) - 0.02) continue;
-      out.push({ a: plane(at(t0)), b: plane(at(t1)), kind });
+      out.push({ a: plane(at(t0)), b: plane(at(t1)), kind, ...(role ? { role } : {}) });
     }
   };
   // silhouette and folds: edges between quads facing the viewer and quads facing away
@@ -106,7 +106,7 @@ export function overlaySegments(design: CarDesign, view: ReferenceView): Overlay
     const lip = archLip3D(g, id);
     for (const s of [1, -1]) for (let i = 0; i + 1 < lip.length; i++) {
       const a = lip[i], b = lip[i + 1];
-      add3([a[0] * s, a[1], a[2]], [b[0] * s, b[1], b[2]], 'arch');
+      add3([a[0] * s, a[1], a[2]], [b[0] * s, b[1], b[2]], 'arch', id);
     }
   }
   // wheels

@@ -274,6 +274,12 @@ export function extractBlueprint(design: CarDesign): BodyBlueprint {
   return { enabled: false, curves };
 }
 
+/** The cage row an outline curve governs (the plan outline measures the widest row of this design's body). */
+export function outlineRow(design: CarDesign, id: string): number | undefined {
+  const def = BLUEPRINT_CURVES.find((c) => c.id === id);
+  return def?.kind === 'outline' ? def.row ?? widestRow(surfaceOf(design, false).g) : undefined;
+}
+
 /** Where the curves currently sit on the surface (for drawing next to the handles), keyed by curve id. */
 export function surfaceCurves(design: CarDesign): Record<string, P2[]> {
   const { cage, g } = surfaceOf(design, true);
