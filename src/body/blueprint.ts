@@ -95,9 +95,11 @@ const at1 = (g: { pos: Float64Array; U?: number }, s: number, k: number, c: numb
 export function applyOffsets(pos: Float64Array, offsets: ArrayLike<number>, strength: number): void {
   for (let s = 0; s < NS; s++) for (let k = 0; k < KH; k++) {
     const o = (s * KH + k) * 3;
-    const dx = offsets[o] * strength, dy = offsets[o + 1] * strength, dz = offsets[o + 2] * strength;
-    if (!dx && !dy && !dz) continue;
     const l = (s * RING + k) * 3;
+    // Points the slider body puts on the centre line (the nose / tail end caps) must stay there: a sideways offset
+    // would be mirrored to the other half and open a slit down the middle of the face.
+    const dx = Math.abs(pos[l]) < 1e-9 ? 0 : offsets[o] * strength, dy = offsets[o + 1] * strength, dz = offsets[o + 2] * strength;
+    if (!dx && !dy && !dz) continue;
     pos[l] += dx; pos[l + 1] += dy; pos[l + 2] += dz;
     if (k > 0 && k < KH - 1) {
       const r = (s * RING + RING - k) * 3;
