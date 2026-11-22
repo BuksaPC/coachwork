@@ -5,6 +5,7 @@ import { builtFeatures } from '../../body/blueprint-fidelity';
 import { buildCar } from '../../core/pipeline';
 import { changeBodyType } from './design-ops';
 import type { BlueprintCurve, BodyBlueprint, CarDesign } from '../../core/design';
+import { extractPanelLines, linesToCuts } from '../../body/panel-lines';
 
 const withBp = (d: CarDesign, bp: BodyBlueprint | undefined): CarDesign => {
   const { blueprint: _drop, ...body } = d.body;
@@ -50,7 +51,9 @@ export function fitDesign(d: CarDesign): { design: CarDesign; result: BlueprintS
 export function startFromBody(d: CarDesign): CarDesign {
   const fresh = extractBlueprintFull(d);
   const prev = d.body.blueprint;
-  return withBp(d, { ...fresh, enabled: prev?.enabled ?? false, ...(prev?.live ? { live: true } : {}) });
+  let panelLines: BlueprintCurve[] = [];
+  try { panelLines = extractPanelLines(d); } catch { /* panel lines are optional: a body whose panels cannot be read just starts without them */ }
+  return withBp(d, { ...fresh, ...(panelLines.length ? { panelLines } : {}), enabled: prev?.enabled ?? false, ...(prev?.live ? { live: true } : {}) });
 }
 
 /** The per-design switch "Body driven by". Turning Blueprint on creates and fits curves when there are none. */
@@ -65,7 +68,22 @@ export function setBlueprintEnabled(d: CarDesign, on: boolean): CarDesign {
 
 export function patchCurve(d: CarDesign, c: BlueprintCurve): CarDesign {
   const bp = d.body.blueprint;
-  return bp ? withBp(d, { ...bp, curves: bp.curves.map((x) => (x.id === c.id ? c : x)) }) : d;
+  if (!bp) return d;
+  if (bp.panelLines?.some((x) => x.id === c.id)) return withBp(d, { ...bp, panelLines: bp.panelLines.map((x) => (x.id === c.id ? c : x)) });
+  return withBp(d, { ...bp, curves: bp.curves.map((x) => (x.id === c.id ? c : x)) });
+}
+/** Character curves followed by the panel-line curves (what the editor draws). */
+export const allCurves = (bp: BodyBlueprint): BlueprintCurve[] => [...bp.curves, ...(bp.panelLines ?? [])];
+
+/** Projects the panel-line curves onto the body and stores the result as the design's panel cuts. */
+export function applyPanelLines(d: CarDesign): { design: CarDesign; applied: string[]; warnings: string[] } {
+  if (!d.body.blueprint?.panelLines?.length) return { design: d, applied: [], warnings: ['No panel lines to apply.'] };
+  const r = linesToCuts(d);
+  return { design: r.applied.length ? { ...d, body: { ...d.body, cuts: r.cuts } } : d, applied: r.applied, warnings: r.warnings };
+}
+/** Back to the template's own panels (the panel-line curves are kept). */
+export function resetPanels(d: CarDesign): CarDesign {
+  return { ...d, body: { ...d.body, cuts: [] } };
 }
 export function patchBlueprint(d: CarDesign, p: Partial<BodyBlueprint>): CarDesign {
   const bp = d.body.blueprint;
