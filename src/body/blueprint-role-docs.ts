@@ -97,21 +97,21 @@ export const ROLE_DOCS: Record<string, RoleDoc> = {
   dloF: {
     summary: 'Front side window: the closed glass outline in the front door, side view.',
     what: 'Front side window (DLO, daylight opening): the visible glass area of the front door, closed outline bounded by the beltline, A-pillar, roof rail and B-pillar.',
-    where: `In the side view, trace the visible edge of the glass of the front door as a closed loop: start at the lower front corner, follow the belt up the A-pillar and along the roof rail, then down the B-pillar and back along the beltline. It is a closed shape (click the first point again to close it). Use at least 4 points (6 for a rounded shape).`,
+    where: `In the side view, trace the visible edge of the glass of the front door as a closed loop: start at the lower front corner, follow the belt up the A-pillar and along the roof rail, then down the B-pillar and back along the beltline. It is a closed shape (finish with a double-click or Enter; the outline closes itself back to the first point). Use at least 4 points (6 for a rounded shape).`,
     controls: 'Replaces the slider glass opening in the side glass cut of the left side and mirrors it to the right. The window cut and its door glass use this outline. If a front door cut is drawn, the glass is attached to it.',
     tips: ['Trace the glass edge, not the black frame or the door shape.', 'Draw the Beltline first so the glass starts on it.', 'Draw only one side: it is mirrored.']
   },
   dloR: {
     summary: 'Rear side window: the closed glass outline in the rear door, side view.',
     what: 'Rear side window (DLO): the visible glass area of the rear door, closed outline from the B-pillar to the C-pillar.',
-    where: `In the side view, trace the visible edge of the glass of the rear door as a closed loop, starting at the lower front corner at the B-pillar, up the pillar, along the roof rail to the C-pillar and back along the beltline. It is a closed shape (click the first point again to close it). Use at least 4 points. Two-door cars do not need it.`,
+    where: `In the side view, trace the visible edge of the glass of the rear door as a closed loop, starting at the lower front corner at the B-pillar, up the pillar, along the roof rail to the C-pillar and back along the beltline. It is a closed shape (finish with a double-click or Enter; the outline closes itself back to the first point). Use at least 4 points. Two-door cars do not need it.`,
     controls: 'Replaces the rear side glass opening of the left side and mirrors it to the right; attached to the rear door cut if one is drawn.',
     tips: ['Do not include the small quarter window behind it: draw that as its own line.', 'Skip it on two-door cars or coupes.']
   },
   dloQ: {
     summary: 'Quarter window: the small closed glass behind the rear door, side view.',
     what: 'Quarter window (DLO): a small fixed glass behind the last door, in the C-pillar area, closed outline.',
-    where: `In the side view, trace the small glass area behind the rear side window as a closed loop. It is a closed shape (click the first point again to close it). Use at least 3 points. Skip it if the car has no quarter window.`,
+    where: `In the side view, trace the small glass area behind the rear side window as a closed loop. It is a closed shape (finish with a double-click or Enter; the outline closes itself back to the first point). Use at least 3 points. Skip it if the car has no quarter window.`,
     controls: 'Adds an extra glass opening on the left side (mirrored to the right). It does not move any body surface.',
     tips: ['On coupes with a single long window, draw the window as the Front side window instead.']
   },
@@ -132,14 +132,14 @@ export const ROLE_DOCS: Record<string, RoleDoc> = {
   wsFront: {
     summary: 'Windscreen outline seen head-on: the closed glass shape.',
     what: 'Windscreen outline (front): the shape of the windscreen glass seen from the front, a closed outline bounded by the cowl, A-pillars and header.',
-    where: `In the front view, trace the whole visible edge of the windscreen as a closed loop: along the base at the bonnet, up the left A-pillar, across the header, down the right A-pillar and back (the whole width, not a half). It is a closed shape (click the first point again to close it). Use at least 4 points.`,
+    where: `In the front view, trace the whole visible edge of the windscreen as a closed loop: along the base at the bonnet, up the left A-pillar, across the header, down the right A-pillar and back (the whole width, not a half). It is a closed shape (finish with a double-click or Enter; the outline closes itself back to the first point). Use at least 4 points.`,
     controls: 'Replaces the windscreen glass opening with this outline, projected onto the body. The loop starts at the windscreen base station, so a base drawn low does not land on the bonnet. The side line Windscreen (side) places the pins.',
     tips: ['Trace the glass, not the black frit or the rubber seal.', 'The side and front views often disagree by 1-2 cm; the glass follows the front view.']
   },
   rwRear: {
     summary: 'Rear window outline seen from behind: the closed glass shape.',
     what: 'Rear window outline (rear): the shape of the rear window glass seen from behind, a closed outline bounded by the roof, C-pillars and boot or tailgate.',
-    where: `In the rear view, trace the whole visible edge of the rear window as a closed loop (the whole width, not a half). It is a closed shape (click the first point again to close it). Use at least 4 points.`,
+    where: `In the rear view, trace the whole visible edge of the rear window as a closed loop (the whole width, not a half). It is a closed shape (finish with a double-click or Enter; the outline closes itself back to the first point). Use at least 4 points.`,
     controls: 'Replaces the rear window glass opening with this outline, projected onto the body. The side line Rear window (side) places the roof end and deck start.',
     tips: ['The side and rear views often disagree by 1-2 cm; the glass follows the rear view.', 'Do not trace the rear wiper or the spoiler.']
   },
@@ -160,14 +160,14 @@ export const ROLE_DOCS: Record<string, RoleDoc> = {
   doorF: {
     summary: 'Front door cut: the closed shut line around the front door, side view.',
     what: 'Front door cut: the shut line (the panel gap) around the front door, a closed outline.',
-    where: `In the side view, trace the panel gap around the front door as a closed loop: start at the front top corner by the A-pillar, follow the door top, rear edge, bottom edge and front edge back to the start. It is a closed shape (click the first point again to close it). Use at least 4 points (6 for rounded corners). Do not include the handle or mirror.`,
+    where: `In the side view, trace the panel gap around the front door as a closed loop: start at the front top corner by the A-pillar, follow the door top, rear edge, bottom edge and front edge back to the start. It is a closed shape (finish with a double-click or Enter; the outline closes itself back to the first point). Use at least 4 points (6 for rounded corners). Do not include the handle or mirror.`,
     controls: 'Cuts the front door panel on the left side (mirrored to the right). The front fender follows the door front edge, so the panels keep meeting, and the front side window is attached to this door. It is the single door mechanism (there is no separate door seam line).',
     tips: ['Do not trace the door handle or mirror.', 'Draw the door front edge straight: the fender rear edge follows it.', 'Draw one side only: it is mirrored.']
   },
   doorR: {
     summary: 'Rear door cut: the closed shut line around the rear door, side view.',
     what: 'Rear door cut: the shut line (the panel gap) around the rear door, a closed outline.',
-    where: `In the side view, trace the panel gap around the rear door as a closed loop, starting at the front top corner by the B-pillar. It is a closed shape (click the first point again to close it). Use at least 4 points. Two-door cars do not need it.`,
+    where: `In the side view, trace the panel gap around the rear door as a closed loop, starting at the front top corner by the B-pillar. It is a closed shape (finish with a double-click or Enter; the outline closes itself back to the first point). Use at least 4 points. Two-door cars do not need it.`,
     controls: 'Cuts the rear door panel on the left side (mirrored to the right) and attaches the rear side window to it.',
     tips: ['Skip it on coupes and two-door cars.', 'Do not trace the door handle or the fuel flap.']
   },
