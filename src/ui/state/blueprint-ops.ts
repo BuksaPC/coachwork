@@ -26,7 +26,7 @@ export function packageFloors(d: CarDesign): PackageFloor[] {
   // The engine is re-placed under the edited bonnet: as low as the sump clearance allows and up to 0.3 m along the bay.
   // Keep the bonnet above that lowest placement (plus margin) over the whole bay.
   const lowest = Math.min(bay.min[2], Math.max(0.1, layout.floorZ - 0.03));
-  if (Number.isFinite(z1)) out.push({ y0: Math.min(y0, bay.min[1]) - 0.3, y1: Math.max(y1, bay.max[1]) + 0.3, z: lowest + (z1 - z0) + 0.008, label: 'engine' });
+  if (Number.isFinite(z1)) out.push({ y0: Math.min(y0, bay.min[1]) - 0.3, y1: Math.max(y1, bay.max[1]) + 0.3, z: lowest + (z1 - z0) + 0.03, label: 'engine' });
   const eye = layout.driverEye;
   out.push({ y0: eye[1] - 0.3, y1: eye[1] + 0.3, z: eye[2] + 0.12, label: 'driver head room' });
   pkgKey = key; pkgVal = out;
@@ -77,7 +77,9 @@ export const BLUEPRINT_TEMPLATES: { id: string; label: string }[] = [
 
 /** Start a car from scratch: the body preset's character curves, fitted and switched on. No reference image needed. */
 export function startFromTemplate(d: CarDesign, id: string): CarDesign {
-  const base = changeBodyType(d, id);
+  const changed = changeBodyType(d, id);
+  // Like choosing a body type; additionally a still-default title ("Untitled Coupe") follows the new body style.
+  const base = d.meta.name === `Untitled ${d.meta.bodyStyle}` ? { ...changed, meta: { ...changed.meta, name: `Untitled ${changed.meta.bodyStyle}` } } : changed;
   const { blueprint: _drop, ...body } = base.body;
   const fresh = startFromBody({ ...base, body });
   return fitDesign(setBlueprintEnabled(fresh, true)).design;

@@ -65,7 +65,7 @@ export function BlueprintTab() {
         {bp && <button class="btn" onClick={() => { designStore.update((d) => clearBlueprint(d)); setSel(null); }}>Remove blueprint</button>}
       </div>
 
-      {!bp && <p class="muted">No curves yet. Load blueprint images with Reference images, then Start from current body. Hover the (i) marks for help.</p>}
+      {!bp && <p class="muted">No curves yet. Pick a template above to start from editable curves, or (optionally) load blueprint images with Reference images and use Start from current body. Hover the (i) marks for help.</p>}
 
       {bp && <>
         <div class="row-actions wrap">

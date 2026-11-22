@@ -43,7 +43,8 @@ describe('blueprint mode', () => {
     const a = buildShape(coupe, 2).grid.pos, b = buildShape(design, 2).grid.pos;
     let max = 0;
     for (let i = 0; i < a.length; i++) max = Math.max(max, Math.abs(a[i] - b[i]));
-    expect(max).toBeLessThan(0.035);
+    // relaxed from 0.035: the simplified (6-12 handle) curves match the slider body to ~1-2.5 cm instead of ~0.5 cm
+    expect(max).toBeLessThan(0.04);
   });
 
   it('round trip: curves of a sedan fitted onto the coupe cage reproduce the sedan outlines', () => {
@@ -167,4 +168,14 @@ describe('blueprint mode', () => {
       expect(eng.length).toBeGreaterThan(0);
     }
   });
+
+  it('every template on a default design builds without an engine-fit warning and renames the default title', () => {
+    for (const t of BLUEPRINT_TEMPLATES) {
+      const d = startFromTemplate(createDefaultDesign('coupe'), t.id);
+      expect(buildCar(d, { quality: 'preview' }).warnings.filter((w) => /fit|taller/i.test(w)), t.id).toEqual([]);
+      expect(d.meta.bodyStyle).toBe(d.meta.name.replace('Untitled ', ''));
+      for (const c of d.body.blueprint!.curves) expect(c.points.length, `${t.id}/${c.id}`).toBeLessThanOrEqual(16);
+      expect(d.body.blueprint!.curves[0].points.length, t.id).toBeLessThanOrEqual(12);
+    }
+  }, 300000);
 });

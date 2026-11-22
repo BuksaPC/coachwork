@@ -130,7 +130,7 @@ function dpIndices(pts: P2[], tol: number): number[] {
 
 const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
 
-function handlesFor(pts: P2[], section: boolean): BlueprintHandle[] {
+function handlesFor(pts: P2[], section: boolean, tol = 0.01): BlueprintHandle[] {
   const maxDev = (hs: BlueprintHandle[]) => {
     const poly = sampleCurve(hs);
     let m = 0;
@@ -141,20 +141,35 @@ function handlesFor(pts: P2[], section: boolean): BlueprintHandle[] {
     }
     return m;
   };
-  let tol = 0.02, hs: BlueprintHandle[] = [];
-  for (let it = 0; it < 7; it++, tol *= 0.6) {
-    const idx = dpIndices(pts, tol);
-    hs = idx.map((i, j) => {
-      const h: BlueprintHandle = { h: r5(pts[i][0]), v: r5(pts[i][1]) };
-      if (j > 0 && j < idx.length - 1) {
-        const a = sub2(pts[i], pts[idx[j - 1]]), b = sub2(pts[idx[j + 1]], pts[i]);
-        const c = (a[0] * b[0] + a[1] * b[1]) / ((Math.hypot(...a) * Math.hypot(...b)) || 1);
-        if (c < 0.5) h.corner = true;
-      }
-      return h;
-    });
-    if (section) { hs[0].h = 0; hs[hs.length - 1].h = 0; }
-    if (maxDev(hs) < 0.01 || hs.length >= 24) break;
+  // Dense start: Ramer-Douglas-Peucker at a tight tolerance, with corner flags where the measured tangent turns sharply
+  // (tangents taken ~5 cm either side so surface noise does not read as a corner).
+  const idx = dpIndices(pts, 0.003);
+  const arc = [0];
+  for (let i = 1; i < pts.length; i++) arc.push(arc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const turnCos = (i: number) => {
+    let a = i, b = i;
+    while (a > 0 && arc[i] - arc[a] < 0.04) a--;
+    while (b < pts.length - 1 && arc[b] - arc[i] < 0.04) b++;
+    const u = sub2(pts[i], pts[a]), w = sub2(pts[b], pts[i]);
+    return (u[0] * w[0] + u[1] * w[1]) / ((Math.hypot(...u) * Math.hypot(...w)) || 1);
+  };
+  let hs: BlueprintHandle[] = idx.map((i, j) => {
+    const h: BlueprintHandle = { h: r5(pts[i][0]), v: r5(pts[i][1]) };
+    if (j > 0 && j < idx.length - 1 && turnCos(i) < 0.9) h.corner = true;
+    return h;
+  });
+  if (section) { hs[0].h = 0; hs[hs.length - 1].h = 0; }
+  // Prune greedily: drop the handle whose removal moves the curve least, while the whole curve stays within 1 cm.
+  const TOL = tol;
+  for (;;) {
+    let best = -1, bd = Infinity;
+    for (let j = 1; j < hs.length - 1; j++) {
+      if (hs.length <= 3) continue;
+      const d = maxDev(hs.filter((_, k) => k !== j));
+      if (d < bd) { bd = d; best = j; }
+    }
+    if (best < 0 || bd > TOL) break;
+    hs = hs.filter((_, k) => k !== best);
   }
   return hs;
 }
@@ -221,7 +236,7 @@ export function extractBlueprint(design: CarDesign): BodyBlueprint {
     const pts = surfacePoints(cage, g, def, row, def.station);
     curves.push({
       id: def.id, view: def.view, ...(def.kind === 'outline' ? { row } : { station: def.station }),
-      points: handlesFor(pts, def.kind === 'section'), visible: true
+      points: handlesFor(pts, def.kind === 'section', def.id === 'top' ? 0.012 : def.kind === 'section' ? 0.025 : def.id === 'rocker' ? 0.03 : def.view === 'top' ? 0.02 : 0.016), visible: true
     });
   }
   return { enabled: false, curves };
