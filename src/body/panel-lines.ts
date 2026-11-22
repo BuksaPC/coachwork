@@ -256,6 +256,12 @@ const rectOf = (l: UV[]) => ({ u0: Math.min(...l.map((p) => p[0])), u1: Math.max
 function halfChain(chains: Chain[]): UV[] {
   const out: UV[] = [];
   for (const c of chains) out.push(...c.uv);
+  // drop single-sample spikes along the car (a ray that slid onto a nose / tail cap between two good hits)
+  for (let pass = 0; pass < 4; pass++) {
+    const keep = out.filter((p, i) => i === 0 || i === out.length - 1 || (p[0] <= Math.max(out[i - 1][0], out[i + 1][0]) + 0.0015 && p[0] >= Math.min(out[i - 1][0], out[i + 1][0]) - 0.0015));
+    if (keep.length === out.length) break;
+    out.splice(0, out.length, ...keep);
+  }
   return dedupe(out, 1e-5);
 }
 const mirrorClosed = (half: UV[], centreEnds: boolean): UV[] => {
@@ -331,6 +337,9 @@ export function linesToCuts(design: CarDesign, lines: BlueprintCurve[] | undefin
     const chains = chainsOf(panel);
     const bad = chains.find((c) => !c.ok);
     if (bad) { warn(panel, bad.why!); continue; }
+    // the front / rear view part lies on the nose / tail face: it only runs further toward the end of the car
+    // (near the centre the cap's rings bunch up and the hits wobble back and forth by fractions of a millimetre)
+    for (const ch of chains.slice(1)) for (let i = 1; i < ch.uv.length; i++) ch.uv[i] = [rear ? Math.max(ch.uv[i][0], ch.uv[i - 1][0]) : Math.min(ch.uv[i][0], ch.uv[i - 1][0]), ch.uv[i][1]];
     const half = halfChain(chains);
     if (half.length < 3) { warn(panel, 'too few points'); continue; }
     const first = half[0];
