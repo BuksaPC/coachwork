@@ -220,11 +220,13 @@ function projectLine(proj: Projector, c: BlueprintCurve, def: PanelLineDef, trac
   // surface), project the drawn midpoint too, down to ~1.5 mm.
   const refine = (a: { h: P2; hit: Hit }, b: { h: P2; hit: Hit }, depth: number) => {
     if (depth > 4) return;
-    const m: P2 = [(a.h[0] + b.h[0]) / 2, (a.h[1] + b.h[1]) / 2], hit = proj.project(def.view, m[0], m[1]);
+    const m: P2 = [(a.h[0] + b.h[0]) / 2, (a.h[1] + b.h[1]) / 2], hit = side(m, proj.project(def.view, m[0], m[1]));
     if (!hit) return;
     const mu = (a.hit.u + b.hit.u) / 2, mv = (a.hit.v + b.hit.v) / 2;
     // a jump in (u, v) is a crease / fold the ray passes over: do not chase it
     if (Math.hypot(hit.u - mu, hit.v - mv) > 0.35 * Math.hypot(a.hit.u - b.hit.u, a.hit.v - b.hit.v) + 0.001) return;
+    // nor a midpoint beyond both ends along the car (the ray slid onto a nose / tail cap)
+    if (hit.u < Math.min(a.hit.u, b.hit.u) - 0.001 || hit.u > Math.max(a.hit.u, b.hit.u) + 0.001) return;
     const chord = worldToPlane(def.view, proj.pointAt(mu, mv));
     if (Math.hypot(chord[0] - m[0], chord[1] - m[1]) < 0.0015) return;
     const mid = { h: m, hit };
@@ -233,11 +235,11 @@ function projectLine(proj: Projector, c: BlueprintCurve, def: PanelLineDef, trac
     refine(mid, b, depth + 1);
   };
   // a half line lies on the left (x >= 0, v < 0.5): a hit on the right half is a ray that slipped over a nose / tail
-  // cap, where the v rings meet at the centre
-  const wrongSide = (h: P2, hit: Hit) => !def.closed && def.view !== 'side' && h[0] > 0.003 && hit.v > 0.5 + 1e-6;
+  // cap, where the v rings meet at the centre; the body is symmetric, so take the mirrored hit
+  const side = (h: P2, hit: Hit | null): Hit | null => (hit && !def.closed && def.view !== 'side' && h[0] > 0.003 && hit.v > 0.5 ? { ...hit, v: 1 - hit.v, p: [-hit.p[0], hit.p[1], hit.p[2]] } : hit);
   for (const h of drawn) {
-    const hit = proj.project(def.view, h[0], h[1]);
-    if (!hit || wrongSide(h, hit)) { miss++; prev = null; continue; }
+    const hit = side(h, proj.project(def.view, h[0], h[1]));
+    if (!hit) { miss++; prev = null; continue; }
     const cur = { h, hit };
     if (prev) refine(prev, cur, 0);
     uv.push([hit.u, hit.v]); kept.push(h);

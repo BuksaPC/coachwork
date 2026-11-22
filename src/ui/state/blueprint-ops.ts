@@ -35,7 +35,14 @@ export function packageFloors(d: CarDesign): PackageFloor[] {
   const layout = car.body.surface.layout, bay = layout.engineBay;
   if (Number.isFinite(z0) && y1 > y0) {
     const lowest = Math.min(bay.min[2], Math.max(0.1, layout.floorZ - 0.03));
-    const dy = 0; // where the slider body's placement puts it (placeEngine re-places it under the fitted bonnet)
+    // placeEngine takes the first position that fits, scanning from the nose: on the slider body a short transverse
+    // engine often lands far forward, ahead of the front axle. Hold the bonnet over it centred in its bay instead (it
+    // slides back there once the nose drops), never past the firewall. Longitudinal engines stay where they are.
+    const toCabin = Math.sign((layout.cabin.min[1] + layout.cabin.max[1]) / 2 - (bay.min[1] + bay.max[1]) / 2) || 1;
+    const fw = layout.firewallY ?? (toCabin > 0 ? bay.max[1] : bay.min[1]);
+    const room = Math.max(0, toCabin > 0 ? fw - 0.005 - y1 : y0 - (fw + 0.005));
+    const want = toCabin * ((bay.min[1] + bay.max[1]) / 2 - (y0 + y1) / 2);
+    const dy = d.drivetrain?.['engine.orientation'] !== 'transverse' ? 0 : toCabin * Math.min(room, Math.max(0, Math.floor(want / 0.05 + 1e-6) * 0.05));
     const n = Math.max(1, Math.ceil((y1 - y0) / FLOOR_STEP));
     const top = new Array<number>(n).fill(-Infinity);
     for (const m of meshes) for (let i = 0; i < m.positions.length; i += 3) {
