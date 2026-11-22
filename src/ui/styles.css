@@ -441,3 +441,22 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .bp-guides circle, .bp-guides rect, .bp-guides line { fill: none; stroke: #8a94a3; stroke-width: 1; stroke-dasharray: 5 3; opacity: 0.7; vector-effect: non-scaling-stroke; }
 .bp-label { fill: #aab3c0; }
 .warn-text { color: #f0b04a; font-size: 12px; }
+
+/* Blueprint role descriptions */
+.bp-legend-entry { display: inline-flex; align-items: center; gap: 2px; }
+.bp-info-btn { font: inherit; font-size: 0.72em; font-style: italic; width: 1.5em; height: 1.5em; line-height: 1; padding: 0; border-radius: 50%; border: 1px solid var(--line-strong); background: transparent; color: inherit; opacity: 0.75; cursor: pointer; }
+.bp-info-btn:hover, .bp-info-btn[aria-expanded="true"] { opacity: 1; }
+.role-desc p { margin: 0 0 6px; line-height: 1.4; }
+.role-desc ul { margin: 2px 0 0; padding-left: 1.2em; }
+.role-desc-inline, .role-desc-panel { border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 10px; margin-top: 4px; font-size: 0.92em; }
+.role-desc-inline > strong { display: block; margin-bottom: 4px; }
+.role-desc-panel > summary { cursor: pointer; font-weight: 600; }
+.bp-pick-list { display: flex; flex-direction: column; gap: 2px; }
+.bp-pick-list .bp-legend-item { display: flex; align-items: center; gap: 6px; text-align: left; width: 100%; }
+.bp-pick-name { white-space: nowrap; font-weight: 600; }
+.bp-pick-sum { font-size: 0.85em; font-weight: 400; }
+.bp-missing-list { display: flex; flex-direction: column; gap: 4px; }
+.bp-missing-item { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.bp-link-btn { font: inherit; font-size: 0.85em; background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; }
+[data-testid="blueprint-role-select"] { max-width: 100%; width: 100%; text-overflow: ellipsis; }
+.selected-box .field:has([data-testid="blueprint-role-select"]) { min-width: 0; flex: 1 1 14em; }

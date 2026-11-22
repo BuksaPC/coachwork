@@ -12,6 +12,8 @@
 import type { ReferenceView } from '../core/design';
 import { ALL_BLUEPRINT_CURVES } from './blueprint';
 import { PANEL_LINE_DEFS } from './panel-line-defs';
+import { ROLE_DOCS, type RoleDoc } from './blueprint-role-docs';
+export type { RoleDoc };
 
 export type RoleCategory = 'body' | 'glass' | 'seams' | 'arches' | 'openings';
 export type LineStyle = 'solid' | 'dashed' | 'dotted';
@@ -36,6 +38,8 @@ export interface RoleInfo {
   style: LineStyle;
   /** Half curve: handles hold x >= 0 and the editor mirrors them across the centre line. */
   half: boolean;
+  /** What / where / controls / tips text (blueprint-role-docs.ts). */
+  doc: RoleDoc;
 }
 
 export const CATEGORIES: { id: RoleCategory; label: string; family: string }[] = [
@@ -86,11 +90,11 @@ function build(): RoleInfo[] {
   const out: RoleInfo[] = [];
   for (const d of ALL_BLUEPRINT_CURVES) {
     const [category, short, color, style] = SPEC[d.id];
-    out.push({ id: d.id, label: d.label, short, category, views: [d.view], closed: d.kind === 'loop', kind: d.kind, store: 'curves', color, style, half: d.view !== 'side' && d.kind !== 'loop' && d.kind !== 'line' });
+    out.push({ id: d.id, label: d.label, short, category, views: [d.view], closed: d.kind === 'loop', kind: d.kind, store: 'curves', color, style, half: d.view !== 'side' && d.kind !== 'loop' && d.kind !== 'line', doc: ROLE_DOCS[d.id] });
   }
   for (const d of PANEL_LINE_DEFS) {
     const [category, short, color, style] = SPEC[d.id];
-    out.push({ id: d.id, label: d.label, short, category, views: [d.view], closed: d.closed, kind: 'panel', store: 'panelLines', color, style, half: d.view !== 'side' && !d.closed });
+    out.push({ id: d.id, label: d.label, short, category, views: [d.view], closed: d.closed, kind: 'panel', store: 'panelLines', color, style, half: d.view !== 'side' && !d.closed, doc: ROLE_DOCS[d.id] });
   }
   return out;
 }

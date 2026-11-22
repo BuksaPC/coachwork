@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_BLUEPRINT_CURVES } from '../src/body/blueprint';
 import { PANEL_LINE_DEFS } from '../src/body/panel-line-defs';
-import { CATEGORIES, EDITOR_BG, ROLES, colorDistance, contrastRatio, importantRoles, rolesForView, roleInfo } from '../src/body/blueprint-roles';
+import { CATEGORIES, EDITOR_BG, ROLES, colorDistance, contrastRatio, importantRoles, rolesForView, roleInfo, viewName } from '../src/body/blueprint-roles';
 import { HELP_TEXT } from '../src/ui/help-text';
 import { createDefaultDesign } from '../src/core/pipeline';
 import { addDrawnLine, allCurves, curveOfRole, deleteCurve, reassignRole, startFromTemplate, storedH } from '../src/ui/state/blueprint-ops';
@@ -124,5 +124,23 @@ describe('reassigning a role', () => {
     const r = reassignRole(without(sedan, 'doorR'), 'belt', 'doorR');
     expect(r.error).toBeUndefined();
     expect(curveOfRole(r.design.body.blueprint, 'doorR')!.points.length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('role descriptions', () => {
+  it('gives every role a what / where / controls / tips text naming its view', () => {
+    for (const r of ROLES) {
+      const d = r.doc;
+      expect(d, r.id).toBeDefined();
+      for (const k of ['what', 'where', 'controls'] as const) expect(d[k].trim().length, `${r.id}.${k}`).toBeGreaterThan(30);
+      expect(d.tips.length, r.id).toBeGreaterThanOrEqual(1);
+      expect(d.tips.length, r.id).toBeLessThanOrEqual(3);
+      for (const t of d.tips) expect(t.trim().length, r.id).toBeGreaterThan(10);
+      expect(d.summary.length, r.id).toBeLessThan(120);
+      expect(d.summary.length, r.id).toBeGreaterThan(10);
+      expect(d.where.toLowerCase(), r.id).toContain(`${viewName(r.views[0]).toLowerCase()} view`);
+      if (r.closed) expect(d.where.toLowerCase(), r.id).toMatch(/is a closed shape/); else expect(d.where.toLowerCase(), r.id).toMatch(/closed shape: no|open line/);
+      if (r.half) expect(d.where.toLowerCase(), r.id).toContain('half curve');
+    }
   });
 });
