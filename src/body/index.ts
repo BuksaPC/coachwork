@@ -53,7 +53,7 @@ function probeFor(sb: ShapeBuild): Probe {
 /** Default panel cut lines of the design (doors, hood, trunk/hatch/tailgate, bumpers, front fenders). */
 export function defaultCuts(design: CarDesign): PanelCut[] {
   const sb = buildShape({ ...design, body: { ...design.body, sculpt: { topology: '', offsets: {} }, morphs: [] } }, SCULPT_LEVEL);
-  return computeLayout2D(probeFor(sb), null).cuts;
+  return computeLayout2D(probeFor(sb), null, design.body.blueprint).cuts;
 }
 
 export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyResult {
@@ -64,7 +64,7 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
   const sb = buildShape(design, level);
   const warnings = [...sb.warnings];
   const userCuts = Array.isArray(design.body.cuts) && design.body.cuts.length ? design.body.cuts : null;
-  const l2 = computeLayout2D(probeFor(sb), userCuts);
+  const l2 = computeLayout2D(probeFor(sb), userCuts, design.body.blueprint);
   const cuts = expandCuts(userCuts ?? l2.cuts);
   const probe = probeFor(sb);
   const removed = new Set(Array.isArray(design.body.removedPanels) ? design.body.removedPanels : []);

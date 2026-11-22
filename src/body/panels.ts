@@ -4,7 +4,8 @@
  * Most lines follow fixed stations/rows (so they are stable across sliders), lines given in metres along the car
  * (door edges, B-pillar) are converted to u with a probe over the unsculpted surface.
  */
-import type { PanelCut } from '../core/design';
+import type { BodyBlueprint, PanelCut } from '../core/design';
+import { blueprintDoorCuts, blueprintGlass } from './blueprint-features';
 import type { MaterialId } from '../core/mesh';
 import { num, str, bool } from '../core/params';
 import { KH, NS, ROW, ST, type CageInfo } from './cage';
@@ -202,7 +203,7 @@ function sideLayout(info: CageInfo, side: 'L' | 'R' = 'L') {
   return { dloFront, dloFrontTop, dloRearTop, dloRearBottom, spans, bPillar, bpw, yDF };
 }
 
-export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout2D {
+export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null, blueprint?: BodyBlueprint): Layout2D {
   const info = probe.info;
   const P = info.values;
   const n = (id: string) => num(P, id);
@@ -367,6 +368,7 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
     cuts.push({ id: 'fender_FR', kind: 'fender', side: 'R', loop: mirrorLoop(left), hinge: 'none', gap });
   }
 
+  if (!(cutsIn && cutsIn.length)) blueprintDoorCuts(probe.g, blueprint, cuts);
   const cuts2 = expandCuts(cutsIn && cutsIn.length ? cutsIn : cuts);
 
   // ------------------------------------------------------------------ glass
@@ -468,6 +470,7 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null): Layout
       }
     }
   }
+  blueprintGlass(probe.g, blueprint, holes, cuts2);
   const glassMat: MaterialId = 'glass';
   for (const h of holes) {
     ops.push({ type: 'hole', region: h.region, sealDepth: 0.022, sealMaterial: 'rubber' });

@@ -1,4 +1,7 @@
-import { extractBlueprint, fitBlueprint, type BlueprintFitResult, type PackageFloor } from '../../body/blueprint';
+import { type PackageFloor } from '../../body/blueprint';
+import { extractBlueprintFull, solveBlueprint, type BlueprintSolveResult } from '../../body/blueprint-solve';
+import { featureCurvesFrom } from '../../body/blueprint-features';
+import { builtFeatures } from '../../body/blueprint-fidelity';
 import { buildCar } from '../../core/pipeline';
 import { changeBodyType } from './design-ops';
 import type { BlueprintCurve, BodyBlueprint, CarDesign } from '../../core/design';
@@ -33,17 +36,19 @@ export function packageFloors(d: CarDesign): PackageFloor[] {
   return out;
 }
 
-/** Solves the cage fit for the design's curves and stores it (does not change `enabled`). */
-export function fitDesign(d: CarDesign): { design: CarDesign; result: BlueprintFitResult | null } {
+/**
+ * Solves the design's curves and stores the result (does not change `enabled`): cabin pin sliders from the windscreen /
+ * rear-window side lines, the cage fit and the arch lips (src/body/blueprint-solve.ts).
+ */
+export function fitDesign(d: CarDesign): { design: CarDesign; result: BlueprintSolveResult | null } {
   const bp = d.body.blueprint;
   if (!bp || !bp.curves.length) return { design: d, result: null };
-  const result = fitBlueprint(d, packageFloors(d));
-  return { design: withBp(d, { ...bp, fit: result.fit }), result };
+  return solveBlueprint(d, packageFloors(d));
 }
 
 /** "Start from current body": replaces the curves with ones measured on the slider body; keeps enabled/live. */
 export function startFromBody(d: CarDesign): CarDesign {
-  const fresh = extractBlueprint(d);
+  const fresh = extractBlueprintFull(d);
   const prev = d.body.blueprint;
   return withBp(d, { ...fresh, enabled: prev?.enabled ?? false, ...(prev?.live ? { live: true } : {}) });
 }
@@ -65,6 +70,16 @@ export function patchCurve(d: CarDesign, c: BlueprintCurve): CarDesign {
 export function patchBlueprint(d: CarDesign, p: Partial<BodyBlueprint>): CarDesign {
   const bp = d.body.blueprint;
   return bp ? withBp(d, { ...bp, ...p }) : d;
+}
+/** Adds the opening curves (windows, windscreen, rear window, doors, arch lips) measured on the built car, keeping the
+ * existing curves; ids already present are left alone. */
+export function addFeatureCurves(d: CarDesign): CarDesign {
+  const bp = d.body.blueprint;
+  if (!bp) return d;
+  const have = new Set(bp.curves.map((c) => c.id));
+  // measured on the body as it is built now (fitted when the blueprint is on)
+  const add = featureCurvesFrom(builtFeatures(d).features).filter((c) => !have.has(c.id));
+  return add.length ? withBp(d, { ...bp, curves: [...bp.curves, ...add] }) : d;
 }
 export function clearBlueprint(d: CarDesign): CarDesign {
   return withBp(d, undefined);

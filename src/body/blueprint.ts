@@ -11,12 +11,14 @@
 import type { BlueprintCurve, BlueprintFit, BlueprintHandle, BodyBlueprint, CarDesign, ReferenceView } from '../core/design';
 import { buildCage, KH, NS, RING, ROW, ST, type Cage } from './cage';
 import { subdivide } from './subdiv';
+import { FEATURE_CURVES } from './blueprint-feature-defs';
 
 export interface BlueprintCurveDef {
   id: string;
   label: string;
   view: ReferenceView;
-  kind: 'outline' | 'section';
+  /** outline/section shape the cage; loop/line are openings and edges of the built car (blueprint-features.ts). */
+  kind: 'outline' | 'section' | 'loop' | 'line';
   /** Outline: cage row and which world coordinate it sets. */
   row?: number;
   axis?: 'x' | 'z';
@@ -28,13 +30,18 @@ export const BLUEPRINT_CURVES: BlueprintCurveDef[] = [
   { id: 'shoulder', label: 'Shoulder line', view: 'side', kind: 'outline', row: ROW.shoulder, axis: 'z' },
   { id: 'belt', label: 'Beltline', view: 'side', kind: 'outline', row: ROW.belt, axis: 'z' },
   { id: 'rocker', label: 'Rocker / sill line', view: 'side', kind: 'outline', row: ROW.rocker, axis: 'z' },
+  { id: 'rail', label: 'Roof rail / pillars (side)', view: 'side', kind: 'outline', row: ROW.rail, axis: 'z' },
+  { id: 'sill', label: 'Sill bottom (side)', view: 'side', kind: 'outline', row: ROW.sillBottom, axis: 'z' },
   { id: 'plan', label: 'Plan outline (half)', view: 'top', kind: 'outline', axis: 'x' },
   { id: 'roofPlan', label: 'Roof / greenhouse plan (half)', view: 'top', kind: 'outline', row: ROW.roofSide, axis: 'x' },
   { id: 'secF', label: 'Front section (half)', view: 'front', kind: 'section', station: 4 },
   { id: 'secM', label: 'Cabin section (half)', view: 'front', kind: 'section', station: 21 },
   { id: 'secR', label: 'Rear section (half)', view: 'rear', kind: 'section', station: 37 }
 ];
-export const curveDef = (id: string) => BLUEPRINT_CURVES.find((c) => c.id === id);
+/** Cage curves plus the feature curves (windows, windscreen, doors, arch lips). */
+export const ALL_BLUEPRINT_CURVES: BlueprintCurveDef[] = [...BLUEPRINT_CURVES, ...FEATURE_CURVES];
+export const curveDef = (id: string) => ALL_BLUEPRINT_CURVES.find((c) => c.id === id);
+const cageCurve = (d: BlueprintCurveDef | undefined) => d?.kind === 'outline' || d?.kind === 'section';
 
 type P2 = [number, number];
 const sub2 = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
@@ -76,10 +83,12 @@ function evalAt(poly: P2[], t: number, pi: 0 | 1): number | null {
 
 /* ------------------------------------------------------------------ cage geometry */
 
-const refine = (cage: Cage, pos: Float64Array) => subdivide({ U: NS, V: RING, pos, sharpU: cage.sharpU, sharpV: cage.sharpV }, 1);
-const V1 = RING * 2;
-/** Refined-surface vertex that sits on cage vertex (station s, row k, left side). */
-const at1 = (g: { pos: Float64Array }, s: number, k: number, c: number) => g.pos[((2 * s) * V1 + 2 * k) * 3 + c];
+const refine = (cage: Cage, pos: Float64Array, level = 1) => subdivide({ U: NS, V: RING, pos, sharpU: cage.sharpU, sharpV: cage.sharpV }, level);
+/** Refined-surface vertex that sits on cage vertex (station s, row k, left side); any subdivision level. */
+const at1 = (g: { pos: Float64Array; U?: number }, s: number, k: number, c: number) => {
+  const f = g.U ? Math.round((g.U - 1) / (NS - 1)) : 2;
+  return g.pos[((f * s) * RING * f + f * k) * 3 + c];
+};
 
 /** Adds fitted offsets (mirrored to the right side) to a cage. */
 export function applyOffsets(pos: Float64Array, offsets: ArrayLike<number>, strength: number): void {
@@ -194,6 +203,9 @@ function usableStations(cage: Cage, row: number): boolean[] {
   });
 }
 
+/** The roof-rail row is a greenhouse line (A-pillar, roof side, C-pillar): over the bonnet and the deck it is not governed. */
+const inSpan = (row: number, s: number) => row !== ROW.rail || (s >= ST.cowl - 1 && s <= ST.deckStart + 1);
+
 function surfacePoints(cage: Cage, g: { pos: Float64Array }, def: BlueprintCurveDef, row: number | undefined, station: number | undefined): P2[] {
   const out: P2[] = [];
   if (def.kind === 'section') {
@@ -202,7 +214,7 @@ function surfacePoints(cage: Cage, g: { pos: Float64Array }, def: BlueprintCurve
   }
   const ok = usableStations(cage, row!);
   for (let s = 0; s < NS; s++) {
-    if (!ok[s]) continue;
+    if (!ok[s] || !inSpan(row!, s)) continue;
     const y = at1(g, s, row!, 1);
     out.push(def.axis === 'z' ? [y, at1(g, s, row!, 2)] : [at1(g, s, row!, 0), y]);
   }
@@ -227,13 +239,32 @@ function widestRow(g: { pos: Float64Array }): number {
   return best;
 }
 
+/** Top-view outline of a surface grid (left half): the widest point of every station line, nose to tail. */
+export function planEnvelope(g: { U: number; V: number; pos: Float64Array }, bin = 0.01): P2[] {
+  // widest surface point per 1 cm band along y, over the vertices and the edge midpoints of the left half
+  let y0 = Infinity, y1 = -Infinity;
+  for (let k = 0; k < g.U * g.V; k++) { y0 = Math.min(y0, g.pos[k * 3 + 1]); y1 = Math.max(y1, g.pos[k * 3 + 1]); }
+  const n = Math.ceil((y1 - y0) / bin) + 1, mx = new Float64Array(n).fill(-Infinity), my = new Float64Array(n);
+  const put = (x: number, y: number) => { const b = Math.round((y - y0) / bin); if (x > mx[b]) { mx[b] = x; my[b] = y; } };
+  for (let i = 0; i < g.U; i++) for (let j = 0; j <= g.V / 2; j++) {
+    const k = (i * g.V + j) * 3;
+    put(g.pos[k], g.pos[k + 1]);
+    if (i + 1 < g.U) { const q = k + g.V * 3; for (const t of [0.25, 0.5, 0.75]) put(g.pos[k] + (g.pos[q] - g.pos[k]) * t, g.pos[k + 1] + (g.pos[q + 1] - g.pos[k + 1]) * t); }
+  }
+  const out: P2[] = [[0, y0]];
+  for (let b = 0; b < n; b++) if (mx[b] > -Infinity) out.push([Math.max(0, mx[b]), my[b]]);
+  out.push([0, y1]);
+  return out;
+}
+
 /** "Start from current body": character curves measured on the current slider surface (no sculpt, morphs or lines). */
 export function extractBlueprint(design: CarDesign): BodyBlueprint {
   const { cage, g } = surfaceOf(design, false);
   const curves: BlueprintCurve[] = [];
   for (const def of BLUEPRINT_CURVES) {
     const row = def.row ?? widestRow(g);
-    const pts = surfacePoints(cage, g, def, row, def.station);
+    // the plan outline is the top-view silhouette (the widest point along the car), ends included
+    const pts = def.id === 'plan' ? planEnvelope(refine(cage, cage.pos, 2)).filter((p) => p[0] > 0.02).map(([x, y]) => [x, y] as P2) : surfacePoints(cage, g, def, row, def.station);
     curves.push({
       id: def.id, view: def.view, ...(def.kind === 'outline' ? { row } : { station: def.station }),
       points: handlesFor(pts, def.kind === 'section', def.id === 'top' ? 0.012 : def.kind === 'section' ? 0.025 : def.id === 'rocker' ? 0.03 : def.view === 'top' ? 0.02 : 0.016), visible: true
@@ -248,7 +279,7 @@ export function surfaceCurves(design: CarDesign): Record<string, P2[]> {
   const out: Record<string, P2[]> = {};
   for (const c of design.body.blueprint?.curves ?? []) {
     const def = curveDef(c.id);
-    if (def) out[c.id] = surfacePoints(cage, g, def, c.row ?? def.row, c.station ?? def.station);
+    if (def && cageCurve(def)) out[c.id] = surfacePoints(cage, g, def, c.row ?? def.row, c.station ?? def.station);
   }
   return out;
 }
@@ -263,7 +294,7 @@ export function moveHandle(c: BlueprintCurve, i: number, h: number, v: number): 
   if (def?.kind === 'section') {
     if (i === 0 || i === pts.length - 1) nh = 0;
     else nh = Math.max(0, nh);
-  } else {
+  } else if (cageCurve(def)) {
     // outline curves are functions of y: keep the handles ordered along the car
     const pk = def?.view === 'top' ? 'v' : 'h';
     const val = pk === 'h' ? nh : nv;
@@ -330,7 +361,7 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
   const co = (s: number, k: number, c: number) => (g ? at1(g, s, k, c) : P[(s * RING + k) * 3 + c]);
   for (const c of curves) {
     const def = curveDef(c.id);
-    if (!def || c.points.length < 2) continue;
+    if (!def || !cageCurve(def) || c.points.length < 2) continue;
     const poly = sampleCurve(c.points);
     into = def.kind === 'outline' ? t : sec;
     if (def.kind === 'outline') {
@@ -339,14 +370,15 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
       const pi = def.axis === 'z' ? 0 : 1; // parameter coordinate: z(y) in side view (h = y); x(y) in top view (v = y)
       const ok = usableStations(cage, row);
       for (let s = 0; s < NS; s++) {
-        if (!ok[s]) continue;
+        if (!ok[s] || !inSpan(row, s)) continue;
         if (def.axis === 'x' && (s < 3 || s > NS - 4)) continue; // steep nose / tail caps: x(y) is ill-conditioned there
         const y = co(s, row, 1);
         const v = evalAt(poly, y, pi);
         if (v === null) continue;
         if (def.axis === 'z') {
           let z = v;
-          if (c.id === 'top') for (const f of floors) if (y >= f.y0 && y <= f.y1 && z < f.z) { z = f.z; hit?.add(f.label); }
+          // packaging floors hold the centre of the bonnet / roof (the two upper rows)
+          if (row >= ROW.roofSide) for (const f of floors) if (y >= f.y0 && y <= f.y1 && z < f.z) { z = f.z; hit?.add(f.label); }
           add(s, row, null, z);
         } else add(s, row, v, null);
       }
@@ -359,7 +391,13 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
       for (let k = 1; k < KH - 1; k++) {
         const x = co(s, k, 0), z = co(s, k, 2);
         const hit = nearestOn(poly, [x, z]);
-        if (hit) add(s, k, Math.max(0.01, hit[0]), null); // widths only: heights of the glass rows follow the outline curves
+        // nearest point: widths on the flanks, heights on the roof / bonnet (outline curves still win where they govern)
+        if (hit) {
+          let z = hit[1];
+          const y = co(s, k, 1);
+          if (k >= ROW.roofSide) for (const f of floors) if (y >= f.y0 && y <= f.y1 && z < f.z) z = f.z;
+          add(s, k, Math.max(0.01, hit[0]), z);
+        }
       }
     }
   }
@@ -375,13 +413,13 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
 const W_HARD = 400, LAM = 1, MU = 0.015;
 
 /** Smoothed least squares on the station x row grid: sum w (d - want)^2 + LAM sum (grad d)^2 + MU sum d^2. */
-function solveField(want: Float64Array, w: Uint8Array): Float64Array {
+function solveField(want: Float64Array, w: Float32Array): Float64Array {
   const d = new Float64Array(NS * KH);
   for (let it = 0; it < 900; it++) {
     let moved = 0;
     for (let s = 0; s < NS; s++) for (let k = 0; k < KH; k++) {
       const i = s * KH + k;
-      let num = w[i] ? W_HARD * want[i] : 0, den = MU + (w[i] ? W_HARD : 0);
+      let num = w[i] * W_HARD * want[i], den = MU + w[i] * W_HARD;
       if (s > 0) { num += LAM * d[i - KH]; den += LAM; }
       if (s < NS - 1) { num += LAM * d[i + KH]; den += LAM; }
       if (k > 0) { num += LAM * d[i - 1]; den += LAM; }
@@ -427,17 +465,20 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = []): Bl
   const clamped = new Set<string>();
   const tg0 = curveTargets(curves, cage, undefined, floors, clamped);
   const N = NS * KH;
-  const wx = new Uint8Array(N), wz = new Uint8Array(N);
+  const wx = new Float32Array(N), wz = new Float32Array(N);
   let constrained = 0;
   for (let i = 0; i < N; i++) {
     if (tg0.nx[i]) { wx[i] = 1; constrained++; }
     if (tg0.nz[i]) { wz[i] = 1; constrained++; }
   }
+  // the floor keeps the slider shape unless a curve moves it (the engine and the seats sit on it): soft anchor at 0
+  if (constrained) for (let i = 0; i < N; i++) if (!tg0.nz[i] && i % KH <= ROW.floorEdge) wz[i] = 0.25;
   const offsets = new Array<number>(N * 3).fill(0);
-  const fitted = (strength: number) => {
+  // the fit is measured on the level-2 surface (close to the limit surface the build shows)
+  const fitted = (strength: number, level = 2) => {
     const pos: Float64Array = new Float64Array(cage.pos);
     applyOffsets(pos, offsets, strength);
-    return refine(cage, pos);
+    return refine(cage, pos, level);
   };
   const needX = new Float64Array(N), needZ = new Float64Array(N);
   const measure = (g: { pos: Float64Array }, learn: boolean) => {
@@ -445,8 +486,8 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = []): Bl
     let res = 0;
     for (let s = 0; s < NS; s++) for (let k = 0; k < KH; k++) {
       const i = s * KH + k;
-      if (wx[i] && tg.nx[i]) { const e = tg.x[i] - at1(g, s, k, 0); if (learn) needX[i] += 0.9 * e; res = Math.max(res, Math.abs(e)); }
-      if (wz[i] && tg.nz[i]) { const e = tg.z[i] - at1(g, s, k, 2); if (learn) needZ[i] += 0.9 * e; res = Math.max(res, Math.abs(e)); }
+      if (wx[i] === 1 && tg.nx[i]) { const e = tg.x[i] - at1(g, s, k, 0); if (learn) needX[i] += 0.9 * e; res = Math.max(res, Math.abs(e)); }
+      if (wz[i] === 1 && tg.nz[i]) { const e = tg.z[i] - at1(g, s, k, 2); if (learn) needZ[i] += 0.9 * e; res = Math.max(res, Math.abs(e)); }
     }
     return res;
   };
@@ -456,9 +497,9 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = []): Bl
   if (constrained) {
     // Subdivision pulls the surface in from the cage and the curves are functions of the surface's own y: iterate,
     // correcting the cage by the remaining surface error each pass.
-    for (let pass = 0; pass < 7; pass++) {
+    for (let pass = 0; pass < 10; pass++) {
       store(solveField(needX, wx), solveField(needZ, wz), false);
-      const rr = measure(fitted(1), true);
+      if (measure(fitted(1), true) < 2e-4) break;
     }
     store(solveField(needX, wx), solveField(needZ, wz), true);
   }
@@ -466,7 +507,7 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = []): Bl
   const base = refine(cage, cage.pos);
   let strength = 1, folds = 0;
   for (let n = 0; n < 12; n++) {
-    folds = foldCount(base.pos, fitted(strength).pos, base.U, base.V);
+    folds = foldCount(base.pos, fitted(strength, 1).pos, base.U, base.V);
     if (folds <= 8) break;
     strength = Math.max(0, strength * 0.8);
   }

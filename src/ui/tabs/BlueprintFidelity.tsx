@@ -1,0 +1,66 @@
+/**
+ * Blueprint fidelity report (how far the built car is from each drawn curve) and the built-car line overlay for the
+ * Blueprint editor. Kept out of BlueprintTab.tsx so the tab only mounts these.
+ */
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { blueprintFidelity, type CurveFidelity } from '../../body/blueprint-fidelity';
+import { overlaySegments } from '../../body/blueprint-overlay';
+import type { ReferenceView } from '../../core/design';
+import { designStore } from '../state/app';
+import { addFeatureCurves } from '../state/blueprint-ops';
+import { useStore } from '../state/store';
+import { helpFor } from '../help-text';
+
+const GRADE_COLOR: Record<CurveFidelity['grade'], string> = { good: '#3aa757', fair: '#e0a526', poor: '#d9534f' };
+const mm = (x: number) => (Number.isFinite(x) ? x.toFixed(1) : '–');
+
+function Hint({ id }: { id: string }) {
+  const t = helpFor({ id } as never);
+  return t ? <span class="muted" title={`${t.what}${t.typical ? ` Typical: ${t.typical}` : ''}${t.effect ? ` ${t.effect}` : ''}`}> (i)</span> : null;
+}
+
+/** Per-curve RMS / max distance (mm) between the drawn curves and the built car, recomputed shortly after edits. */
+export function BlueprintFidelity() {
+  const design = useStore(designStore.state, (s) => s.design);
+  const bp = design.body.blueprint;
+  const [rows, setRows] = useState<CurveFidelity[]>([]);
+  useEffect(() => {
+    const t = setTimeout(() => { try { setRows(blueprintFidelity(designStore.design)); } catch { setRows([]); } }, 250);
+    return () => clearTimeout(t);
+  }, [bp, design.body.values, design.wheels, design.body.sculpt, design.body.morphs, design.body.lines]);
+  if (!bp?.curves.length) return null;
+  return (
+    <div class="stack" data-testid="blueprint-fidelity">
+      <span class="field-label">Fit to the drawing (RMS / max mm)<Hint id="blueprint.fidelity" /></span>
+      <div role="list" aria-label="Curve fidelity">
+        {rows.map((r) => (
+          <div role="listitem" key={r.id} class="row-actions" data-grade={r.grade} title={`${r.samples} samples`}>
+            <span style={{ color: GRADE_COLOR[r.grade] }}>●</span>
+            <span>{r.label}</span>
+            <span class="muted mono">{mm(r.rms)} / {mm(r.max)}</span>
+          </div>
+        ))}
+      </div>
+      <div class="row-actions wrap">
+        <button class="btn small" data-testid="blueprint-add-features" title="Add window, windscreen, rear window, door and wheel-arch curves measured on the current body"
+          onClick={() => designStore.update((d) => addFeatureCurves(d))}>Add opening curves<Hint id="blueprint.features" /></button>
+      </div>
+    </div>
+  );
+}
+
+/** Built-car line drawing (silhouette, glass, panel cuts, arch lips) for an editor view, in SVG plane coordinates. */
+export function BuiltOverlay({ view }: { view: ReferenceView }) {
+  const design = useStore(designStore.state, (s) => s.design);
+  const [d, setD] = useState('');
+  const key = useMemo(() => [design.body, design.wheels], [design.body, design.wheels]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        setD(overlaySegments(designStore.design, view).map((s) => `M${s.a[0].toFixed(4)},${(-s.a[1]).toFixed(4)}L${s.b[0].toFixed(4)},${(-s.b[1]).toFixed(4)}`).join(''));
+      } catch { setD(''); }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [key, view]);
+  return <path d={d} class="bp-built" data-testid="blueprint-built-overlay" pointer-events="none" />;
+}

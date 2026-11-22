@@ -405,6 +405,7 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .bp-curve.mirror { opacity: 0.35; stroke-dasharray: 4 3; }
 .bp-hit { fill: none; stroke: transparent; stroke-width: 12; vector-effect: non-scaling-stroke; cursor: copy; }
 .bp-surface { fill: none; stroke: #8a94a3; stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; opacity: 0.7; pointer-events: none; }
+.bp-built { fill: none; stroke: #e5484d; stroke-width: 1.2; vector-effect: non-scaling-stroke; opacity: 0.85; pointer-events: none; }
 .bp-ground, .bp-axis { stroke: #8a94a3; stroke-width: 1; opacity: 0.35; vector-effect: non-scaling-stroke; pointer-events: none; }
 .bp-handle { fill: #0f1318; stroke-width: 2; vector-effect: non-scaling-stroke; cursor: move; }
 .bp-handle.on { fill: #fff; }

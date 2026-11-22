@@ -1,11 +1,13 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
-import { BLUEPRINT_CURVES, blueprintBounds, curveDef, insertHandle, moveHandle, removeHandle, sampleCurve, surfaceCurves, toggleCorner } from '../../body/blueprint';
+import { ALL_BLUEPRINT_CURVES as BLUEPRINT_CURVES, blueprintBounds, curveDef, insertHandle, moveHandle, removeHandle, sampleCurve, surfaceCurves, toggleCorner } from '../../body/blueprint';
 import type { BlueprintCurve, ReferenceImage, ReferenceView } from '../../core/design';
 import { buildStore, designStore, notify, ui } from '../state/app';
 import { BLUEPRINT_TEMPLATES, startFromTemplate, clearBlueprint, fitDesign, patchBlueprint, patchCurve, setBlueprintEnabled, startFromBody } from '../state/blueprint-ops';
 import { useStore } from '../state/store';
 import { calibrateTwoPoints, targetsWithLength, updateReference } from '../reference/reference';
 import { helpFor } from '../help-text';
+import { sampleLoop } from '../../body/blueprint-features';
+import { BlueprintFidelity, BuiltOverlay } from './BlueprintFidelity';
 
 const VIEWS: { id: ReferenceView; label: string }[] = [{ id: 'side', label: 'Side' }, { id: 'top', label: 'Top' }, { id: 'front', label: 'Front' }, { id: 'rear', label: 'Rear' }];
 const COLORS = ['#e8b84a', '#5ec2a0', '#6aa7ff', '#f07f6b', '#c58cf0', '#7fd0e8', '#f0c36b', '#9ad66a', '#ff9ec7'];
@@ -28,13 +30,14 @@ export function BlueprintTab() {
   const [view, setView] = useState<ReferenceView>('side');
   const [sel, setSel] = useState<{ id: string; i: number } | null>(null);
   const [info, setInfo] = useState<string>('');
+  const [showBuilt, setShowBuilt] = useState(false);
   const enabled = !!bp?.enabled;
 
   const doFit = (key?: string) => {
     let msg = '';
     designStore.update((d) => {
       const r = fitDesign(d);
-      if (r.result) msg = `Fitted ${r.result.constrained} points, worst miss ${(r.result.residual * 1000).toFixed(1)} mm${r.result.fit.strength < 0.999 ? `; eased to ${Math.round(r.result.fit.strength * 100)}% to avoid folds` : ''}.${r.result.warnings.length ? ' ' + r.result.warnings.join(' ') : ''}`;
+      if (r.result) msg = `Fitted ${r.result.constrained} points, worst miss ${(r.result.residual * 1000).toFixed(1)} mm${r.result.fit.strength < 0.999 ? `; eased to ${Math.round(r.result.fit.strength * 100)}% to avoid folds` : ''}.${r.result.warnings.length ? ' ' + r.result.warnings.join(' ') : ''}${Object.keys(r.result.values).length ? ` Sliders set from the drawn lines: ${Object.keys(r.result.values).join(', ')}.` : ''}`;
       return r.design;
     }, key);
     setInfo(msg);
@@ -74,11 +77,13 @@ export function BlueprintTab() {
           <span class="muted mono" data-testid="blueprint-strength">{bp.fit ? `Fit ${Math.round(bp.fit.strength * 100)}%` : 'Not fitted'}<Hint id="blueprint.strength" /></span>
         </div>
         {info && <p class={/held at the limit/.test(info) ? 'warn-text' : 'muted'} role="status" data-testid="blueprint-info">{info}</p>}
+        <BlueprintFidelity />
+        <label class="check"><input type="checkbox" data-testid="blueprint-show-built" checked={showBuilt} onChange={(e) => setShowBuilt(e.currentTarget.checked)} />Show the built car's lines<Hint id="blueprint.overlay" /></label>
 
         <div class="mode-seg" role="tablist" aria-label="Blueprint view">
           {VIEWS.map((v) => <button role="tab" aria-selected={view === v.id} class={view === v.id ? 'on' : ''} onClick={() => { setView(v.id); setSel(null); }}>{v.label}</button>)}
         </div>
-        <Editor view={view} sel={sel} setSel={setSel} onFit={() => doFit('bp:live')} layout={layout} refs={refs} values={values} wheels={wheels} />
+        <Editor view={view} sel={sel} setSel={setSel} onFit={() => doFit('bp:live')} layout={layout} refs={refs} values={values} wheels={wheels} showBuilt={showBuilt} />
         <CurveList view={view} sel={sel} setSel={setSel} />
         <Handle sel={sel} setSel={setSel} onFit={() => bp.live && doFit('bp:live')} />
       </>}
@@ -126,9 +131,9 @@ function Handle({ sel, setSel, onFit }: { sel: { id: string; i: number } | null;
   );
 }
 
-interface EditorProps { view: ReferenceView; sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void; onFit(): void; layout: unknown; refs: ReferenceImage[]; values: unknown; wheels: unknown }
+interface EditorProps { view: ReferenceView; sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void; onFit(): void; layout: unknown; refs: ReferenceImage[]; values: unknown; wheels: unknown; showBuilt?: boolean }
 
-function Editor({ view, sel, setSel, onFit, refs, values, wheels }: EditorProps) {
+function Editor({ view, sel, setSel, onFit, refs, values, wheels, showBuilt }: EditorProps) {
   const bp = useStore(designStore.state, (s) => s.design.body.blueprint)!;
   const svg = useRef<SVGSVGElement>(null);
   const layout = useStore(buildStore, (s) => s.car?.body.layout);
@@ -156,8 +161,9 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels }: EditorProps)
   };
   const planeOf = (q: { x: number; y: number }) => ({ h: q.x, v: -q.y });
   const curvePlane = (c: BlueprintCurve) => c.points.map((p) => ({ ...p, h: toPlane(view, p.h) }));
-  const draw = (c: BlueprintCurve, mirror: boolean) => 'M' + sampleCurve(curvePlane(c).map((p) => (mirror ? { ...p, h: -p.h } : p))).map(([h, v]) => `${h.toFixed(4)},${(-v).toFixed(4)}`).join('L');
-  const mirrored = (c: BlueprintCurve) => curveDef(c.id)?.view !== 'side';
+  const draw = (c: BlueprintCurve, mirror: boolean) => 'M' + (curveDef(c.id)?.kind === 'loop' ? sampleLoop : sampleCurve)(curvePlane(c).map((p) => (mirror ? { ...p, h: -p.h } : p))).map(([h, v]) => `${h.toFixed(4)},${(-v).toFixed(4)}`).join('L');
+  // half curves (sections, plan) are mirrored; closed outlines (windscreen, rear window) are drawn whole
+  const mirrored = (c: BlueprintCurve) => curveDef(c.id)?.view !== 'side' && curveDef(c.id)?.kind !== 'loop';
 
   const place = (c: BlueprintCurve, i: number, q: { x: number; y: number }, commit: boolean) => {
     const pl = planeOf(q), def = curveDef(c.id)!;
@@ -246,6 +252,7 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels }: EditorProps)
         })}
         <Grid frame={box} />
         <Guides view={view} bounds={bounds} layout={layout} />
+        {showBuilt && <BuiltOverlay view={view} />}
         {view === 'side' && <line x1={frame.x} x2={frame.x + frame.w} y1={0} y2={0} class="bp-ground" />}
         {view !== 'side' && <line x1={0} x2={0} y1={frame.y} y2={frame.y + frame.h} class="bp-axis" />}
         {curves.map((c) => surf[c.id] && <path key={`s${c.id}`} class="bp-surface" d={'M' + surf[c.id].map(([h, v]) => {

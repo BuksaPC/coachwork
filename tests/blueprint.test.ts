@@ -37,13 +37,15 @@ describe('blueprint mode', () => {
   });
 
   it('fitting the curves extracted from a body leaves that body unchanged', () => {
-    const { r, design } = fitted(coupe, bp);
+    // without packaging floors: the slider bonnet of the coupe sits below its (conservative) engine floor, which the fit
+    // would otherwise lift; the floors have their own tests below
+    const r = fitBlueprint(withBp(coupe, bp), []), design = withBp(coupe, { ...bp, enabled: true, fit: r.fit });
     expect(r.folds).toBeLessThanOrEqual(8);
     expect(r.residual).toBeLessThan(0.01);
     const a = buildShape(coupe, 2).grid.pos, b = buildShape(design, 2).grid.pos;
     let max = 0;
     for (let i = 0; i < a.length; i++) max = Math.max(max, Math.abs(a[i] - b[i]));
-    // relaxed from 0.035: the simplified (6-12 handle) curves match the slider body to ~1-2.5 cm instead of ~0.5 cm
+    // the simplified (6-12 handle) curves match the slider body to ~1-2.5 cm instead of ~0.5 cm
     expect(max).toBeLessThan(0.04);
   });
 
