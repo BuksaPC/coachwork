@@ -14,6 +14,7 @@ import { buildShape, SCULPT_LEVEL, type ShapeBuild } from './build';
 import { KH, ROW, ST } from './cage';
 import { computeLayout2D, expandCuts, Probe } from './panels';
 import { panelLineDef } from './panel-line-defs';
+import { isOpeningId } from './blueprint-opening-defs';
 import { denseLine } from './panel-lines';
 
 type P2 = [number, number];
@@ -103,7 +104,7 @@ export function blueprintFidelity(design: CarDesign): CurveFidelity[] {
   const order = new Map(ALL_BLUEPRINT_CURVES.map((d, i) => [d.id, i]));
   for (const c of [...bp.curves].sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99))) {
     const def = curveDef(c.id);
-    if (!def || c.visible === false || c.points.length < 2) continue;
+    if (!def || c.visible === false || c.points.length < 2 || isOpeningId(c.id)) continue; // opening outlines drive fixtures (blueprint-openings.ts), not the body
     const built = def.kind === 'outline' || def.kind === 'section' ? builtCagePolyline(c, sb) : builtFeaturePolyline(def, features);
     let drawn = resample(sampleAny(c), 0.005);
     // low outline rows are not fitted inside the wheel arches (the arch shapes them): leave those spans out

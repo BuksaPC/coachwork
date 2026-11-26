@@ -74,6 +74,21 @@ const SPEC: Record<string, [RoleCategory, string, string, LineStyle]> = {
   archR: ['arches', 'Rear arch lip', '#d6a8ff', 'dashed'],
   doorF: ['openings', 'Front door', '#3ddc5c', 'solid'],
   doorR: ['openings', 'Rear door', '#c5f03a', 'dashed'],
+  opHeadF: ['openings', 'Headlamp (front)', '#7dff6b', 'solid'],
+  opHeadS: ['openings', 'Headlamp (side)', '#3fe08a', 'solid'],
+  opGrille: ['openings', 'Grille', '#00b050', 'dashed'],
+  opPlateF: ['openings', 'Front plate', '#b8ff00', 'solid'],
+  opIntake: ['openings', 'Lower intake', '#2e9e8a', 'dashed'],
+  opFogF: ['openings', 'Fog lamp', '#a6e6a1', 'dotted'],
+  opBumpF: ['openings', 'Front bumper', '#8fbf2a', 'dashed'],
+  opBumpFS: ['openings', 'Front bumper (side)', '#58a64a', 'dashed'],
+  opSideInd: ['openings', 'Side indicator', '#5cf0c4', 'solid'],
+  opTailR: ['openings', 'Tail lamp (rear)', '#4dff9a', 'solid'],
+  opTailS: ['openings', 'Tail lamp (side)', '#25f428', 'solid'],
+  opPlateR: ['openings', 'Rear plate', '#f2ff66', 'solid'],
+  opExhaust: ['openings', 'Exhaust tip', '#17b890', 'dotted'],
+  opBumpR: ['openings', 'Rear bumper', '#6fb83a', 'dashed'],
+  opBumpRS: ['openings', 'Rear bumper (side)', '#e3f7b0', 'dashed'],
   'pl.bumpFSide': ['seams', 'Front bumper split', '#ff4d4d', 'solid'],
   'pl.bumpRSide': ['seams', 'Rear bumper split', '#ff8fb8', 'dashed'],
   'pl.hood': ['seams', 'Bonnet', '#e8185c', 'solid'],
@@ -116,12 +131,13 @@ export const HALO = '#0b0e12';
 export const EDITOR_BG = '#14181d';
 
 /** Built-car overlay lines (thin, pale): by segment kind; arch lips use their role's colour. */
-export const BUILT_STYLE: Record<'silhouette' | 'glass' | 'cut' | 'arch' | 'wheel', { color: string; label: string }> = {
+export const BUILT_STYLE: Record<'silhouette' | 'glass' | 'cut' | 'arch' | 'wheel' | 'fixture', { color: string; label: string }> = {
   silhouette: { color: '#f5f5f5', label: 'Built silhouette' },
   glass: { color: '#d6f4ff', label: 'Built glass' },
   cut: { color: '#ffd9ea', label: 'Built panel cuts' },
   arch: { color: '#e6ccff', label: 'Built arch lips' },
-  wheel: { color: '#9aa4b2', label: 'Wheels' }
+  wheel: { color: '#9aa4b2', label: 'Wheels' },
+  fixture: { color: '#ffffff', label: 'Built fixtures (linked to opening outlines)' }
 };
 
 /* ---------------------------------------------------------------- colour maths (tests and tools) */

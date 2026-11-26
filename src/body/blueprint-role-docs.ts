@@ -221,3 +221,92 @@ export const ROLE_DOCS: Record<string, RoleDoc> = {
     tips: ['The ends must meet the side-view line: draw the side split first.', 'Trace the panel gap, not the exhaust or the diffuser.']
   }
 };
+
+/* ------------------------------------------------------------------ Openings: outlines that drive fixtures */
+
+const CLOSED = 'It is a closed shape (finish with a double-click or Enter; the outline closes itself back to the first point). Use 6 to 12 points: a round outline needs 6 or more.';
+const PAIR = 'Draw one side only (either side): the lamp is created, sized and mirrored to the other side for you.';
+const LINKED = 'The fixture stays linked to the outline: editing the outline and pressing Update fixtures (or Fit) moves and resizes it. If the car already has a fixture of this kind it is adopted, otherwise one is created.';
+
+function opening(summary: string, what: string, where: string, controls: string, tips: string[]): RoleDoc {
+  return { summary, what, where, controls: `${controls} ${LINKED}`, tips };
+}
+
+const OPENING_DOCS: Record<string, RoleDoc> = {
+  opHeadF: opening('Headlamp outline in the front view: places, sizes and shapes the headlamp.',
+    'Headlamp outline: the lit lens and bezel of one headlamp seen from the front.',
+    `In the front view, trace the outer edge of ONE headlamp (bezel included). ${PAIR} ${CLOSED} Closed shape: yes.`,
+    'Headlamp fixture: its centre becomes the anchor (found with a ray from the front onto the body), width and height come from the outline box, round outlines pick the round style, long thin ones the LED strip, others the rectangular style. The pair is mirrored.',
+    ['Trace the lamp, not the whole fender corner.', 'A round lamp: 8 points evenly around it.', 'A seam can sit under the lamp centre: the placement tries small offsets and keeps the front-facing hit.']),
+  opHeadS: opening('Headlamp seen from the side: sets the lamp height when no front outline is drawn.',
+    'Headlamp outline in the side view: the thin profile of the lamp on the nose.',
+    `In the side view, trace the headlamp profile as a closed loop at the front corner of the body. Closed shape: yes (finish with a double-click or Enter). ${CLOSED}`,
+    'Only used when the front-view headlamp outline is missing: its height range sets the lamp height and vertical place.',
+    ['Draw the front-view outline when you can: it also gives the width and the side.', 'The drawing from the front wins when both exist.']),
+  opGrille: opening('Grille outline in the front view: places and sizes the grille, picks its outline shape.',
+    'Grille outline: the radiator opening on the nose, seen from the front.',
+    `In the front view, trace the whole grille opening across the centre line (it is not mirrored). ${CLOSED} Closed shape: yes.`,
+    'Grille fixture: anchor at the outline centre, width and height from the outline, and the outline shape (rectangle, oval or trapezoid) from its form.',
+    ['A wider top than bottom becomes a trapezoid.', 'Include the frame, not the badge or bumper below.', 'Centre it on the car: it is not mirrored.']),
+  opPlateF: opening('Front number plate outline: places the plate and picks the plate size.',
+    'Front number plate: the plate mounting area on the nose, seen from the front.',
+    `In the front view, trace the plate rectangle (centred on the car). ${CLOSED} Closed shape: yes. 4 points are enough.`,
+    'Licence plate fixture: anchor at the centre, plate size (EU, US or JP) from the proportions and stretched to the outline width and height.',
+    ['Draw the plate, not its recess.', 'Wide and thin is an EU plate, nearly square is a US or JP plate.']),
+  opIntake: opening('Lower intake outline: places and sizes the bumper air intake.',
+    'Lower intake: the air opening low in the front bumper, seen from the front.',
+    `In the front view, trace the opening. ${PAIR} A single wide opening across the centre is also fine (it is then not mirrored). ${CLOSED} Closed shape: yes.`,
+    'Intake fixture: anchor at the outline centre, width and height from the outline, outline shape (rectangle, oval or trapezoid) from its form.',
+    ['Trace the opening edge, not the grille bars inside.', 'A wider top than bottom becomes a trapezoid.']),
+  opFogF: opening('Fog lamp outline: places and sizes the fog lamp (round or rectangular).',
+    'Fog lamp: the small lamp low in the front bumper, seen from the front.',
+    `In the front view, trace the fog lamp. ${PAIR} ${CLOSED} Closed shape: yes.`,
+    'Fog lamp fixture: anchor at the outline centre, size from the outline, round or rectangular style from its form.',
+    ['Round lamps need 6 or more points.', 'Trace the bezel edge.']),
+  opBumpF: opening('Front bumper outline in the front view: sets the bumper height, position, width and wrap.',
+    'Front bumper: the bumper bar seen from the front, a wide low band across the nose.',
+    `In the front view, trace the bumper as a closed outline across the whole width of the nose (it is not mirrored). ${CLOSED} Closed shape: yes.`,
+    'Bumper fixture: vertical place from the outline centre, width and height from the outline, and the wrap-around from how far the body curves back at the outline ends.',
+    ['Draw the full width: the bar ends are where it meets the fenders.', 'Add the side-view bumper outline to set how far the bumper stands out.']),
+  opBumpFS: opening('Front bumper in the side view: sets how far it stands out, and its height if no front outline.',
+    'Front bumper side profile: the bumper bar seen from the side at the nose.',
+    `In the side view, trace the profile of the front bumper at the nose as a closed loop. Closed shape: yes (finish with a double-click or Enter). ${CLOSED}`,
+    'Bumper fixture: protrusion beyond the body from the forward-most point; the height and vertical place when the front-view outline is missing.',
+    ['Trace the part that stands out, not the whole nose.']),
+  opSideInd: opening('Side indicator outline in the side view: places and sizes the repeater lamp.',
+    'Side indicator: the small repeater lamp on the front fender, seen from the side.',
+    `In the side view, trace the indicator as a closed loop on the front fender. Closed shape: yes (finish with a double-click or Enter). ${CLOSED} It is placed on both sides.`,
+    'Indicator fixture (side marker style): anchor at the outline centre found with a ray from the side, size from the outline, mirrored to the other side.',
+    ['Use the left side of the car as drawn.', 'Small outlines: 4 to 6 points are enough.']),
+  opTailR: opening('Tail lamp outline in the rear view: places, sizes and shapes the tail lamp.',
+    'Tail lamp outline: the lens of one rear lamp seen from behind.',
+    `In the rear view, trace the outer edge of ONE tail lamp. ${PAIR} ${CLOSED} Closed shape: yes.`,
+    'Tail lamp fixture: anchor at the outline centre (ray from the rear), width and height from the outline box, round outlines pick the round style, tall thin ones the vertical style, long thin ones the strip, others the block cluster. The pair is mirrored.',
+    ['Trace the lamp, not the whole corner.', 'A lamp that wraps onto the flank: also draw the side-view outline.']),
+  opTailS: opening('Tail lamp seen from the side: sets the lamp height when no rear outline is drawn.',
+    'Tail lamp outline in the side view: the thin profile of the lamp at the tail.',
+    `In the side view, trace the tail lamp profile as a closed loop at the rear corner. Closed shape: yes (finish with a double-click or Enter). ${CLOSED}`,
+    'Only used when the rear-view tail lamp outline is missing: its height range sets the lamp height and vertical place.',
+    ['Draw the rear-view outline when you can: it gives the width and the side.']),
+  opPlateR: opening('Rear number plate outline: places the plate and picks the plate size.',
+    'Rear number plate: the plate mounting area on the tail, seen from behind.',
+    `In the rear view, trace the plate rectangle (centred on the car). ${CLOSED} Closed shape: yes. 4 points are enough.`,
+    'Licence plate fixture: anchor at the centre, plate size (EU, US or JP) from the proportions and stretched to the outline width and height.',
+    ['Draw the plate, not the recess around it.']),
+  opExhaust: opening('Exhaust tip outline: places and sizes the tailpipe.',
+    'Exhaust tip: the tailpipe end seen from behind.',
+    `In the rear view, trace the tip. ${PAIR} A tip on the centre line is not mirrored. ${CLOSED} Closed shape: yes.`,
+    'Exhaust fixture: anchor at the outline centre, radius from the outline size, round or oval style from its form.',
+    ['Trace the outer edge of the pipe.', 'Hidden by the bumper in the drawing? Draw it where the pipe ends.']),
+  opBumpR: opening('Rear bumper outline in the rear view: sets the bumper height, position, width and wrap.',
+    'Rear bumper: the bumper bar seen from behind, a wide band across the tail.',
+    `In the rear view, trace the bumper as a closed outline across the whole width of the tail (it is not mirrored). ${CLOSED} Closed shape: yes.`,
+    'Bumper fixture: vertical place from the outline centre, width and height from the outline, and the wrap-around from how far the body curves forward at the outline ends.',
+    ['Draw the full width of the tail.', 'Add the side-view bumper outline to set how far the bumper stands out.']),
+  opBumpRS: opening('Rear bumper in the side view: sets how far it stands out, and its height if no rear outline.',
+    'Rear bumper side profile: the bumper bar seen from the side at the tail.',
+    `In the side view, trace the profile of the rear bumper at the tail as a closed loop. Closed shape: yes (finish with a double-click or Enter). ${CLOSED}`,
+    'Bumper fixture: protrusion beyond the body from the rearmost point; the height and vertical place when the rear-view outline is missing.',
+    ['Trace the part that stands out, not the whole tail.'])
+};
+Object.assign(ROLE_DOCS, OPENING_DOCS);

@@ -7,9 +7,11 @@
 import type { CarDesign, ReferenceView } from '../core/design';
 import { archLip3D, loop3D } from './blueprint-features';
 import { builtFeatures } from './blueprint-fidelity';
+import { fixtureDims, openingDef } from './blueprint-opening-defs';
+import { Projector } from './panel-lines';
 
 type P2 = [number, number];
-export interface OverlaySeg { a: P2; b: P2; kind: 'silhouette' | 'glass' | 'cut' | 'arch' | 'wheel'; /** Arch lips: the role (archF / archR) whose colour the line takes. */ role?: string }
+export interface OverlaySeg { a: P2; b: P2; kind: 'silhouette' | 'glass' | 'cut' | 'arch' | 'wheel' | 'fixture'; /** Arch lips: the role (archF / archR) whose colour the line takes. */ role?: string }
 
 const VIEW: Record<ReferenceView, { dir: [number, number, number]; plane: (p: [number, number, number]) => P2 }> = {
   // dir: from the car towards the viewer
@@ -107,6 +109,22 @@ export function overlaySegments(design: CarDesign, view: ReferenceView): Overlay
     for (const s of [1, -1]) for (let i = 0; i + 1 < lip.length; i++) {
       const a = lip[i], b = lip[i + 1];
       add3([a[0] * s, a[1], a[2]], [b[0] * s, b[1], b[2]], 'arch', id);
+    }
+  }
+  // fixtures linked to an opening outline: their footprint (width x height around the anchor), so the drawn outline and the
+  // built fixture can be compared. Ellipse for round styles, rectangle otherwise.
+  if (design.fixtures.some((f) => f.link)) {
+    const proj = new Projector(sb.grid);
+    for (const f of design.fixtures) {
+      const def = f.link ? openingDef(f.link) : undefined;
+      if (!def || (def.end === 'side' ? 'side' : def.end) !== view) continue;
+      const c = proj.pointAt(f.anchor.u, f.anchor.v), [w, h] = fixtureDims(f);
+      const v = f.values, round = v.style === 'round' || v.shape === 'oval';
+      for (const sx of f.mirror && view !== 'side' ? [1, -1] : [1]) {
+        const P = (a: number, b: number): [number, number, number] => (view === 'side' ? [c[0], c[1] + a * w / 2, c[2] + b * h / 2] : [sx * c[0] + a * w / 2, c[1], c[2] + b * h / 2]);
+        const ring: [number, number][] = round ? Array.from({ length: 32 }, (_, i) => [Math.cos((i / 32) * 2 * Math.PI), Math.sin((i / 32) * 2 * Math.PI)]) : [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+        for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; out.push({ a: plane(P(a[0], a[1])), b: plane(P(b[0], b[1])), kind: 'fixture' }); }
+      }
     }
   }
   // wheels

@@ -179,6 +179,8 @@ export interface FixtureInstance {
   scale: Vec3;
   /** Also place a mirrored copy on the other side. */
   mirror: boolean;
+  /** Blueprint opening role (blueprint-opening-defs.ts) whose outline sets this fixture's place and size. */
+  link?: string;
 }
 
 export interface SavedBodySelection {
