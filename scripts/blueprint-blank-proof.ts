@@ -9,11 +9,11 @@ import { inferBlueprintGlobals } from '../src/body/blueprint-infer';
 import { blueprintFidelity } from '../src/body/blueprint-fidelity';
 import { renderPreview } from '../src/export/preview';
 
-const out = 'artifacts/blank-proof';
+const out = process.argv[2] ?? 'artifacts/blank-proof';
 mkdirSync(out, { recursive: true });
 const reports = [];
 for (const name of ['golf1', 'alfa159']) {
-  const source = normalizeDesign(JSON.parse(readFileSync(`artifacts/${name}-blueprint.coachwork.json`, 'utf8')));
+  const source = normalizeDesign(JSON.parse(readFileSync(`tests/fixtures/designs/${name}-blueprint.coachwork.json`, 'utf8')));
   let blank = startFromBlank(createDefaultDesign());
   blank.meta = { ...blank.meta, name: `${name} drawing-only`, year: source.meta.year };
   blank.references = source.references; // calibration/rendering only; inference never reads these
