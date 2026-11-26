@@ -13,11 +13,21 @@ import { useStore } from '../state/store';
 import { calibrateTwoPoints, targetsWithLength, updateReference } from '../reference/reference';
 import { sampleLoop } from '../../body/blueprint-features';
 import { BlueprintFidelity, BuiltOverlay } from './BlueprintFidelity';
+import { FullShell, type FullLayout } from './BlueprintFull';
+import { cachedGray, loadGray } from '../reference/image-data';
+import { regionOutline, snapPlane, type Gray } from '../reference/image-trace';
+import { guideIn, worldOf, type WorldLink } from '../reference/linked-views';
+import { autoTrace, type TraceInput, type TraceResult } from '../state/blueprint-trace-ops';
 
 const VIEWS: { id: ReferenceView; label: string }[] = [{ id: 'side', label: 'Side' }, { id: 'top', label: 'Top' }, { id: 'front', label: 'Front' }, { id: 'rear', label: 'Rear' }];
 
 /** A line being drawn: placing points, or placed and waiting for its role. `role` is set when drawing a specific role (Missing lines, legend). */
 export interface DrawState { stage: 'place' | 'assign'; pts: BlueprintHandle[]; role?: string }
+
+/** Assisted tracing and linked-view state shared by every editor pane. */
+export interface Assist { snap: boolean; pick: boolean; setPick(b: boolean): void; link: WorldLink | null; active: boolean; fullscreen: boolean; onActivate(v: ReferenceView): void; traceView(v: ReferenceView): void }
+/** Milliseconds the last fit took: live dragging refits no more often than every couple of fit times. */
+let fitMs = 30;
 
 /** Plane coordinates of a curve handle for a view: sections store world x, the rear view looks along -x. */
 const toPlane = (view: ReferenceView, h: number) => (view === 'rear' ? -h : h);
@@ -36,19 +46,48 @@ export function BlueprintTab() {
   const [hl, setHl] = useState<string | null>(null);
   const [draw, setDraw] = useState<DrawState | null>(null);
   const [roleMsg, setRoleMsg] = useState('');
+  const [snap, setSnap] = useState(true);
+  const [pick, setPick] = useState(false);
+  const [full, setFull] = useState(false);
+  const [fullLayout, setFullLayout] = useState<FullLayout>('grid');
+  const [busy, setBusy] = useState(false);
+  const canUndo = useStore(designStore.state, (s) => s.canUndo), canRedo = useStore(designStore.state, (s) => s.canRedo);
   const template = useStore(designStore.state, (s) => s.design.body.template);
   const enabled = !!bp?.enabled;
   const selId = sel?.id ?? hl;
-  const changeView = (v: ReferenceView) => { setView(v); setSel(null); setHl(null); setDraw(null); setRoleMsg(''); };
+  const changeView = (v: ReferenceView) => { if (v === view) return; setView(v); setSel(null); setHl(null); setDraw(null); setPick(false); setRoleMsg(''); };
 
-  const doFit = (key?: string) => {
+  const doFit = (key?: string, quick = false) => {
     let msg = '';
+    const t0 = performance.now();
     designStore.update((d) => {
-      const r = fitDesign(d);
+      const r = fitDesign(d, quick);
       if (r.result) msg = `Fitted ${r.result.constrained} points, worst miss ${(r.result.residual * 1000).toFixed(1)} mm${r.result.fit.strength < 0.999 ? `; eased to ${Math.round(r.result.fit.strength * 100)}% to avoid folds` : ''}.${r.result.warnings.length ? ' ' + r.result.warnings.join(' ') : ''}${Object.keys(r.result.values).length ? ` Sliders set from the drawn lines: ${Object.keys(r.result.values).join(', ')}.` : ''}`;
       return syncLinkedOpenings(r.design);
     }, key);
-    setInfo(msg);
+    fitMs = Math.max(5, performance.now() - t0);
+    if (!quick) setInfo(msg);
+  };
+
+  /** Auto-trace: silhouettes of the reference images become curves (one undo step, fitted too when Live fit is on). */
+  const traceViews = async (only?: ReferenceView) => {
+    if (!bp || busy) return;
+    setBusy(true); setInfo('Tracing the images…');
+    const inputs: Partial<Record<ReferenceView, TraceInput>> = {};
+    for (const v of VIEWS) {
+      if (only && v.id !== only) continue;
+      const r = refs.find((x) => x.view === v.id && x.visible) ?? refs.find((x) => x.view === v.id);
+      const gray = r && await loadGray(r);
+      if (r && gray) inputs[v.id] = { ref: r, gray };
+    }
+    let res: TraceResult | null = null;
+    designStore.update((d) => {
+      res = autoTrace(d, inputs, layout, only);
+      return res.traced.length && res.design.body.blueprint?.live ? fitDesign(res.design).design : res.design;
+    });
+    const r = res as TraceResult | null;
+    setBusy(false); setSel(null); setHl(null); setDraw(null);
+    setInfo(r ? `${r.traced.length ? `Traced ${r.traced.map((id) => roleInfo(id)?.short ?? id).join(', ')} from the images${designStore.design.body.blueprint?.live ? '' : '; press Fit to apply'}.` : 'Nothing traced.'} ${r.notes.join(' ')}`.trim() : '');
   };
 
   /** Start drawing: any line (role picked afterwards) or one specific role (switches to its view). */
@@ -89,6 +128,22 @@ export function BlueprintTab() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+  useEffect(() => {
+    if (!pick && !full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || draw) return;
+      if (pick) setPick(false); else setFull(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  /** Linked views: the selected handle (or the last placed point) as world coordinates. */
+  const link = useMemo<WorldLink | null>(() => {
+    if (draw?.stage === 'place' && draw.pts.length) { const p = draw.pts[draw.pts.length - 1]; return worldOf(view, p.h, p.v); }
+    const c = sel && bp && allCurves(bp).find((x) => x.id === sel.id), p = c && sel && c.points[sel.i];
+    return c && p ? worldOf(c.view, toPlane(c.view, p.h), p.v) : null;
+  }, [bp, sel, draw, view]);
+  const assist = (v: ReferenceView): Assist => ({ snap, pick, setPick, link, active: v === view, fullscreen: full, onActivate: changeView, traceView: (x) => { void traceViews(x); } });
   /** Legend / checklist click: select a drawn line (switching view) or start drawing an undrawn role. */
   const pickRole = (id: string) => {
     const r = roleInfo(id);
@@ -106,6 +161,11 @@ export function BlueprintTab() {
     setInfo(`Line is now ${roleInfo(to)?.label}. Press Fit to apply it.`);
     if (designStore.design.body.blueprint?.live) doFit('bp:live');
   };
+
+  const renderEditor = (v: ReferenceView) => (
+    <Editor key={v} view={v} sel={sel} setSel={setSel} onFit={(k, q) => doFit(k ?? 'bp:live', q)} layout={layout} refs={refs} values={values} wheels={wheels} showBuilt={showBuilt}
+      selId={selId} setHl={setHl} draw={draw} setDraw={setDraw} onStartDraw={() => startDraw()} onFinishDraw={finishDraw} onCancelDraw={cancelDraw} drawMsg={draw?.stage === 'place' && v === view ? roleMsg : ''} assist={assist(v)} />
+  );
 
   return (
     <div class="stack" data-testid="blueprint-tab">
@@ -138,6 +198,7 @@ export function BlueprintTab() {
         <div class="row-actions wrap">
           <button class="btn primary" data-testid="blueprint-fit" title="Fit the body control cage to the curves" onClick={() => doFit()}>Fit<Hint id="blueprint.fit" /></button>
           <label class="check"><input type="checkbox" checked={!!bp.live} onChange={(e) => designStore.update((d) => patchBlueprint(d, { live: e.currentTarget.checked }))} />Live fit<Hint id="blueprint.live" /></label>
+          <label class="check"><input type="checkbox" data-testid="blueprint-snap" checked={snap} onChange={(e) => setSnap(e.currentTarget.checked)} />Snap to image lines<Hint id="blueprint.snap" /></label>
           <span class="muted mono" data-testid="blueprint-strength">{bp.fit ? `Fit ${Math.round(bp.fit.strength * 100)}%` : 'Not fitted'}<Hint id="blueprint.strength" /></span>
         </div>
         {info && <p class={/held at the limit/.test(info) ? 'warn-text' : 'muted'} role="status" data-testid="blueprint-info">{info}</p>}
@@ -147,8 +208,11 @@ export function BlueprintTab() {
         <div class="mode-seg" role="tablist" aria-label="Blueprint view">
           {VIEWS.map((v) => <button role="tab" aria-selected={view === v.id} class={view === v.id ? 'on' : ''} onClick={() => changeView(v.id)}>{v.label}</button>)}
         </div>
-        <Editor view={view} sel={sel} setSel={setSel} onFit={() => doFit('bp:live')} layout={layout} refs={refs} values={values} wheels={wheels} showBuilt={showBuilt}
-          selId={selId} setHl={setHl} draw={draw} setDraw={setDraw} onStartDraw={() => startDraw()} onFinishDraw={finishDraw} onCancelDraw={cancelDraw} drawMsg={draw?.stage === 'place' ? roleMsg : ''} />
+        <div class="row-actions wrap">
+          <button class="btn" data-testid="blueprint-autotrace" disabled={busy || !refs.length} title="Trace the car's outer outline from the reference images into curves" onClick={() => void traceViews()}>Auto-trace from images<Hint id="blueprint.autotrace" /></button>
+          <button class="btn" data-testid="blueprint-fullscreen" title="Open the four views large, side by side" onClick={() => setFull(true)}>Full-screen editor<Hint id="blueprint.fullscreen" /></button>
+        </div>
+        {!full && renderEditor(view)}
         {draw?.stage === 'assign' && <RolePicker view={view} bp={bp} points={draw.pts.length} error={roleMsg}
           onPick={(id, replace) => assign(id, replace, draw.pts, view)} onCancel={cancelDraw} />}
         <Legend bp={bp} view={view} selId={selId} onPick={pickRole} />
@@ -160,6 +224,28 @@ export function BlueprintTab() {
         <OpeningsBar />
         <Handle sel={sel} setSel={setSel} onFit={() => bp.live && doFit('bp:live')} />
       </>}
+      {full && bp && <FullShell layout={fullLayout}
+        toolbar={<>
+          <strong>Blueprint editor</strong>
+          <button class="btn primary" onClick={() => doFit()}>Fit</button>
+          <label class="check"><input type="checkbox" checked={!!bp.live} onChange={(e) => designStore.update((d) => patchBlueprint(d, { live: e.currentTarget.checked }))} />Live fit</label>
+          <label class="check"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.currentTarget.checked)} />Snap<Hint id="blueprint.snap" /></label>
+          <label class="check"><input type="checkbox" checked={showBuilt} onChange={(e) => setShowBuilt(e.currentTarget.checked)} />Built car</label>
+          <button class="btn" data-testid="full-undo" disabled={!canUndo} onClick={() => designStore.undo()} title="Undo the last curve edit (Ctrl+Z)">Undo</button>
+          <button class="btn" data-testid="full-redo" disabled={!canRedo} onClick={() => designStore.redo()} title="Redo (Ctrl+Shift+Z)">Redo</button>
+          <button class="btn" disabled={busy || !refs.length} onClick={() => void traceViews()}>Auto-trace all</button>
+          <button class={`btn ${pick ? 'on' : ''}`} aria-pressed={pick} data-testid="full-pick" onClick={() => setPick(!pick)}>Click inside<Hint id="blueprint.clickInside" /></button>
+          <select aria-label="Layout" value={fullLayout} onChange={(e) => setFullLayout(e.currentTarget.value as FullLayout)}><option value="grid">2 x 2</option><option value="row">Four across</option></select>
+          <span class="muted mono">{bp.fit ? `Fit ${Math.round(bp.fit.strength * 100)}%` : 'Not fitted'}</span>
+          <button class="btn" data-testid="full-close" onClick={() => setFull(false)}>Close (Esc)</button>
+        </>}
+        panes={VIEWS.map((v) => renderEditor(v.id))}
+        footer={<>
+          {info && <p class="muted" role="status">{info}</p>}
+          {draw?.stage === 'assign' && <RolePicker view={view} bp={bp} points={draw.pts.length} error={roleMsg} onPick={(id, replace) => assign(id, replace, draw.pts, view)} onCancel={cancelDraw} />}
+          {selId && !draw && <RoleBox bp={bp} selId={selId} error={roleMsg} onReassign={reassign} onDelete={() => { designStore.update((d) => deleteCurve(d, selId)); setSel(null); setHl(null); setRoleMsg(''); }} />}
+          <Handle sel={sel} setSel={setSel} onFit={() => bp.live && doFit('bp:live')} />
+        </>} />}
     </div>
   );
 }
@@ -206,9 +292,10 @@ function Handle({ sel, setSel, onFit }: { sel: { id: string; i: number } | null;
   );
 }
 
-interface EditorProps { view: ReferenceView; sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void; onFit(): void; layout: unknown; refs: ReferenceImage[]; values: unknown; wheels: unknown; showBuilt?: boolean; selId: string | null; setHl(id: string | null): void; draw: DrawState | null; setDraw(d: DrawState | null): void; onStartDraw(): void; onFinishDraw(dropLast?: boolean): void; onCancelDraw(): void; drawMsg: string }
+interface EditorProps { view: ReferenceView; assist: Assist; sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void; onFit(key?: string, quick?: boolean): void; layout: unknown; refs: ReferenceImage[]; values: unknown; wheels: unknown; showBuilt?: boolean; selId: string | null; setHl(id: string | null): void; draw: DrawState | null; setDraw(d: DrawState | null): void; onStartDraw(): void; onFinishDraw(dropLast?: boolean): void; onCancelDraw(): void; drawMsg: string }
 
-function Editor({ view, sel, setSel, onFit, refs, values, wheels, showBuilt, selId, setHl, draw, setDraw, onStartDraw, onFinishDraw, onCancelDraw, drawMsg }: EditorProps) {
+function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBuilt, selId, setHl, draw: drawAll, setDraw, onStartDraw, onFinishDraw, onCancelDraw, drawMsg }: EditorProps) {
+  const draw = assist.active ? drawAll : null;
   const bp = useStore(designStore.state, (s) => s.design.body.blueprint)!;
   const svg = useRef<SVGSVGElement>(null);
   const layout = useStore(buildStore, (s) => s.car?.body.layout);
@@ -226,6 +313,22 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels, showBuilt, sel
   const [calib, setCalib] = useState<{ id: string; pts: { x: number; y: number }[] } | null>(null);
   const images = refs.filter((r) => r.view === view && r.visible);
   const unit = box.w / 600;
+  const ref0 = images[0];
+  const [gray, setGray] = useState<Gray | null>(null);
+  const [mark, setMark] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    let on = true;
+    setGray(ref0 ? cachedGray(ref0) ?? null : null);
+    if (ref0) void loadGray(ref0).then((g) => { if (on) setGray(g); });
+    return () => { on = false; };
+  }, [ref0?.id, ref0?.dataUrl.length]);
+  /** Snaps a point to the nearest dark line of the reference image (within ~12 screen pixels); Alt bypasses. */
+  const snapQ = (q: { x: number; y: number }, e: { altKey: boolean }) => {
+    if (!assist.snap || e.altKey || !gray || !ref0 || !svg.current) return q;
+    const rc = svg.current.getBoundingClientRect(), k = Math.max(box.w / Math.max(1, rc.width), box.h / Math.max(1, rc.height));
+    const s = snapPlane(gray, ref0, { h: q.x, v: -q.y }, 12 * k);
+    return s ? { x: s.h, y: -s.v } : q;
+  };
 
   const toSvg = (e: { clientX: number; clientY: number }) => {
     const el = svg.current!, m = el.getScreenCTM();
@@ -250,10 +353,11 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels, showBuilt, sel
       const cur = d.body.blueprint && allCurves(d.body.blueprint).find((x) => x.id === c.id);
       return cur ? patchCurve(d, moveHandle(cur, i, h, pl.v)) : d;
     }, `bp:drag:${c.id}:${i}`);
-    if (bp.live && commit) onFit();
+    if (bp.live && commit) onFit(`bp:drag:${c.id}:${i}`, true);
   };
 
   const down = (e: PointerEvent) => {
+    if (!assist.active) { if (drawAll) return; assist.onActivate(view); }
     const q = toSvg(e);
     if (calib) {
       const r = refs.find((x) => x.id === calib.id);
@@ -270,11 +374,22 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels, showBuilt, sel
       setCalib(null);
       return;
     }
+    if (assist.pick) {
+      // click inside a closed shape: its outline becomes a closed line, then pick its role
+      e.preventDefault();
+      if (!gray || !ref0) { notify(`Load a ${view} image first (Reference images).`, 'error'); return; }
+      const r = regionOutline(gray, ref0, { h: q.x, v: -q.y });
+      if (!r.points) { notify(r.error ?? 'Could not outline that area.', 'error'); return; }
+      assist.setPick(false);
+      setDraw({ stage: 'assign', pts: r.points });
+      return;
+    }
     if (draw?.stage === 'place') {
       // Draw line: every click places a point (over the reference image or the plain grid)
       e.preventDefault();
       svg.current?.focus();
-      setDraw({ ...draw, pts: [...draw.pts, { h: Math.round(q.x * 1e5) / 1e5, v: Math.round(-q.y * 1e5) / 1e5 }] });
+      const s = snapQ(q, e);
+      setDraw({ ...draw, pts: [...draw.pts, { h: Math.round(s.x * 1e5) / 1e5, v: Math.round(-s.y * 1e5) / 1e5 }] });
       return;
     }
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
@@ -283,13 +398,16 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels, showBuilt, sel
   };
   const move = (e: PointerEvent) => {
     const d = drag.current;
-    if (!d) return;
+    if (!d) {
+      if (draw?.stage === 'place' && assist.snap && gray && !e.altKey) { const q = toSvg(e), s = snapQ(q, e); setMark(s !== q ? s : null); } else if (mark) setMark(null);
+      return;
+    }
     if (d.kind === 'handle') {
       const c = allCurves(bp).find((x) => x.id === d.id);
       if (!c) return;
-      const now = performance.now(), commit = now - d.last > 90;
+      const now = performance.now(), commit = now - d.last > Math.max(60, 2 * fitMs);
       if (commit) d.last = now;
-      place(c, d.i, toSvg(e), commit);
+      place(c, d.i, snapQ(toSvg(e), e), commit);
     } else {
       const el = svg.current!.getBoundingClientRect(), k = box.w / el.width;
       setVb({ ...box, x: box.x - (e.clientX - d.x) * k, y: box.y - (e.clientY - d.y) * k });
@@ -299,7 +417,7 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels, showBuilt, sel
   const up = () => {
     const d = drag.current;
     drag.current = null;
-    if (d?.kind === 'handle') { if (bp.live) onFit(); designStore.endCoalesce(); if (isOpeningId(d.id)) designStore.update((x) => syncOpenings(x, [d.id]).design); }
+    if (d?.kind === 'handle') { if (bp.live) onFit(`bp:drag:${d.id}:${d.i}`, false); designStore.endCoalesce(); if (isOpeningId(d.id)) designStore.update((x) => syncOpenings(x, [d.id]).design); }
   };
   const wheel = (e: WheelEvent) => {
     e.preventDefault();
@@ -328,7 +446,8 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels, showBuilt, sel
 
   return (
     <div class="bp-editor" data-testid="blueprint-editor">
-      <svg ref={svg} class={`${calib ? 'calibrating' : ''} ${draw?.stage === 'place' ? 'drawing' : ''}`} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} tabIndex={0} role="application" aria-label={`${view} blueprint view`}
+      {assist.fullscreen && <div class={`bp-pane-title ${assist.active ? 'on' : ''}`}>{VIEW_NAMES[view]} view</div>}
+      <svg ref={svg} class={`${calib ? 'calibrating' : ''} ${draw?.stage === 'place' || assist.pick ? 'drawing' : ''}`} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} tabIndex={0} role="application" aria-label={`${view} blueprint view`}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel} onKeyDown={key} onDblClick={() => { if (draw?.stage === 'place') onFinishDraw(true); }}>
         {images.map((r) => {
           const fx = r.flipX ? -1 : 1, fy = r.flipY ? -1 : 1;
@@ -338,6 +457,7 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels, showBuilt, sel
         <Grid frame={box} />
         <Guides view={view} bounds={bounds} layout={layout} />
         {showBuilt && <BuiltOverlay view={view} />}
+        {assist.link && <LinkGuides view={view} link={assist.link} frame={box} />}
         {view === 'side' && <line x1={frame.x} x2={frame.x + frame.w} y1={0} y2={0} class="bp-ground" />}
         {view !== 'side' && <line x1={0} x2={0} y1={frame.y} y2={frame.y + frame.h} class="bp-axis" />}
         {curves.map((c) => surf[c.id] && <path key={`s${c.id}`} class="bp-surface" d={'M' + surf[c.id].map(([h, v]) => {
@@ -366,18 +486,36 @@ function Editor({ view, sel, setSel, onFit, refs, values, wheels, showBuilt, sel
           <path class="bp-draft" d={'M' + draw.pts.map((p) => `${p.h},${-p.v}`).join('L')} />
           {draw.pts.map((p, i) => <circle key={i} cx={p.h} cy={-p.v} r={unit * (i === 0 ? 5 : 3.5)} class={`bp-draft-pt ${i === 0 ? 'first' : ''}`} />)}
         </g>}
+        {mark && <circle cx={mark.x} cy={mark.y} r={unit * 6} class="bp-snap-mark" data-testid="snap-mark" />}
       </svg>
+      {assist.pick && <p class="muted" role="status" data-testid="blueprint-pick-status">Click inside a closed shape (window, door, lamp, grille): its outline becomes a closed line. Esc cancels.</p>}
       {draw?.stage === 'place' && <p class="muted" role="status" data-testid="blueprint-draw-status">{draw.role ? `Drawing ${roleInfo(draw.role)?.label}. ` : ''}{draw.pts.length} point{draw.pts.length === 1 ? '' : 's'}. Click to place points; double-click or Enter to finish, Backspace removes the last point, Esc cancels.{drawMsg && <span class="warn-text"> {drawMsg}</span>}</p>}
       <div class="row-actions wrap">
         <button class={`btn small ${draw?.stage === 'place' ? 'on' : ''}`} data-testid="blueprint-draw-line" aria-pressed={draw?.stage === 'place'} title="Place points over the image or grid, then say what the line is"
-          onClick={() => (draw ? onCancelDraw() : onStartDraw())}>{draw?.stage === 'place' ? 'Cancel drawing' : 'Draw line'}<Hint id="blueprint.draw" /></button>
+          onClick={() => { if (draw) onCancelDraw(); else { assist.onActivate(view); onStartDraw(); } }}>{draw?.stage === 'place' ? 'Cancel drawing' : 'Draw line'}<Hint id="blueprint.draw" /></button>
         {draw?.stage === 'place' && <button class="btn small" data-testid="blueprint-draw-finish" disabled={draw.pts.length < 3} onClick={() => onFinishDraw()}>Finish line</button>}
+        <button class={`btn small ${assist.pick && assist.active ? 'on' : ''}`} data-testid="blueprint-click-inside" aria-pressed={assist.pick} disabled={!ref0} title="Click inside a closed shape in the image to get its outline" onClick={() => { assist.onActivate(view); assist.setPick(!assist.pick); }}>Click inside<Hint id="blueprint.clickInside" /></button>
+        <button class="btn small" data-testid="blueprint-trace-view" disabled={!ref0} title="Trace this view's outline from its image" onClick={() => assist.traceView(view)}>Trace this view</button>
         <button class="btn small" onClick={() => setVb(null)}>Reset view</button>
         {sideImg && (view === 'side' || view === 'top') && <button class={`btn small ${calib ? 'on' : ''}`} title="Click the front then the rear wheel centre in the image" onClick={() => setCalib(calib ? null : { id: sideImg.id, pts: [] })}>{calib ? `Click wheel centre ${calib.pts.length + 1} of 2…` : 'Calibrate by wheelbase'}</button>}
         {!images.length && <span class="muted">No {view} image: load one with Reference images.</span>}
       </div>
     </div>
   );
+}
+
+const VIEW_NAMES: Record<ReferenceView, string> = { side: 'Side', top: 'Top', front: 'Front', rear: 'Rear' };
+
+/** Guide lines through the selected point of another view (same world coordinate). */
+function LinkGuides({ view, link, frame }: { view: ReferenceView; link: WorldLink; frame: { x: number; y: number; w: number; h: number } }) {
+  const g = guideIn(view, link);
+  if (!g) return null;
+  const vert = (h: number, m = false) => <line key={`h${h}${m}`} x1={h} x2={h} y1={frame.y} y2={frame.y + frame.h} class={`bp-link ${m ? 'mirror' : ''}`} />;
+  return <g pointer-events="none" data-testid="link-guides">
+    {g.h !== undefined && vert(g.h)}
+    {g.hMirror !== undefined && g.hMirror !== g.h && vert(g.hMirror, true)}
+    {g.v !== undefined && <line x1={frame.x} x2={frame.x + frame.w} y1={-g.v} y2={-g.v} class="bp-link" />}
+  </g>;
 }
 
 /** Plain 0.5 m grid (finer 0.1 m when zoomed in) so the editor works without any reference image. */

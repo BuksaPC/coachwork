@@ -73,10 +73,10 @@ export function packageFloors(d: CarDesign): PackageFloor[] {
  * Solves the design's curves and stores the result (does not change `enabled`): cabin pin sliders from the windscreen /
  * rear-window side lines, the cage fit and the arch lips (src/body/blueprint-solve.ts).
  */
-export function fitDesign(d: CarDesign): { design: CarDesign; result: BlueprintSolveResult | null } {
+export function fitDesign(d: CarDesign, quick = false): { design: CarDesign; result: BlueprintSolveResult | null } {
   const bp = d.body.blueprint;
   if (!bp || !bp.curves.length) return { design: d, result: null };
-  return solveBlueprint(d, packageFloors(d));
+  return solveBlueprint(d, packageFloors(d), quick);
 }
 
 /** "Start from current body": replaces the curves with ones measured on the slider body; keeps enabled/live. */
