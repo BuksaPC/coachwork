@@ -13,9 +13,9 @@ export const PREVIEW_H = 281;
  * Software rasteriser: z-buffer, Gouraud lambert shading, sky gradient, 3/4 front view (camera front-left, above).
  * Opaque meshes first, then translucent ones blended without depth write. Returns PNG bytes.
  */
-export function renderPreview(built: BuiltCar, width = PREVIEW_W, height = PREVIEW_H, view?: [number, number, number], rasters?: Record<string, TextureRaster>): Uint8Array {
+export function renderPreview(built: BuiltCar, width = PREVIEW_W, height = PREVIEW_H, view?: [number, number, number], rasters?: Record<string, TextureRaster>, light?: [number, number, number]): Uint8Array {
   const scale = width * height <= 600000 ? 2 : 1;
-  const hi = renderPreviewRgb(built.meshes, built.design.paint, width * scale, height * scale, view, built.design, rasters);
+  const hi = renderPreviewRgb(built.meshes, built.design.paint, width * scale, height * scale, view, built.design, rasters, light);
   if (scale === 1) return encodePng(width, height, hi);
   const rgb = new Uint8Array(width * height * 3);
   for (let y=0;y<height;y++) for(let x=0;x<width;x++) for(let c=0;c<3;c++) {
@@ -25,7 +25,7 @@ export function renderPreview(built: BuiltCar, width = PREVIEW_W, height = PREVI
   return encodePng(width, height, rgb);
 }
 
-export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['paint'], W: number, H: number, view: [number, number, number] = [0.75, -1, 0.42], design?: BuiltCar['design'], rasters?: Record<string, TextureRaster>): Uint8Array {
+export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['paint'], W: number, H: number, view: [number, number, number] = [0.75, -1, 0.42], design?: BuiltCar['design'], rasters?: Record<string, TextureRaster>, lightDir: [number, number, number] = [0.4, -0.5, 0.8]): Uint8Array {
   const texture = design?.artwork?.layers.length ? rasterPaint(design, meshes, 1024) : null;
   const linear = (c: number) => c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4);
   const img = new Float32Array(W * H * 3);
@@ -54,7 +54,7 @@ export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['
   const up = cross(right, fwd);
   const f = 1 / Math.tan(fov / 2);
   const aspect = W / H;
-  const light = norm([0.4, -0.5, 0.8]);
+  const light = norm(lightDir);
   const zbuf = new Float32Array(W * H).fill(Infinity);
 
   // Keep legacy non-blueprint export previews byte-identical. Blueprint fitting

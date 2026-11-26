@@ -5,7 +5,7 @@
  * neighbours (a locally stronger fairness), and the check is repeated. What was relaxed is reported as a fit warning.
  */
 import type { CarDesign } from '../core/design';
-import { blueprintDefects } from './blueprint-defects';
+import { blueprintDefects, type SurfaceDefect } from './blueprint-defects';
 import { KH, NS, RING, ROW, ringIndex, type Cage } from './cage';
 import { easeRowsOverArches } from './blueprint-features';
 import { bandFalloff, constrainOffsets } from './blueprint-regularize';
@@ -18,10 +18,13 @@ export function cleanPass(design: CarDesign, cage: Cage, offsets: number[], stre
   const withFit = () => ({ ...design, body: { ...design.body, blueprint: { ...bp, enabled: true, fit: { offsets, strength } } } });
   const moved = new Map<string, { mm: number; area: string }>();
   const original = offsets.slice();
-  let eased = false;
+  let eased = false, rippleFixed = 0;
+  const at = (s: number, k: number, c: number) => cage.pos[(s * RING + ringIndex(k, 1)) * 3 + c] + offsets[(s * KH + k) * 3 + c] * strength;
+
   let remaining = 0, rounds = 0, best = Infinity, bestOffsets = offsets.slice(), stale = 0;
   for (; rounds < MAX_ROUNDS; rounds++) {
     const report = blueprintDefects(withFit());
+    report.defects = report.defects.filter((d) => d.kind !== 'ripple'); // waviness is faired afterwards, without risking the dent/fold clean-up
     remaining = report.defects.length;
     // keep the cleanest state seen; give up when two rounds in a row bring no improvement (the drawing asks for the defect)
     if (remaining < best) { best = remaining; bestOffsets = offsets.slice(); stale = 0; } else if (++stale >= 2) break;
@@ -31,7 +34,6 @@ export function cleanPass(design: CarDesign, cage: Cage, offsets: number[], stre
       eased = true; easeRowsOverArches(cage, offsets, strength); constrainOffsets(cage, offsets, strength, false);
       stale = 0; continue;
     }
-    const at = (s: number, k: number, c: number) => cage.pos[(s * RING + ringIndex(k, 1)) * 3 + c] + offsets[(s * KH + k) * 3 + c] * strength;
     const smoothed = offsets.slice();
     for (const d of report.defects) {
       // nearest cage node to the defect on its side of the car (mirrored: use |x|)
@@ -63,12 +65,47 @@ export function cleanPass(design: CarDesign, cage: Cage, offsets: number[], stre
         for (const c of [0, 1, 2]) { const i = (s * KH + k) * 3 + c; m.mm = Math.max(m.mm, Math.abs(offsets[i] - original[i]) * 1000); }
     }
   }
-  if (rounds === MAX_ROUNDS) remaining = blueprintDefects(withFit()).defects.length;
+  if (rounds === MAX_ROUNDS) remaining = blueprintDefects(withFit()).defects.filter((d) => d.kind !== 'ripple').length;
   if (best < remaining) { offsets.splice(0, offsets.length, ...bestOffsets); remaining = best; }
   constrainOffsets(cage, offsets, strength);
+  // Ripple fairing: relax the offsets along the direction a wave oscillates in, over a window of several waves, as long as
+  // that does not add a dent / crease / fold and reduces the waviness. Smoothness beats fidelity to the drawn curves.
+  const wavy = (ds: SurfaceDefect[]) => ds.filter((d) => d.kind === 'ripple');
+  const cost = (ds: SurfaceDefect[]) => (ds.length - wavy(ds).length) * 1000 + wavy(ds).reduce((a, d) => a + d.magnitude, 0);
+  let state = blueprintDefects(withFit()).defects, ripples0 = wavy(state).length, gain = 0.6;
+  for (let pass = 0; pass < 8 && wavy(state).length && gain > 0.1; pass++) {
+    const trial = offsets.slice();
+    for (const d of wavy(state)) {
+      let nb = Infinity, bs = 0, bk = 0;
+      for (let s = 3; s < NS - 3; s++) for (let k = ROW.floorEdge; k < KH - 1; k++) {
+        const e = Math.hypot(Math.abs(d.position[0]) - at(s, k, 0), d.position[1] - at(s, k, 1), d.position[2] - at(s, k, 2));
+        if (e < nb) { nb = e; bs = s; bk = k; }
+      }
+      // narrow across the wave's crest line, long along it: a pinched station is flattened without dragging the door cuts
+      const ws = d.dir === 'station' ? 2 : 4, wk = d.dir === 'station' ? 3 : 2;
+      for (let s = Math.max(3, bs - ws); s <= Math.min(NS - 4, bs + ws); s++) for (let k = Math.max(1, bk - wk); k <= Math.min(KH - 2, bk + wk); k++) {
+        const w = gain * bandFalloff((s - bs) / (ws + 0.5)) * bandFalloff((k - bk) / (wk + 0.5));
+        if (w <= 0 || (cage.sharpV[s * RING + k] >= 0.5 && !(cage.sharpV[bs * RING + bk] >= 0.5))) continue;
+        const i = (s * KH + k) * 3;
+        for (const c of [0, 1, 2]) {
+          const avg = d.dir === 'row' ? (offsets[i - 3 + c] + offsets[i + 3 + c]) / 2 : (offsets[i - KH * 3 + c] + offsets[i + KH * 3 + c]) / 2;
+          trial[i + c] += (avg - offsets[i + c]) * w;
+        }
+        moved.set(`${bs}:${bk}`, { mm: moved.get(`${bs}:${bk}`)?.mm ?? 0, area: d.area });
+      }
+    }
+    for (let i = 0; i < trial.length; i++) trial[i] = Math.round(trial[i] * 1e5) / 1e5;
+    constrainOffsets(cage, trial, strength, false);
+    const next = blueprintDefects({ ...design, body: { ...design.body, blueprint: { ...bp, enabled: true, fit: { offsets: trial, strength } } } }).defects;
+    if (cost(next) < cost(state) - 0.05) { offsets.splice(0, offsets.length, ...trial); state = next; } else gain *= 0.5;
+  }
+  if (ripples0 && wavy(state).length < ripples0) rippleFixed = ripples0 - wavy(state).length;
+  constrainOffsets(cage, offsets, strength);
+  remaining += wavy(state).length;
   const areas = new Map<string, number>();
   for (const m of moved.values()) areas.set(m.area, Math.max(areas.get(m.area) ?? 0, m.mm));
   const warnings = [...areas].map(([area, mm]) => `Kept clean: the fit around the ${area} was smoothed (up to ${mm.toFixed(0)} mm off the drawn curves) to avoid a dent, crease or fold.`);
+  if (rippleFixed) warnings.push(`Kept clean: ${rippleFixed} wavy patch${rippleFixed === 1 ? '' : 'es'} on the body side were faired out (the fit was relaxed there).`);
   if (eased) warnings.push('Kept clean: the character line was blended into a wheel arch (it sat within centimetres of the lip).');
   if (remaining) warnings.push(`${remaining} surface defect${remaining === 1 ? '' : 's'} could not be removed automatically; see the defect report.`);
   return { rounds, remaining, warnings };

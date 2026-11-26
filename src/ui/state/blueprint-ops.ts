@@ -5,6 +5,7 @@ import { extractBlueprintFull, solveBlueprint, type BlueprintSolveResult } from 
 import { featureCurvesFrom } from '../../body/blueprint-features';
 import { builtFeatures } from '../../body/blueprint-fidelity';
 import { buildCar } from '../../core/pipeline';
+import { buildCage, NS, RING } from '../../body/cage';
 import { changeBodyType } from './design-ops';
 import type { BlueprintCurve, BodyBlueprint, CarDesign } from '../../core/design';
 import { ALL_BLUEPRINT_CURVES } from '../../body/blueprint';
@@ -19,7 +20,7 @@ const withBp = (d: CarDesign, bp: BodyBlueprint | undefined): CarDesign => {
 
 let pkgKey = '', pkgVal: PackageFloor[] = [];
 /** Length of one engine floor step along the car (m) and the overlap each step gets on both sides. */
-const FLOOR_STEP = 0.05, FLOOR_SLACK = 0.03, FLOOR_END = 0.12, CAMBER = 0.1;
+const FLOOR_CURVE = 2.5, FIT_END = 3, FLOOR_STEP = 0.05, FLOOR_SLACK = 0.03, FLOOR_END = 0.12, CAMBER = 0.1;
 /**
  * Packaging limits from the slider body with its engine installed: the profile top stays above the engine's real top
  * (plus margin) over the engine's own footprint, and above driver head room over the cabin.
@@ -59,10 +60,20 @@ export function packageFloors(d: CarDesign): PackageFloor[] {
     }
     // a step whose few vertices miss the block's top (a gap between parts) takes its neighbours' height
     const near = top.map((_, k) => Math.max(top[k], top[k - 1] ?? -Infinity, top[k + 1] ?? -Infinity));
+    // The block's top is jagged (a few centimetres between neighbouring steps); a bonnet that follows every step waves
+    // over the engine. Take the smooth parabolic envelope instead: never below the block, no steps.
+    const env = near.map((_, k) => near.reduce((m, h, q) => Number.isFinite(h) ? Math.max(m, h - FLOOR_CURVE * ((k - q) * FLOOR_STEP) ** 2) : m, -Infinity));
+    for (let k = 0; k < n; k++) near[k] = env[k];
     for (let k = 0; k < n; k++) if (Number.isFinite(near[k]))
       // the end steps reach a little past the block: the fitted bonnet is smooth and would otherwise sag over its edges
       out.push({ y0: y0 + dy + k * FLOOR_STEP - FLOOR_SLACK - (k === 0 ? FLOOR_END : 0), y1: y0 + dy + (k + 1) * FLOOR_STEP + FLOOR_SLACK + (k === n - 1 ? FLOOR_END : 0), z: lowest + (near[k] - z0) + 0.03, label: 'engine' });
   }
+  // The end stations (0-2, NS-3..NS-1) are not part of the fit; a floor reaching over them could only be met by a sharp
+  // hump where the free nose meets the lifted bonnet. Hold the floor to the fitted stretch: the slope-limited ramp
+  // drops the bonnet from there to the nose.
+  const cage = buildCage(d.body.values, d.wheels), yAt = (s: number) => cage.pos[s * RING * 3 + 1];
+  const lo = Math.min(yAt(FIT_END), yAt(NS - 1 - FIT_END)), hi = Math.max(yAt(FIT_END), yAt(NS - 1 - FIT_END));
+  for (const f of out) { f.y0 = Math.max(f.y0, lo); f.y1 = Math.min(f.y1, hi); }
   const eye = layout.driverEye;
   out.push({ y0: eye[1] - 0.3, y1: eye[1] + 0.3, z: eye[2] + 0.12, label: 'driver head room' });
   pkgKey = key; pkgVal = out;
