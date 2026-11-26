@@ -3,29 +3,35 @@
  * outline and section curves (blueprint.ts), then the arch-lip offsets. Openings and door cuts need no solve: the
  * build projects their curves onto the fitted surface (blueprint-features.ts).
  */
-import type { BodyBlueprint, CarDesign } from '../core/design';
+import type { BodyBlueprint, CarDesign, Values } from '../core/design';
 import { applyOffsets, extractBlueprint, fitBlueprint, type BlueprintFitResult, type PackageFloor } from './blueprint';
 import { cabinValuesFromCurves, featureCurvesFrom, fitArchLips } from './blueprint-features';
 import { builtFeatures } from './blueprint-fidelity';
 import { buildCage } from './cage';
+import { inferBlueprintGlobals, type InferredSetting } from './blueprint-infer';
 
 export interface BlueprintSolveResult extends BlueprintFitResult {
-  /** Slider values changed to put the cabin pins on the drawn lines. */
-  values: Record<string, number>;
+  /** Global slider values inferred from the drawing, including the existing cabin-pin solve. */
+  values: Values;
+  inferred: InferredSetting[];
+  wheelValues: Values;
   /** Worst remaining arch-lip miss (metres), 0 without arch curves. */
   archResidual: number;
 }
 
 /** Solves everything the curves of `design` ask for; returns the updated design (values and fit) and the report. */
-export function solveBlueprint(design: CarDesign, floors: PackageFloor[] = []): { design: CarDesign; result: BlueprintSolveResult } {
+export function solveBlueprint(design: CarDesign, floors: PackageFloor[] | ((design: CarDesign) => PackageFloor[]) = []): { design: CarDesign; result: BlueprintSolveResult } {
   const bp = design.body.blueprint!;
-  const values = cabinValuesFromCurves(design) as Record<string, number>;
-  const d1: CarDesign = Object.keys(values).length ? { ...design, body: { ...design.body, values: { ...design.body.values, ...values } } } : design;
-  const r = fitBlueprint(d1, floors);
+  const global = bp.inferGlobals !== false ? inferBlueprintGlobals(design) : null;
+  const values = global?.values ?? cabinValuesFromCurves(design);
+  const d1: CarDesign = global?.design ?? { ...design, body: { ...design.body, values: { ...design.body.values, ...values } } };
+  const r = fitBlueprint(d1, typeof floors === 'function' ? floors(d1) : floors);
+  r.warnings.push(...(global?.warnings ?? []));
   const offsets = r.fit.offsets.slice();
-  const archResidual = fitArchLips(buildCage(d1.body.values, d1.wheels), bp, offsets, r.fit.strength, applyOffsets);
+  const fittedBp = d1.body.blueprint!;
+  const archResidual = fitArchLips(buildCage(d1.body.values, d1.wheels), fittedBp, offsets, r.fit.strength, applyOffsets);
   const fit = { ...r.fit, offsets };
-  return { design: { ...d1, body: { ...d1.body, blueprint: { ...bp, fit } } }, result: { ...r, fit, values, archResidual, residual: Math.max(r.residual, archResidual) } };
+  return { design: { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, fit } } }, result: { ...r, fit, values, inferred: global?.inferred ?? [], wheelValues: global?.wheels ?? {}, archResidual, residual: Math.max(r.residual, archResidual) } };
 }
 
 /**

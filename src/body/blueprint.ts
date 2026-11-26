@@ -273,7 +273,8 @@ export function extractBlueprint(design: CarDesign): BodyBlueprint {
       points: handlesFor(pts, def.kind === 'section', def.id === 'top' ? 0.012 : def.kind === 'section' ? 0.025 : def.id === 'rocker' ? 0.03 : def.view === 'top' ? 0.02 : 0.016), visible: true
     });
   }
-  return { enabled: false, curves };
+  // Measured curves already have a known slider seed; retain it for a lossless round trip.
+  return { enabled: false, curves, inferGlobals: false };
 }
 
 /** The cage row an outline curve governs (the plan outline measures the widest row of this design's body). */
@@ -585,5 +586,5 @@ export function normalizeBlueprint(input: unknown): BodyBlueprint | undefined {
   const panelLines: BlueprintCurve[] = rawLines.filter((c): c is BlueprintCurve =>
     !!c && typeof c.id === 'string' && !!panelLineDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
   ).map((c) => ({ id: c.id, view: panelLineDef(c.id)!.view, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}) })), ...(c.visible === false ? { visible: false } : {}) }));
-  return { enabled: b.enabled === true, curves, ...(fit ? { fit } : {}), ...(b.live ? { live: true } : {}), ...(panelLines.length ? { panelLines } : {}) };
+  return { enabled: b.enabled === true, curves, ...(typeof b.inferGlobals === 'boolean' ? { inferGlobals: b.inferGlobals } : {}), ...(fit ? { fit } : {}), ...(b.live ? { live: true } : {}), ...(panelLines.length ? { panelLines } : {}) };
 }

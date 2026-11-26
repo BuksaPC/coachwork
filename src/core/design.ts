@@ -239,6 +239,8 @@ export interface BlueprintFit {
 }
 
 export interface BodyBlueprint {
+  /** Infer dimensions and body sliders before the local cage fit; false keeps manually chosen sliders. */
+  inferGlobals?: boolean;
   /** "Body driven by": false = sliders/sculpt, true = blueprint curves. */
   enabled: boolean;
   curves: BlueprintCurve[];

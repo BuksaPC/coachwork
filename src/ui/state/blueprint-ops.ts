@@ -74,7 +74,7 @@ export function packageFloors(d: CarDesign): PackageFloor[] {
 export function fitDesign(d: CarDesign): { design: CarDesign; result: BlueprintSolveResult | null } {
   const bp = d.body.blueprint;
   if (!bp || !bp.curves.length) return { design: d, result: null };
-  return solveBlueprint(d, packageFloors(d));
+  return solveBlueprint(d, packageFloors);
 }
 
 /** "Start from current body": replaces the curves with ones measured on the slider body; keeps enabled/live. */
@@ -89,7 +89,7 @@ export function startFromBody(d: CarDesign): CarDesign {
 /** The per-design switch "Body driven by". Turning Blueprint on creates and fits curves when there are none. */
 export function setBlueprintEnabled(d: CarDesign, on: boolean): CarDesign {
   let cur = d;
-  if (on && !cur.body.blueprint?.curves.length) cur = startFromBody(cur);
+  if (on && !cur.body.blueprint) cur = startFromBody(cur);
   const bp = cur.body.blueprint;
   if (!bp) return cur;
   cur = withBp(cur, { ...bp, enabled: on });
@@ -145,7 +145,8 @@ export function startFromTemplate(d: CarDesign, id: string): CarDesign {
   const base = d.meta.name === `Untitled ${d.meta.bodyStyle}` ? { ...changed, meta: { ...changed.meta, name: `Untitled ${changed.meta.bodyStyle}` } } : changed;
   const { blueprint: _drop, ...body } = base.body;
   const fresh = startFromBody({ ...base, body });
-  return fitDesign(setBlueprintEnabled(fresh, true)).design;
+  // A preset is just a seed: subsequent Fits infer sliders from the edited drawing.
+  return patchBlueprint(fitDesign(setBlueprintEnabled(fresh, true)).design, { inferGlobals: true });
 }
 
 /* ------------------------------------------------------------------ draw a line / change its role */
@@ -250,3 +251,5 @@ export function deleteCurve(d: CarDesign, id: string): CarDesign {
   const { panelLines: _p, ...rest } = bp;
   return withBp(d, { ...rest, curves: bp.curves.filter((c) => c.id !== id), ...(lines.length ? { panelLines: lines } : {}) });
 }
+
+export { startFromBlank } from '../../body/blueprint-start';
