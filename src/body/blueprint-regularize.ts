@@ -74,6 +74,24 @@ export function projectPanelBend(pos: Float64Array, a: number, b: number, c: num
   if (h > max) for (let d = 0; d < 3; d++) pos[b + d] = foot[d] + delta[d] * max / h;
 }
 
+/**
+ * Height of the row below (k - 1) at the y of node (s, k). The cage rows are slanted in y (upper rows sit further back), so
+ * "row k is above row k - 1" must be judged at the same y, not at the same station: a wheel-arch row lifted at one station
+ * crosses the next row diagonally otherwise and folds the flank. Falls back to the same station without a bracket.
+ */
+export function rowBelowZ(pos: ArrayLike<number>, s: number, k: number): number {
+  const p = (t: number, r: number, c: number) => (t * RING + r) * 3 + c;
+  const yb = pos[p(s, k, 1)];
+  let found = false, z = -Infinity;
+  for (let t = Math.max(0, s - 6); t < Math.min(NS - 1, s + 6); t++) {
+    const y0 = pos[p(t, k - 1, 1)], y1 = pos[p(t + 1, k - 1, 1)];
+    if (y1 - y0 < 1e-9 || yb < y0 || yb > y1) continue;
+    found = true;
+    z = Math.max(z, pos[p(t, k - 1, 2)] + (pos[p(t + 1, k - 1, 2)] - pos[p(t, k - 1, 2)]) * (yb - y0) / (y1 - y0));
+  }
+  return found ? z : pos[p(s, k - 1, 2)];
+}
+
 /** Exact projection of a half-cage onto the feasible set, mirrored afterwards (also repairs old saved fits). */
 export function constrainBlueprint(cage: Cage, pos: Float64Array): void {
   const p = (s: number, k: number, c: number) => (s * RING + k) * 3 + c;
@@ -96,18 +114,8 @@ export function constrainBlueprint(cage: Cage, pos: Float64Array): void {
       for (let k = ROW.rocker; s >= 3 && s < NS - 3 && k <= ROW.belt; k++) {
         const a = p(s, k - 1, 2), b = p(s, k, 2);
         const gap = Math.min(0.012, Math.max(0, cage.pos[b] - cage.pos[a]));
-        // The rows are slanted in y (upper rows sit further back), so "above" means above the row below at the same y, not at
-        // the same station: a lifted wheel-arch row must not cross the next row diagonally (that spike folds the rear quarter).
-        const yb = pos[b - 1];
-        let found = false;
-        for (let t = Math.max(0, s - 6); t < Math.min(NS - 1, s + 6); t++) {
-          const y0 = pos[p(t, k - 1, 1)], y1 = pos[p(t + 1, k - 1, 1)];
-          if (y1 - y0 < 1e-9 || yb < y0 || yb > y1) continue;
-          const z = pos[p(t, k - 1, 2)] + (pos[p(t + 1, k - 1, 2)] - pos[p(t, k - 1, 2)]) * (yb - y0) / (y1 - y0);
-          found = true;
-          if (pos[b] < z + gap) pos[b] = z + gap;
-        }
-        if (!found && pos[b] < pos[a] + gap) pos[b] = pos[a] + gap;
+        const lower = rowBelowZ(pos, s, k);
+        if (pos[b] < lower + gap) pos[b] = lower + gap;
       }
       // Preserve each reference section's x ordering (including its intentional maximum-width row), not an
       // assumption that every row up to the roof grows wider. Pair projection preserves the local mean.

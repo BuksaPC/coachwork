@@ -7,7 +7,7 @@ import { buildCage, KH, NS, RING, ROW } from '../src/body/cage';
 import { buildShape } from '../src/body/build';
 import { fitDesign } from '../src/ui/state/blueprint-ops';
 import { blueprintFidelity } from '../src/body/blueprint-fidelity';
-import { BLUEPRINT_FAIRNESS, MIN_PANEL_RADIUS, blueprintFairness, fairField, projectPanelBend } from '../src/body/blueprint-regularize';
+import { rowBelowZ, BLUEPRINT_FAIRNESS, MIN_PANEL_RADIUS, blueprintFairness, fairField, projectPanelBend } from '../src/body/blueprint-regularize';
 import { subdivide } from '../src/body/subdiv';
 import { blueprintCreases, blueprintDetail } from '../src/body/blueprint-resolution';
 
@@ -27,7 +27,7 @@ function invariants(d: CarDesign) {
       if (sign) expect(sign * (cage.pos[a] - cage.pos[a - 3])).toBeGreaterThanOrEqual(-1e-7);
       // Caps are front/rear faces, not z-ordered flank rows. Wheel-well liner rows deliberately double back.
       if (s >= 3 && s < NS - 3 && k >= ROW.rocker && k <= ROW.belt)
-        expect(cage.pos[a + 2] - cage.pos[a - 1]).toBeGreaterThanOrEqual(0.0119);
+        expect(cage.pos[a + 2] - rowBelowZ(cage.pos, s, k)).toBeGreaterThanOrEqual(0.0119); // same-y clearance: rows are slanted in y
     }
   }
   const g = buildShape(d, 2).grid;
