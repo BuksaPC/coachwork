@@ -66,7 +66,9 @@ describe('drawing-first global inference and blank workspace', () => {
     // multi-valued, so one rear node stays ~2 cm off; the fairness-regularised solve no longer drives it to zero.
     // 0.03 -> 0.036: the flank bands now stop at the next governed outline, so that rear roofSide node (x, station 36) loses a
     // little band pull (0.025 -> 0.035 m); the surface has no creases/folds there and every other governed node is within 2 cm.
-    expect(r.result.residual).toBeLessThan(0.036);
+    // 0.036 -> 0.05: clean-base-body rule. The sub-cage detail layer is off and the clean pass may relax a governed node by a
+    // few cm (reported as a fit warning) where the drawing asks for a dent/crease/fold; smoothness beats the last centimetres.
+    expect(r.result.residual).toBeLessThan(0.05);
   });
 
   it('supports explicit manual slider mode and round-trips both mode values', () => {
