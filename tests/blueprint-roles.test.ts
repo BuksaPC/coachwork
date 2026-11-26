@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_BLUEPRINT_CURVES } from '../src/body/blueprint';
+import { OPENINGS } from '../src/body/blueprint-opening-defs';
 import { PANEL_LINE_DEFS } from '../src/body/panel-line-defs';
 import { CATEGORIES, EDITOR_BG, ROLES, colorDistance, contrastRatio, importantRoles, rolesForView, roleInfo, viewName } from '../src/body/blueprint-roles';
 import { HELP_TEXT } from '../src/ui/help-text';
@@ -30,7 +31,7 @@ describe('blueprint role registry', () => {
     for (const r of ROLES) expect(contrastRatio(r.color, EDITOR_BG), r.id).toBeGreaterThan(3);
   });
   it('marks closed roles and suggests roles that exist', () => {
-    expect(ROLES.filter((r) => r.closed).map((r) => r.id).sort()).toEqual(['doorF', 'doorR', 'dloF', 'dloQ', 'dloR', 'rwRear', 'wsFront'].sort());
+    expect(ROLES.filter((r) => r.closed).map((r) => r.id).sort()).toEqual(['doorF', 'doorR', 'dloF', 'dloQ', 'dloR', 'rwRear', 'wsFront', ...OPENINGS.map((o) => o.id)].sort());
     for (const t of ['sedan', 'coupe', 'pickup']) for (const id of importantRoles(t)) expect(roleInfo(id), id).toBeDefined();
   });
   it('has help text for the new controls', () => {

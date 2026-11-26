@@ -7,6 +7,7 @@
  *  line: open curve with free handles (not a function of y).
  */
 import type { BlueprintCurveDef } from './blueprint';
+import { OPENINGS } from './blueprint-opening-defs';
 
 export const FEATURE_CURVES: BlueprintCurveDef[] = [
   { id: 'dloF', label: 'Front side window (DLO)', view: 'side', kind: 'loop' },
@@ -19,5 +20,7 @@ export const FEATURE_CURVES: BlueprintCurveDef[] = [
   { id: 'doorF', label: 'Front door cut', view: 'side', kind: 'loop' },
   { id: 'doorR', label: 'Rear door cut', view: 'side', kind: 'loop' },
   { id: 'wsFront', label: 'Windscreen outline (front)', view: 'front', kind: 'loop' },
-  { id: 'rwRear', label: 'Rear window outline (rear)', view: 'rear', kind: 'loop' }
+  { id: 'rwRear', label: 'Rear window outline (rear)', view: 'rear', kind: 'loop' },
+  // lamps, grille, plates, intakes, exhaust and bumper outlines: drive the matching fixtures (blueprint-openings.ts)
+  ...OPENINGS.map((o): BlueprintCurveDef => ({ id: o.id, label: o.label, view: o.view, kind: 'loop' }))
 ];
