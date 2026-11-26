@@ -1,3 +1,4 @@
+import { BlueprintDefectMarkers, BlueprintImageFidelity } from './BlueprintMeasurement';
 /**
  * Blueprint fidelity report (how far the built car is from each drawn curve) and the built-car line overlay for the
  * Blueprint editor. Kept out of BlueprintTab.tsx so the tab only mounts these.
@@ -30,10 +31,11 @@ export function BlueprintFidelity() {
     const t = setTimeout(() => { try { setRows(blueprintFidelity(designStore.design)); } catch { setRows([]); } }, 250);
     return () => clearTimeout(t);
   }, [bp, design.body.values, design.wheels, design.body.sculpt, design.body.morphs, design.body.lines]);
-  if (!bp?.curves.length) return null;
+  if (!bp?.enabled) return null;
   return (
     <div class="stack" data-testid="blueprint-fidelity">
       <span class="field-label">Fit to the drawing (RMS / max mm)<Hint id="blueprint.fidelity" /></span>
+      {!bp.curves.length && <span class="muted">No traced curves: curve fidelity unchecked.</span>}
       <div role="list" aria-label="Curve fidelity">
         {rows.map((r) => (
           <div role="listitem" key={r.id} class="row-actions" data-grade={r.grade} title={`${r.samples} samples`}>
@@ -43,6 +45,7 @@ export function BlueprintFidelity() {
           </div>
         ))}
       </div>
+      <BlueprintImageFidelity />
       <div class="row-actions wrap">
         <button class="btn small" data-testid="blueprint-add-features" title="Add window, windscreen, rear window, door and wheel-arch curves measured on the current body"
           onClick={() => designStore.update((d) => addFeatureCurves(d))}>Add opening curves<Hint id="blueprint.features" /></button>
@@ -75,6 +78,7 @@ export function BuiltOverlay({ view }: { view: ReferenceView }) {
     <g data-testid="blueprint-built-overlay" class="bp-built" pointer-events="none">
       {groups.map((g) => <path key={`h${g.key}`} d={g.d} stroke={HALO} class="bp-built-halo" />)}
       {groups.map((g) => <path key={g.key} d={g.d} stroke={g.color} class="bp-built-line" />)}
+      <BlueprintDefectMarkers view={view} />
     </g>
   );
 }

@@ -10,8 +10,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
-import { normalizeDesign } from '../src/core/pipeline';
+import { buildCar, normalizeDesign } from '../src/core/pipeline';
 import { overlaySegments } from '../src/body/blueprint-overlay';
+import { imageFidelity } from '../src/body/blueprint-image-fidelity';
+import { blueprintDefects, defectPlane } from '../src/body/blueprint-defects';
+import { calibrationConsistency, referenceScales } from '../src/core/reference-calibration';
+import { renderPreview } from '../src/export/preview';
 import { blueprintFidelity } from '../src/body/blueprint-fidelity';
 import { sampleAny } from '../src/body/blueprint-features';
 import { curveDef } from '../src/body/blueprint';
@@ -23,9 +27,11 @@ const HALO_RGB = [11, 14, 18];
 function decodePng(buf: Buffer) {
   let p = 8, w = 0, h = 0, ct = 0, depth = 8, pal: Buffer | null = null;
   const idat: Buffer[] = [];
+  let alpha: Buffer | null = null;
   while (p < buf.length) {
     const len = buf.readUInt32BE(p), type = buf.toString('ascii', p + 4, p + 8), data = buf.subarray(p + 8, p + 8 + len);
     if (type === 'IHDR') { w = data.readUInt32BE(0); h = data.readUInt32BE(4); depth = data[8]; ct = data[9]; }
+    else if (type === 'tRNS') alpha = Buffer.from(data);
     else if (type === 'PLTE') pal = Buffer.from(data);
     else if (type === 'IDAT') idat.push(Buffer.from(data));
     p += 12 + len;
@@ -49,6 +55,11 @@ function decodePng(buf: Buffer) {
       else if (ct === 3) { const k = cur[x] * 3; out[o] = pal[k]; out[o + 1] = pal[k + 1]; out[o + 2] = pal[k + 2]; }
       else { out[o] = cur[x * ch]; out[o + 1] = cur[x * ch + 1]; out[o + 2] = cur[x * ch + 2]; }
     }
+    // Composite alpha on white so invisible black RGB never becomes a reference edge.
+    for (let x = 0; x < w; x++) {
+      const a = ct === 6 ? cur[x * ch + 3] : ct === 4 ? cur[x * ch + 1] : ct === 3 ? (alpha?.[cur[x]] ?? 255) : 255;
+      if (a !== 255) for (let c = 0; c < 3; c++) { const o = (y * w + x) * 3 + c; out[o] = Math.round(255 - (255 - out[o]) * a / 255); }
+    }
     prev.set(cur);
   }
   return { w, h, rgb: out };
@@ -68,13 +79,25 @@ const file = process.argv[2], outDir = process.argv[3] ?? 'artifacts';
 mkdirSync(outDir, { recursive: true });
 const design = normalizeDesign(JSON.parse(readFileSync(file, 'utf8')));
 const base = file.split('/').pop().replace(/\.coachwork\.json$|\.json$/, '');
+const defectReport = blueprintDefects(design), imageReports = [];
 for (const ref of design.references ?? []) {
+  if (!ref.dataUrl.startsWith('data:image/png')) {
+    imageReports.push({ referenceId: ref.id, view: ref.view, error: 'CLI decoder supports non-interlaced 8-bit PNG; use the editor for JPEG.' });
+    continue;
+  }
   const img = decodePng(Buffer.from(ref.dataUrl.split(',')[1], 'base64'));
+  const measured = imageFidelity(design, ref, { width: img.w, height: img.h, rgb: img.rgb });
+  const { mask, ...report } = measured;
+  imageReports.push(report);
+  const maskRgb = new Uint8Array(img.w * img.h * 3);
+  for (let p = 0; p < mask.length; p++) for (let c = 0; c < 3; c++) maskRgb[p * 3 + c] = mask[p] === 2 ? 0 : mask[p] === 1 ? 255 : 170;
+  writeFileSync(join(outDir, `${base}-mask-${ref.view}-${ref.id.replace(/[^a-z0-9_-]/gi, '_')}.png`), encodePng(img.w, img.h, maskRgb));
+  for (const row of report.rows) console.log(`image ${ref.view.padEnd(5)} ${row.feature.padEnd(10)} built→image RMS ${row.builtToImage.rms.toFixed(1)} mm image→built RMS ${row.imageToBuilt.rms.toFixed(1)} mm chamfer ${row.chamfer.toFixed(1)} mm max ${row.max.toFixed(1)} mm ${row.status}`);
   // PAD=<px> adds a white margin so a body reaching past the drawing's edge stays visible
   const pad = Number(process.env.PAD ?? 0) | 0, w = img.w + 2 * pad, h = img.h + 2 * pad, rgb = new Uint8Array(w * h * 3).fill(255);
   for (let y = 0; y < img.h; y++) for (let x = 0; x < img.w * 3; x++) rgb[((y + pad) * w + pad) * 3 + x] = 255 - Math.round((255 - img.rgb[y * img.w * 3 + x]) * 0.55); // dim the drawing
   const fx = ref.flipX ? -1 : 1, fy = ref.flipY ? -1 : 1;
-  const px = (hh: number, vv: number) => [w / 2 + (hh - ref.offset[0]) / (ref.scale * fx), h / 2 + (ref.offset[1] - vv) / (ref.scale * fy)];
+  const px = (hh: number, vv: number) => [w / 2 + (hh - ref.offset[0]) / (referenceScales(ref).x * fx), h / 2 + (ref.offset[1] - vv) / (referenceScales(ref).y * fy)];
   const dot = (x: number, y: number, c: number[], r: number) => {
     for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       const X = Math.round(x + dx), Y = Math.round(y + dy);
@@ -122,8 +145,24 @@ for (const ref of design.references ?? []) {
       dist += seg * n;
     }
   }
+  // Same diagnostic markers as the editor; measured from geometry, not from the traces.
+  for (const d of defectReport.defects) {
+    const [x, y] = px(...defectPlane(d.position, ref.view));
+    line([x - 5, y], [x + 5, y], [255, 32, 70], 1);
+    line([x, y - 5], [x, y + 5], [255, 32, 70], 1);
+  }
   const out = join(outDir, `${base}-overlay-${ref.view}.png`);
   writeFileSync(out, encodePng(w, h, rgb));
   console.log('wrote', out);
 }
 for (const f of blueprintFidelity(design)) console.log(`${f.id.padEnd(8)} rms ${f.rms.toFixed(1).padStart(6)} mm  max ${f.max.toFixed(1).padStart(6)} mm  ${f.grade}`);
+
+const calibrationWarnings = calibrationConsistency(design.references ?? []);
+for (const w of calibrationWarnings) console.log('calibration:', w.message);
+console.log(`surface fairness ${defectReport.score}/100, ${defectReport.defects.length} suspect areas`);
+for (const d of defectReport.defects) console.log(`  ${d.kind}: ${d.area} @ ${d.position.map((x) => (x * 1000).toFixed(0)).join(', ')} mm (${d.cells} cells)`);
+writeFileSync(join(outDir, `${base}-measurement.json`), JSON.stringify({ curves: blueprintFidelity(design), images: imageReports, defects: defectReport, calibrationWarnings }, (_key, value) => typeof value === 'number' && !Number.isFinite(value) ? null : value, 2));
+if (process.env.PREVIEW === '1') {
+  const built = buildCar(design, { quality: 'preview' });
+  for (const [name, view] of [['front', [0.75, -1, 0.42]], ['rear', [0.75, 1, 0.42]]]) writeFileSync(join(outDir, `${base}-preview-${name}.png`), renderPreview(built, 1000, 563, view));
+}

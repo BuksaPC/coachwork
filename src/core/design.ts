@@ -75,6 +75,11 @@ export interface ReferenceImage {
   flipY: boolean;
   /** Metres per image pixel. */
   scale: number;
+  /** Per-axis metres/pixel. Missing axes fall back to legacy scale. Editor only. */
+  scaleX?: number;
+  scaleY?: number;
+  dimensions?: import('./reference-calibration').DimensionObservation[];
+  measurementMask?: import('./reference-calibration').ImageMeasurementMask;
   /** World position of the image centre in the view plane, metres: [horizontal, vertical]. */
   offset: [number, number];
   /** Draw over the car (default) or behind it. */

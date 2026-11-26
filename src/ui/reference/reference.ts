@@ -1,3 +1,4 @@
+import { referenceScales } from '../../core/reference-calibration';
 /**
  * Reference (tracing) images: pure maths and design edits. Images live in `design.references`, are shown only in
  * the editor viewport and are never read by the build or written into the BeamNG mod.
@@ -19,12 +20,13 @@ export const VIEW_AXES: Record<ReferenceView, { right: [number, number, number];
 
 export interface PixelPoint { x: number; y: number }
 export interface PlanePoint { h: number; v: number }
-export interface Calibration { scale: number; offset: [number, number]; flipX: boolean; flipY: boolean }
+export interface Calibration { scale: number; scaleX: number; scaleY: number; offset: [number, number]; flipX: boolean; flipY: boolean }
 
 /** Image pixel (origin top-left) to plane coordinates for the given placement. */
-export function pixelToPlane(r: Pick<ReferenceImage, 'width' | 'height' | 'scale' | 'offset' | 'flipX' | 'flipY'>, p: PixelPoint): PlanePoint {
+export function pixelToPlane(r: Pick<ReferenceImage, 'width' | 'height' | 'scale' | 'scaleX' | 'scaleY' | 'offset' | 'flipX' | 'flipY'>, p: PixelPoint): PlanePoint {
   const fx = r.flipX ? -1 : 1, fy = r.flipY ? -1 : 1;
-  return { h: r.offset[0] + (p.x - r.width / 2) * r.scale * fx, v: r.offset[1] - (p.y - r.height / 2) * r.scale * fy };
+  const s = referenceScales(r);
+  return { h: r.offset[0] + (p.x - r.width / 2) * s.x * fx, v: r.offset[1] - (p.y - r.height / 2) * s.y * fy };
 }
 
 /**
@@ -48,7 +50,7 @@ export function calibrateTwoPoints(
   if (Math.abs(tb.v - ta.v) > eps && Math.abs(b.y - a.y) > eps && -(b.y - a.y) * (flipY ? -1 : 1) * (tb.v - ta.v) < 0) flipY = !flipY;
   const probe = { width: r.width, height: r.height, scale, offset: [0, 0] as [number, number], flipX, flipY };
   const at = pixelToPlane(probe, a);
-  return { scale, flipX, flipY, offset: [ta.h - at.h, ta.v - at.v] };
+  return { scale, scaleX: scale, scaleY: scale, flipX, flipY, offset: [ta.h - at.h, ta.v - at.v] };
 }
 
 /** Where the two calibration clicks should land for a view, from the car's layout. */

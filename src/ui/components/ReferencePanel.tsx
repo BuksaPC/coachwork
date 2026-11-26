@@ -1,8 +1,10 @@
+import { referenceScales } from '../../core/reference-calibration';
+import { AxisCalibration, AxisSizes, CalibrationWarnings, MeasurementHint, ReferenceMask } from '../reference/ReferenceMeasurement';
 import { useRef, useState } from 'preact/hooks';
 import type { ReferenceImage, ReferenceView } from '../../core/design';
-import { buildStore, designStore, notify, requestView, ui } from '../state/app';
+import { designStore, notify, requestView, ui } from '../state/app';
 import { useStore } from '../state/store';
-import { addReference, calibrateTwoPoints, newReference, overBudget, REFERENCE_VIEWS, removeReference, targetsWithLength, totalBytes, updateReference, type PixelPoint } from '../reference/reference';
+import { addReference, newReference, overBudget, REFERENCE_VIEWS, removeReference, totalBytes, updateReference } from '../reference/reference';
 
 const VIEW_LABEL: Record<ReferenceView, string> = { side: 'Side', front: 'Front', rear: 'Rear', top: 'Top' };
 
@@ -69,6 +71,7 @@ export function ReferencePanel() {
         <label class="check"><input type="checkbox" checked={matchOnly} onChange={(e) => ui.patch({ referenceMatchOnly: (e.target as HTMLInputElement).checked })} /> Only in matching view</label>
       </div>
       {overBudget(refs) && <p class="ref-warn" role="alert" data-testid="reference-size-warning">References total {(bytes / 1048576).toFixed(1)} MB. Above 4 MB the design file and autosave get slow or may not autosave; shrink the images.</p>}
+      <CalibrationWarnings refs={refs} />
       {refs.length === 0 && <p class="muted">No images yet.</p>}
       {refs.map((r) => (
         <ReferenceRow key={r.id} r={r} adjusting={adjust === r.id} calibrating={calib === r.id} onCalibrate={() => setCalib(calib === r.id ? null : r.id)} />
@@ -80,7 +83,7 @@ export function ReferencePanel() {
 function ReferenceRow({ r, adjusting, calibrating, onCalibrate }: { r: ReferenceImage; adjusting: boolean; calibrating: boolean; onCalibrate(): void }) {
   const set = (patch: Partial<ReferenceImage>, key?: string) => designStore.update((d) => updateReference(d, r.id, patch), key ? `ref:${r.id}:${key}` : undefined);
   const end = () => designStore.endCoalesce();
-  const widthM = r.width * r.scale;
+  const widthM = r.width * referenceScales(r).x;
   return (
     <div class="ref-row" data-testid="reference-row">
       <div class="ref-row-head">
@@ -92,7 +95,8 @@ function ReferenceRow({ r, adjusting, calibrating, onCalibrate }: { r: Reference
       </div>
       <div class="ref-grid">
         <label>Opacity <input type="range" min={0.05} max={1} step={0.05} value={r.opacity} onInput={(e) => set({ opacity: +(e.target as HTMLInputElement).value }, 'opacity')} onChange={end} /></label>
-        <label>Width (m) <input class="numeric mono" type="number" min={0.1} step={0.05} value={+widthM.toFixed(3)} onChange={(e) => { const w = +(e.target as HTMLInputElement).value; if (w > 0) set({ scale: w / r.width }); }} /></label>
+        <label>Width (m)<MeasurementHint id="reference.axisScales" /> <input class="numeric mono" type="number" min={0.1} step={0.05} value={+widthM.toFixed(3)} onChange={(e) => { const w = +(e.target as HTMLInputElement).value; if (w > 0) set({ scaleX: w / r.width }); }} /></label>
+        <AxisSizes r={r} />
         <label>Offset H (cm) <input class="numeric mono" type="number" step={1} value={Math.round(r.offset[0] * 100)} onChange={(e) => set({ offset: [+(e.target as HTMLInputElement).value / 100, r.offset[1]] })} /></label>
         <label>Offset V (cm) <input class="numeric mono" type="number" step={1} value={Math.round(r.offset[1] * 100)} onChange={(e) => set({ offset: [r.offset[0], +(e.target as HTMLInputElement).value / 100] })} /></label>
       </div>
@@ -103,40 +107,8 @@ function ReferenceRow({ r, adjusting, calibrating, onCalibrate }: { r: Reference
         <button class={`btn small ${adjusting ? 'on' : ''}`} aria-pressed={adjusting} title="Drag the image in the viewport instead of orbiting" onClick={() => { ui.patch({ referenceAdjust: adjusting ? null : r.id }); if (!adjusting) requestView(r.view); }}>Drag in view</button>
         <button class={`btn small ${calibrating ? 'on' : ''}`} aria-expanded={calibrating} onClick={onCalibrate}>Calibrate…</button>
       </div>
-      {calibrating && <Calibrate r={r} done={onCalibrate} />}
-    </div>
-  );
-}
-
-function Calibrate({ r, done }: { r: ReferenceImage; done(): void }) {
-  const layout = useStore(buildStore, (s) => s.car?.body.layout);
-  const [pts, setPts] = useState<PixelPoint[]>([]);
-  const t0 = layout ? targetsWithLength(r.view, layout, r.view === 'front' ? layout.trackFront : r.view === 'rear' ? layout.trackRear : layout.wheelbase) : null;
-  const [len, setLen] = useState<string>('');
-  if (!layout || !t0) return <p class="muted">Waiting for the car to build…</p>;
-  const length = len === '' ? t0.length : +len;
-  const click = (e: MouseEvent) => {
-    const img = e.currentTarget as HTMLImageElement, box = img.getBoundingClientRect();
-    const p = { x: ((e.clientX - box.left) / box.width) * r.width, y: ((e.clientY - box.top) / box.height) * r.height };
-    setPts(pts.length >= 2 ? [p] : [...pts, p]);
-  };
-  const apply = () => {
-    const t = targetsWithLength(r.view, layout, length);
-    const c = pts.length === 2 ? calibrateTwoPoints(r, pts[0], pts[1], t.a, t.b) : null;
-    if (!c) { notify('Click two different points first.', 'error'); return; }
-    designStore.update((d) => updateReference(d, r.id, c));
-    notify(`Scaled to ${t.lengthLabel.toLowerCase()} ${length.toFixed(2)} m.`);
-    done();
-  };
-  return (
-    <div class="ref-calib" data-testid="reference-calibrate">
-      <p class="muted">{pts.length === 0 ? `Click the ${t0.labelA}.` : pts.length === 1 ? `Now click the ${t0.labelB}.` : 'Two points set. Click again to start over.'}</p>
-      <div class="ref-thumb">
-        <img src={r.dataUrl} alt={`${r.name} (click to place points)`} onClick={click} draggable={false} />
-        {pts.map((p, i) => <span class="ref-pin" key={i} style={{ left: `${(p.x / r.width) * 100}%`, top: `${(p.y / r.height) * 100}%` }}>{i === 0 ? 'A' : 'B'}</span>)}
-      </div>
-      <label class="field"><span>{t0.lengthLabel} (m), from the design</span><input class="numeric mono" type="number" min={0.2} step={0.01} value={len === '' ? +t0.length.toFixed(3) : len} onInput={(e) => setLen((e.target as HTMLInputElement).value)} /></label>
-      <div class="row-actions"><button class="btn small primary" disabled={pts.length !== 2} onClick={apply}>Apply scale and position</button></div>
+      {calibrating && <AxisCalibration key={r.view} r={r} />}
+      <ReferenceMask r={r} />
     </div>
   );
 }

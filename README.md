@@ -65,9 +65,25 @@ You need Node 22 or newer.
 ```sh
 npm install
 npm run dev            # editor at http://127.0.0.1:5180 (use Chrome or Edge)
-npm test               # type-check and unit tests
+npm run test:fast      # type-check + quick checks (target < 2 minutes)
+npm run test:full      # type-check + all tests, including slow physics/fit/export
+npm run test:slow      # just the slow project
+npm test               # type-check + full suite (default Vitest worker count)
 npm run test:browser   # Playwright end-to-end tests
 ```
+
+Tests use disjoint, exhaustive Vitest projects. The fast allow-list is in
+**scripts/test-suites.ts**; new files default to slow, which contains expensive
+physics, repeated fits, mesh/export and texture bakes. Plain
+**npx vitest run --maxWorkers=6 --testTimeout=180000** still runs everything.
+Engine/texture wall-clock assertions run first in separate ordered timing
+projects, without competing with physics/fit workers; their budgets are unchanged.
+The fast project measured **30.25 s** (21 files, 373 passes + 26 expected failures)
+on the development runner; it is not a substitute for full release checks.
+
+See [blueprint measurement and calibration](docs/blueprint-measurement.md) for
+image fidelity, surface markers, axis calibration, limits, mask inspection and
+Golf/Alfa reproduction commands.
 
 The desktop app (Tauri) can find BeamNG's mods folder on its own (Windows, Linux native or Steam Proton) and
 write the mod into it:
