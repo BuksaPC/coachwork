@@ -8,8 +8,11 @@ export const MIN_PANEL_RADIUS = 0.05;
 export const bandFalloff = (t: number) => Math.abs(t) >= 1 ? 0 : (1 - t * t) ** 2;
 
 /** Screened bi-Laplacian: first differences + crease-aware second differences of OFFSETS, not the template. */
-export function fairField(want: Float64Array, weights: Float32Array, cage: Cage, fairness = BLUEPRINT_FAIRNESS): Float64Array {
-  const n = NS * KH, diag = new Float64Array(n).fill(0.015);
+export interface FairSystem { solve(want: Float64Array): Float64Array }
+
+/** The fairness normal equations for one weight field, assembled once (CSR) so a pass loop only re-solves. */
+export function fairSystem(weights: Float32Array, cage: Cage, fairness = BLUEPRINT_FAIRNESS): FairSystem {
+  const n = NS * KH, diag = new Float64Array(n).fill(0.015), data = new Float64Array(n);
   const matrix: Map<number, number>[] = Array.from({ length: n }, () => new Map());
   const term = (ids: number[], coeff: number[], w: number) => {
     for (let a = 0; a < ids.length; a++) for (let b = 0; b < ids.length; b++) {
@@ -20,24 +23,38 @@ export function fairField(want: Float64Array, weights: Float32Array, cage: Cage,
   };
   for (let s = 0; s < NS; s++) for (let k = 0; k < KH; k++) {
     const i = s * KH + k, q = s * RING + k;
-    diag[i] += (weights[i] >= 0.999 ? 1600 : 400) * weights[i];
+    data[i] = (weights[i] >= 0.999 ? 1600 : 400) * weights[i];
+    diag[i] += data[i];
     if (s + 1 < NS) term([i, i + KH], [1, -1], 1);
     if (k + 1 < KH) term([i, i + 1], [1, -1], 1);
     if (s > 0 && s + 1 < NS && cage.sharpU[q] < 1) term([i - KH, i, i + KH], [1, -2, 1], fairness * (1 - cage.sharpU[q]));
     if (k > 0 && k + 1 < KH && cage.sharpV[q] < 1) term([i - 1, i, i + 1], [1, -2, 1], fairness * (1 - cage.sharpV[q]));
   }
-  const rows = matrix.map((r) => [...r]), d = new Float64Array(n);
-  for (let it = 0; it < 1000; it++) {
-    let moved = 0;
-    for (let i = 0; i < n; i++) {
-      let b = (weights[i] >= 0.999 ? 1600 : 400) * weights[i] * want[i];
-      for (const [j, a] of rows[i]) b -= a * d[j];
-      const v = b / diag[i];
-      moved = Math.max(moved, Math.abs(v - d[i])); d[i] = v;
+  const start = new Int32Array(n + 1);
+  for (let i = 0; i < n; i++) start[i + 1] = start[i] + matrix[i].size;
+  const col = new Int32Array(start[n]), val = new Float64Array(start[n]);
+  for (let i = 0; i < n; i++) { let o = start[i]; for (const [j, a] of matrix[i]) { col[o] = j; val[o++] = a; } }
+  return {
+    solve(want) {
+      const d = new Float64Array(n);
+      for (let it = 0; it < 1000; it++) {
+        let moved = 0;
+        for (let i = 0; i < n; i++) {
+          let b = data[i] * want[i];
+          for (let o = start[i]; o < start[i + 1]; o++) b -= val[o] * d[col[o]];
+          const v = b / diag[i], m = Math.abs(v - d[i]);
+          if (m > moved) moved = m;
+          d[i] = v;
+        }
+        if (moved < 2e-7) break;
+      }
+      return d;
     }
-    if (moved < 2e-7) break;
-  }
-  return d;
+  };
+}
+
+export function fairField(want: Float64Array, weights: Float32Array, cage: Cage, fairness = BLUEPRINT_FAIRNESS): Float64Array {
+  return fairSystem(weights, cage, fairness).solve(want);
 }
 
 export function projectPanelBend(pos: Float64Array, a: number, b: number, c: number): void {

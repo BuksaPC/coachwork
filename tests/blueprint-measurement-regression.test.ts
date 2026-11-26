@@ -8,7 +8,7 @@ import { subdivide } from '../src/body/subdiv';
 import { gridNormals } from '../src/body/grid';
 import { blueprintDefects } from '../src/body/blueprint-defects';
 
-const saved = (name: string) => normalizeDesign(JSON.parse(readFileSync(`artifacts/${name}-blueprint.coachwork.json`, 'utf8')));
+const saved = (name: string) => normalizeDesign(JSON.parse(readFileSync(`tests/fixtures/designs/${name}-blueprint.coachwork.json`, 'utf8')));
 
 describe('real-car measurement regressions (slow)', () => {
   it('finds the historical Golf tail slit when a936f3c is disabled in memory, never edits sources', () => {

@@ -58,7 +58,9 @@ export function solveBlueprint(design: CarDesign, floors: PackageFloor[] | ((des
   blueprintCreases(cage, fittedBp);
   const applyConstrained: typeof applyOffsets = (pos, off, strength) => {
     // Arch fitting is another solver pass, not an exemption from the hard constraints.
-    constrainOffsets(cage, offsets, strength);
+    // Hard limits only: the fold projection attenuates offsets in place and would fight each lip correction, so it
+    // runs once, after the arch pass (below).
+    constrainOffsets(cage, offsets, strength, false);
     applyOffsets(pos, off, strength);
   };
   const archResidual = fitArchLips(cage, fittedBp, offsets, r.fit.strength, applyConstrained);

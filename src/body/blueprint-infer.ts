@@ -36,6 +36,10 @@ export function drawnTail(d: CarDesign): string | undefined {
   return last.h - low.h > 0.27 && Math.abs(last.v - low.v) < 0.2 ? 'notchback' : 'hatch';
 }
 
+/** Drawing tolerance for the floor height: nearer than this keeps the current ride height. */
+const RIDE_TOLERANCE = 0.035;
+const END_TOLERANCE = 0.1;
+
 export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
   const cs = input.body.blueprint?.curves ?? [], curve = (id: string) => cs.find(c => c.id === id);
   const values: Values = {}, wheels: Values = {}, inferred: InferredSetting[] = [], warnings: string[] = [];
@@ -63,13 +67,19 @@ export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
     // The profile follows the upper skin; plan end caps provide true overall bounds when they are drawn.
     if (plan) { const [a, b] = span(plan, 'v'); yf = Math.min(yf, a); yr = Math.max(yr, b); }
     if (plan && plan.points[plan.points.length - 1].h > 0.1) warnings.push('Plan tail is not closed: rear overhang and tail plan shape are estimates from the upper profile.');
-    put('size.length', yr - yf + 0.04, 'profile/plan longitudinal bounds', true);
+    // The rear end is the least certain bound (an unclosed plan tail is only an estimate): a length within a decimetre
+    // of the current one is kept, so re-fitting a tuned car does not slide its rear panel lines.
+    const cur = Number(input.body.values['size.length']), est = yr - yf + 0.04;
+    put('size.length', Number.isFinite(cur) && Math.abs(est - cur) <= END_TOLERANCE ? cur : est, 'profile/plan longitudinal bounds', true);
     put('size.frontOverhang', -yf - wb / 2 + 0.02, 'front bound and front arch', true);
     inferred.push({ id: 'size.rearOverhang', value: Math.round((yr - wb / 2 + 0.02) * 1e5) / 1e5, source: 'rear bound and rear arch', approximate: true });
   }
   let floor = Number(input.body.values['size.rideHeight']);
-  if (sec) { floor = sec.points[0].v - 0.02; put('size.rideHeight', floor, 'cabin section floor centre', true); }
-  else if (sill) { floor = Math.min(...sill.points.map(p => p.v)) - 0.025; put('size.rideHeight', floor, 'sill minus 25 mm skin allowance', true); }
+  // A hand-placed floor or sill is only good to a few centimetres, but the engine bay rides on the ride height: an
+  // estimate within that tolerance of the current value would lift the engine into a bonnet that was drawn over it.
+  const near = (z: number) => Math.abs(z - floor) <= RIDE_TOLERANCE ? floor : z;
+  if (sec) { floor = near(sec.points[0].v - 0.02); put('size.rideHeight', floor, 'cabin section floor centre', true); }
+  else if (sill) { floor = near(Math.min(...sill.points.map(p => p.v)) - 0.025); put('size.rideHeight', floor, 'sill minus 25 mm skin allowance', true); }
   if (values['size.rideHeight'] !== undefined) floor = Number(values['size.rideHeight']);
   if (top) put('size.height', Math.max(...sampleCurve(top.points).map(p => p[1])) - floor, 'profile roof maximum');
   const width = Math.max(plan ? span(plan, 'h')[1] * 2 : 0, sec ? span(sec, 'h')[1] * 2 : 0);
@@ -96,8 +106,10 @@ export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
     const ws = curve('wsSide'), y = ws ? ws.points[0].h : 0;
     const z = at(belt, y) ?? belt.points[Math.floor(belt.points.length / 2)].v;
     put('sides.beltline', z - floor, 'belt at windscreen base');
-    const [a, b] = span(belt, 'h');
-    put('sides.beltRise', ((at(belt, b) ?? z) - (at(belt, a) ?? z)) * wb / Math.max(0.1, b - a), 'belt longitudinal slope', true);
+    // The slope belongs to the greenhouse belt: a belt drawn on to the nose rises steeply over the bonnet, which is the
+    // cowl and bonnet sliders' business, so measure from the windscreen base (when drawn) to the belt's rear end.
+    const [a0, b] = span(belt, 'h'), a = ws && ws.points[0].h > a0 && ws.points[0].h < b - 0.5 ? ws.points[0].h : a0;
+    put('sides.beltRise', ((at(belt, b) ?? z) - (at(belt, a) ?? z)) * wb / Math.max(0.1, b - a), 'belt longitudinal slope (windscreen base to rear)', true);
   }
   const ws = curve('wsSide'), rw = curve('rwSide');
   if (ws) {

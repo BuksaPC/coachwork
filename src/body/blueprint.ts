@@ -13,7 +13,7 @@ import type { BlueprintCurve, BlueprintFit, BlueprintHandle, BodyBlueprint, CarD
 import { buildCage, KH, NS, RING, ROW, ST, type Cage } from './cage';
 import { subdivide } from './subdiv';
 import { blueprintCreases, blueprintDetail } from './blueprint-resolution';
-import { bandFalloff, constrainBlueprint, constrainOffsets, constrainPackaging, fairField } from './blueprint-regularize';
+import { bandFalloff, constrainBlueprint, constrainOffsets, constrainPackaging, fairSystem } from './blueprint-regularize';
 import { FEATURE_CURVES } from './blueprint-feature-defs';
 import { LEGACY_DOOR_LINES, panelLineDef, type PanelLineDef } from './panel-line-defs';
 
@@ -535,13 +535,14 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], qui
     constrainOffsets(cage, offsets);
   };
   if (constrained) {
+    const fairX = fairSystem(wx, cage), fairZ = fairSystem(wz, cage);
     // Subdivision pulls the surface in from the cage and the curves are functions of the surface's own y: iterate,
     // correcting the cage by the remaining surface error each pass.
     for (let pass = 0; pass < (quick ? 4 : 16); pass++) {
-      store(fairField(needX, wx, cage), fairField(needZ, wz, cage), false);
+      store(fairX.solve(needX), fairZ.solve(needZ), false);
       if (measure(fitted(1), true) < (quick ? 7e-4 : 2e-4)) break;
     }
-    store(fairField(needX, wx, cage), fairField(needZ, wz, cage), true);
+    store(fairX.solve(needX), fairZ.solve(needZ), true);
     constrainPackaging(cage, offsets, floors);
   }
   // Same conservative fold test as buildShape; ease the fit off until it no longer folds.
@@ -553,7 +554,7 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], qui
     strength = Math.max(0, strength * 0.8);
   }
   const final = fitted(strength);
-  if (design.body.blueprint) blueprintDetail(final, cage, { ...design.body.blueprint, enabled: true, fit: { offsets, strength } });
+  if (design.body.blueprint && !quick) blueprintDetail(final, cage, { ...design.body.blueprint, enabled: true, fit: { offsets, strength } });
   const residual = constrained ? measure(final, false) : 0;
   return { fit: { offsets, strength: Math.round(strength * 1000) / 1000 }, residual, folds, constrained, warnings: [...clamped].map((l) => `The profile top asks for less height than the ${l} allows; it was held at the limit.`) };
 }
