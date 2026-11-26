@@ -248,11 +248,14 @@ export function computeLayout2D(probe: Probe, cutsIn: PanelCut[] | null, bluepri
     const uU = Us(4),
       u5 = Um(ST.fSupF, 0.5),
       u6 = Um(ST.fArch0, 0.15);
+    // Blueprint-fitted arches: the bumper's rear edge must not run along the arch lip crease / end wall (the gap groove there
+    // shreds the lip); it keeps above the lip row. Template bodies keep their lines.
+    const vEdge = blueprint?.enabled ? lerp(Vk(ROW.lip), Vk(ROW.rocker), 0.5) : Vk(ROW.lip);
     const left: UV[] = [
       [uU, Vk(1)],
       [u5, Vk(1)],
-      [u5, Vk(ROW.lip)],
-      [u6, Vk(ROW.lip)],
+      [u5, vEdge],
+      [u6, vEdge],
       [u6, vBL],
       [uBt, vBL],
       [uBt, vHoodSide],
