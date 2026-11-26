@@ -11,8 +11,10 @@ import { computeLayout2D, Probe } from './panels';
 import { gridMetric, regionField } from './mesher';
 import { holeLoops } from './holes';
 import { denseLine } from './panel-lines';
+import { rippleScan } from './blueprint-ripple';
+import { KH, RING, ROW, ringIndex } from './cage';
 
-export type DefectKind = 'slit' | 'fold' | 'dent' | 'crease' | 'intersection';
+export type DefectKind = 'slit' | 'fold' | 'dent' | 'crease' | 'intersection' | 'ripple';
 export interface SurfaceDefect {
   kind: DefectKind;
   position: Vec3;
@@ -20,6 +22,8 @@ export interface SurfaceDefect {
   u: number; v: number; magnitude: number;
   area: string;
   cells: number;
+  /** Ripples only: the grid direction along which the surface oscillates. */
+  dir?: 'row' | 'station';
 }
 export interface DefectReport {
   /** 100 = no detected defects; heuristic, NOT a solid/manufacturability certificate. */
@@ -97,6 +101,8 @@ function intersections(g: SurfaceGrid, ref: SurfaceGrid, stride: number, include
   }
 }
 
+/** Fit-offset spike (metres) between neighbouring stations that reads as a pinched station. Templates stay below 0.015. */
+const PINCH_MIN = 0.02;
 export interface DefectOptions { intersections?: boolean; includeVertex?: (i: number, j: number) => boolean; }
 /** Public grid-level entry for regressions and diagnostic tooling; baseline topology must match. */
 export function inspectSurface(g: SurfaceGrid, ref: SurfaceGrid, isDrawn: (p: Vec3) => boolean = () => false, options: DefectOptions = {}): DefectReport {
@@ -176,6 +182,28 @@ export function inspectSurface(g: SurfaceGrid, ref: SurfaceGrid, isDrawn: (p: Ve
     excludedVertices: U * V - checkedVertices, intersectionStride: stride };
 }
 
+/** Layout and the vertex mask of the checks: arch liners, collapsed caps and cut-out holes are not exposed sheet metal. */
+export function defectMask(design: CarDesign, actual: ShapeBuild) {
+  // The fixed topology contains deliberately doubled-back arch liners and collapsed nose/tail caps.
+  // These are not exposed sheet metal. Slits are still checked on BOTH cap boundaries above.
+  const probe = new Probe({ ...actual.grid, pos: actual.base }, actual.cage.info);
+  const layout = computeLayout2D(probe, design.body.cuts?.length ? design.body.cuts : null, design.body.blueprint);
+  const metric = gridMetric(actual.grid), removed = new Set(design.body.removedPanels ?? []);
+  const holes = layout.ops.filter((o) => o.type === 'hole' || (o.type === 'panel' && removed.has(o.part)))
+    .map((o) => regionField(actual.grid, metric, o.region));
+  for (const h of design.body.holes ?? []) if (!h.recess) holes.push(regionField(actual.grid, metric,
+    { loops: holeLoops(h, (u, v) => [probe.coordAt(u, v, 0), probe.coordAt(u, v, 1), probe.coordAt(u, v, 2)]) }));
+  const f = (actual.grid.U - 1) / 41;
+  const includeVertex = (i: number, j: number) => {
+    if (holes.some((h) => h[i * actual.grid.V + j] < -0.003)) return false;
+    const station = i / f, row = Math.min(j, actual.grid.V - j) / f;
+    if (station < 3 || station > 38 || row < 2.5) return false;
+    if (row < 5.5 && ((station >= 4.5 && station <= 13.5) || (station >= 27.5 && station <= 36.5))) return false;
+    return true;
+  };
+  return { layout, includeVertex };
+}
+
 /** Blueprint curves can describe deliberate sharp edges. Mask only geometric features actually drawn on the car,
  * not the whole panel: an unintended fold/dent between two good curves must still be detected.
  */
@@ -200,24 +228,32 @@ export function blueprintDefects(design: CarDesign, sb?: ShapeBuild): DefectRepo
     const q = defectPlane(p, d.view);
     return d.points.some((x) => Math.hypot((d.view === 'side' ? q[0] - x[0] : Math.abs(q[0]) - Math.abs(x[0])), q[1] - x[1]) < 0.012);
   });
-  // The fixed topology contains deliberately doubled-back arch liners and collapsed nose/tail caps.
-  // These are not exposed sheet metal. Slits are still checked on BOTH cap boundaries above.
-  const probe = new Probe({ ...actual.grid, pos: actual.base }, actual.cage.info);
-  const layout = computeLayout2D(probe, design.body.cuts?.length ? design.body.cuts : null, design.body.blueprint);
-  const metric = gridMetric(actual.grid), removed = new Set(design.body.removedPanels ?? []);
-  const holes = layout.ops.filter((o) => o.type === 'hole' || (o.type === 'panel' && removed.has(o.part)))
-    .map((o) => regionField(actual.grid, metric, o.region));
-  for (const h of design.body.holes ?? []) if (!h.recess) holes.push(regionField(actual.grid, metric,
-    { loops: holeLoops(h, (u, v) => [probe.coordAt(u, v, 0), probe.coordAt(u, v, 1), probe.coordAt(u, v, 2)]) }));
-  const f = (actual.grid.U - 1) / 41;
-  const includeVertex = (i: number, j: number) => {
-    if (holes.some((h) => h[i * actual.grid.V + j] < -0.003)) return false;
-    const station = i / f, row = Math.min(j, actual.grid.V - j) / f;
-    if (station < 3 || station > 38 || row < 2.5) return false;
-    if (row < 5.5 && ((station >= 4.5 && station <= 13.5) || (station >= 27.5 && station <= 36.5))) return false;
-    return true;
-  };
+  const { layout, includeVertex } = defectMask(design, actual);
   const report = inspectSurface(actual.grid, baseline.grid, isDrawn, { includeVertex });
+  // Low-amplitude waviness of the lower sides: clustered into a few defects (peak amplitude in mm).
+  const lumps: { hit: ReturnType<typeof blueprintRipples>[number]; cells: number }[] = [];
+  for (const hit of (design.body.blueprint?.enabled ? blueprintRipples(design, actual) : []).sort((a, b) => b.amp - a.amp)) {
+    const near = lumps.find((l) => Math.hypot(l.hit.position[0] - hit.position[0], l.hit.position[1] - hit.position[1], l.hit.position[2] - hit.position[2]) < 0.2);
+    if (near) near.cells++; else lumps.push({ hit, cells: 1 });
+  }
+  // Pinched stations: a section / sill / rocker target that disagrees with its neighbours leaves a narrow single-station
+  // pinch in the fit that the band-pass can barely see on the skin. Judged on the fit offsets between the wheel arches.
+  const fit = design.body.blueprint?.enabled ? design.body.blueprint.fit : undefined;
+  if (fit) for (let st = 14; st <= 27; st++) for (let k = ROW.floorEdge; k <= ROW.belt; k++) {
+    const i = (st * KH + k) * 3, o = fit.offsets, q = st * RING + k;
+    if (actual.cage.sharpV[q] >= 0.5 || actual.cage.sharpV[q + 0] >= 0.5) continue;
+    const spike = Math.hypot(...[0, 1, 2].map((c) => o[i + c] - (o[i - KH * 3 + c] + o[i + KH * 3 + c]) / 2)) * fit.strength;
+    if (spike < PINCH_MIN) continue;
+    const position: Vec3 = [0, 1, 2].map((c) => actual.cage.pos[(st * RING + ringIndex(k, 1)) * 3 + c] + o[i + c] * fit.strength) as Vec3;
+    const u = st / 41, v = k / 13;
+    report.defects.push({ kind: 'ripple', position, u, v, magnitude: spike * 1000, area: areaName(position, u, v), cells: 1, dir: 'station' });
+    report.score = Math.max(0, report.score - 5);
+  }
+  for (const { hit, cells } of lumps) {
+    const u = actual.grid.us[hit.i] ?? hit.i / (actual.grid.U - 1), v = actual.grid.vs[hit.j] ?? hit.j / actual.grid.V;
+    report.defects.push({ kind: 'ripple', position: hit.position, u, v, magnitude: hit.amp * 1000, area: areaName(hit.position, u, v), cells, dir: hit.dir });
+    report.score = Math.max(0, report.score - 5);
+  }
   // Door cuts against the wheel arches. The arch liner / lip zone is excluded from the surface checks above (it doubles back
   // by design), so a door edge running into the lip, which tears the lip edge and exposes the door frame, is checked on the
   // cut loops themselves: they must stay clear of the lip's facing edge.
@@ -233,4 +269,14 @@ export function blueprintDefects(design: CarDesign, sb?: ShapeBuild): DefectRepo
     }
   }
   return report;
+}
+
+/** Ripple hits on the evaluated surface (same vertex mask as the other checks). */
+export function blueprintRipples(design: CarDesign, sb?: ShapeBuild, minAmp?: number) {
+  const actual = sb ?? buildShape(design, 2);
+  const { includeVertex } = defectMask(design, actual);
+  const f = (actual.grid.U - 1) / 41, V = actual.grid.V;
+  // lower body side: floor edge up to the belt line (the roof, glass and bonnet are shaped by the drawn curves)
+  const lower = (i: number, j: number) => { const row = Math.min(j, V - j) / f; const st = i / f; return includeVertex(i, j) && row >= 2.5 && row <= 8.5 && st >= 4 && st <= 36; };
+  return rippleScan(actual.grid, { include: lower, minAmp });
 }
