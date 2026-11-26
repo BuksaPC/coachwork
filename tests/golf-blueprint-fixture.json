@@ -1,0 +1,861 @@
+{
+  "format": "coachwork-design",
+  "version": 1,
+  "meta": {
+    "name": "Volkswagen Golf Mk1 (blueprint)",
+    "brand": "Volkswagen",
+    "vehicleId": "cw_golf1",
+    "author": "",
+    "year": 1980,
+    "bodyStyle": "Hatchback"
+  },
+  "body": {
+    "template": "hatchback",
+    "values": {
+      "size.length": 3.705,
+      "size.width": 1.61,
+      "size.height": 1.25,
+      "size.wheelbase": 2.4,
+      "size.frontOverhang": 0.7,
+      "size.trackFront": 1.39,
+      "size.trackRear": 1.36,
+      "size.rideHeight": 0.15,
+      "nose.height": 0.42,
+      "nose.bluntness": 1,
+      "nose.hoodSlope": 4,
+      "nose.hoodBulge": 0,
+      "nose.fenderPeak": 0,
+      "nose.grilleSize": 0,
+      "nose.intakeSize": 0,
+      "nose.planTaper": 0.04,
+      "nose.faceLean": 5,
+      "nose.chin": 10,
+      "cabin.windscreenAngle": 43.4,
+      "cabin.aPillar": 0.38,
+      "cabin.roofLength": 1.55,
+      "cabin.roofCrown": 0.03,
+      "cabin.tumblehome": 18,
+      "cabin.bPillar": 0.52,
+      "cabin.cPillarWidth": 0.2,
+      "rear.tailType": "hatch",
+      "rear.windowAngle": 37.6895,
+      "rear.deckHeight": 0.8,
+      "rear.deckLength": 0.02,
+      "rear.ducktail": 0,
+      "rear.taper": 0.05,
+      "rear.bumperHeight": 0.38,
+      "rear.faceLean": 3,
+      "rear.tailHeight": 0.55,
+      "rear.bluntness": 0.88,
+      "rear.haunch": 0,
+      "sides.beltRise": 0.06,
+      "sides.charHeight": 0.52,
+      "sides.charDepth": 0,
+      "sides.charSharpness": 0,
+      "sides.doorCurvature": 0.02,
+      "sides.tuckUnder": 0.02,
+      "details.cornerFront": 0.3,
+      "details.cornerRear": 0.0354,
+      "details.edgeTopRear": 0.05
+    },
+    "sculpt": {
+      "topology": "",
+      "offsets": {}
+    },
+    "cuts": [],
+    "removedPanels": [],
+    "holes": [],
+    "blueprint": {
+      "enabled": true,
+      "curves": [
+        {
+          "id": "top",
+          "view": "side",
+          "row": 13,
+          "points": [
+            {
+              "h": -1.85,
+              "v": 0.797,
+              "corner": true
+            },
+            {
+              "h": -1.44,
+              "v": 0.866
+            },
+            {
+              "h": -1.1,
+              "v": 0.91
+            },
+            {
+              "h": -0.82,
+              "v": 0.969,
+              "corner": true
+            },
+            {
+              "h": -0.36,
+              "v": 1.374,
+              "corner": true
+            },
+            {
+              "h": 0.28,
+              "v": 1.392
+            },
+            {
+              "h": 0.97,
+              "v": 1.381
+            },
+            {
+              "h": 1.19,
+              "v": 1.347,
+              "corner": true
+            },
+            {
+              "h": 1.48,
+              "v": 1.124
+            },
+            {
+              "h": 1.77,
+              "v": 0.9,
+              "corner": true
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "shoulder",
+          "view": "side",
+          "row": 7,
+          "points": [
+            {
+              "h": -1.84,
+              "v": 0.715
+            },
+            {
+              "h": 0,
+              "v": 0.72
+            },
+            {
+              "h": 1.76,
+              "v": 0.715
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "belt",
+          "view": "side",
+          "row": 8,
+          "points": [
+            {
+              "h": -1.83,
+              "v": 0.8
+            },
+            {
+              "h": -1.1,
+              "v": 0.885
+            },
+            {
+              "h": -0.6,
+              "v": 0.907
+            },
+            {
+              "h": 0.3,
+              "v": 0.917
+            },
+            {
+              "h": 1.22,
+              "v": 0.925
+            },
+            {
+              "h": 1.75,
+              "v": 0.905
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "rail",
+          "view": "side",
+          "row": 11,
+          "points": [
+            {
+              "h": -0.8,
+              "v": 0.97
+            },
+            {
+              "h": -0.36,
+              "v": 1.355,
+              "corner": true
+            },
+            {
+              "h": 0.3,
+              "v": 1.372
+            },
+            {
+              "h": 1,
+              "v": 1.362
+            },
+            {
+              "h": 1.19,
+              "v": 1.33,
+              "corner": true
+            },
+            {
+              "h": 1.5,
+              "v": 1.1
+            },
+            {
+              "h": 1.72,
+              "v": 0.93
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "sill",
+          "view": "side",
+          "row": 3,
+          "points": [
+            {
+              "h": -0.85,
+              "v": 0.25
+            },
+            {
+              "h": 0.85,
+              "v": 0.25
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "plan",
+          "view": "top",
+          "row": 7,
+          "points": [
+            {
+              "h": 0,
+              "v": -1.87
+            },
+            {
+              "h": 0.5,
+              "v": -1.86
+            },
+            {
+              "h": 0.72,
+              "v": -1.8
+            },
+            {
+              "h": 0.79,
+              "v": -1.65
+            },
+            {
+              "h": 0.805,
+              "v": -1.2
+            },
+            {
+              "h": 0.805,
+              "v": 1.2
+            },
+            {
+              "h": 0.79,
+              "v": 1.65
+            },
+            {
+              "h": 0.74,
+              "v": 1.76
+            },
+            {
+              "h": 0.5,
+              "v": 1.79
+            },
+            {
+              "h": 0,
+              "v": 1.8
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "secM",
+          "view": "front",
+          "station": 21,
+          "points": [
+            {
+              "h": 0,
+              "v": 0.2
+            },
+            {
+              "h": 0.62,
+              "v": 0.25
+            },
+            {
+              "h": 0.76,
+              "v": 0.32
+            },
+            {
+              "h": 0.8,
+              "v": 0.47
+            },
+            {
+              "h": 0.8,
+              "v": 0.72
+            },
+            {
+              "h": 0.77,
+              "v": 0.9
+            },
+            {
+              "h": 0.7,
+              "v": 0.95
+            },
+            {
+              "h": 0.64,
+              "v": 1.1
+            },
+            {
+              "h": 0.57,
+              "v": 1.3
+            },
+            {
+              "h": 0.52,
+              "v": 1.36
+            },
+            {
+              "h": 0,
+              "v": 1.4
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "dloF",
+          "view": "side",
+          "points": [
+            {
+              "h": -0.62,
+              "v": 0.905,
+              "corner": true
+            },
+            {
+              "h": -0.3,
+              "v": 1.3
+            },
+            {
+              "h": -0.25,
+              "v": 1.315
+            },
+            {
+              "h": 0.39,
+              "v": 1.315,
+              "corner": true
+            },
+            {
+              "h": 0.4,
+              "v": 1.3
+            },
+            {
+              "h": 0.4,
+              "v": 0.93,
+              "corner": true
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "dloQ",
+          "view": "side",
+          "points": [
+            {
+              "h": 0.51,
+              "v": 1.315,
+              "corner": true
+            },
+            {
+              "h": 0.51,
+              "v": 0.93,
+              "corner": true
+            },
+            {
+              "h": 1.22,
+              "v": 0.932,
+              "corner": true
+            },
+            {
+              "h": 1.245,
+              "v": 0.96
+            },
+            {
+              "h": 1.07,
+              "v": 1.28
+            },
+            {
+              "h": 1.03,
+              "v": 1.305
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "wsSide",
+          "view": "side",
+          "points": [
+            {
+              "h": -0.82,
+              "v": 0.969
+            },
+            {
+              "h": -0.6,
+              "v": 1.15
+            },
+            {
+              "h": -0.36,
+              "v": 1.36
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "rwSide",
+          "view": "side",
+          "points": [
+            {
+              "h": 1.27,
+              "v": 1.28
+            },
+            {
+              "h": 1.45,
+              "v": 1.14
+            },
+            {
+              "h": 1.72,
+              "v": 0.926
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "archF",
+          "view": "side",
+          "points": [
+            {
+              "h": -1.555,
+              "v": 0.30500000000000005
+            },
+            {
+              "h": -1.5279772340415068,
+              "v": 0.4408526184896069
+            },
+            {
+              "h": -1.4510229073212244,
+              "v": 0.5560229073212244
+            },
+            {
+              "h": -1.3358526184896067,
+              "v": 0.6329772340415067
+            },
+            {
+              "h": -1.2,
+              "v": 0.6599999999999999
+            },
+            {
+              "h": -1.064147381510393,
+              "v": 0.6329772340415067
+            },
+            {
+              "h": -0.9489770926787755,
+              "v": 0.5560229073212244
+            },
+            {
+              "h": -0.8720227659584932,
+              "v": 0.4408526184896069
+            },
+            {
+              "h": -0.845,
+              "v": 0.305
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "archR",
+          "view": "side",
+          "points": [
+            {
+              "h": 0.85,
+              "v": 0.30500000000000005
+            },
+            {
+              "h": 0.8766421636210496,
+              "v": 0.4389392013277814
+            },
+            {
+              "h": 0.9525126265847084,
+              "v": 0.5524873734152916
+            },
+            {
+              "h": 1.0660607986722186,
+              "v": 0.6283578363789504
+            },
+            {
+              "h": 1.2,
+              "v": 0.655
+            },
+            {
+              "h": 1.3339392013277813,
+              "v": 0.6283578363789504
+            },
+            {
+              "h": 1.4474873734152915,
+              "v": 0.5524873734152915
+            },
+            {
+              "h": 1.5233578363789504,
+              "v": 0.4389392013277814
+            },
+            {
+              "h": 1.5499999999999998,
+              "v": 0.305
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "doorF",
+          "view": "side",
+          "points": [
+            {
+              "h": -0.684,
+              "v": 0.905,
+              "corner": true
+            },
+            {
+              "h": -0.32,
+              "v": 1.335
+            },
+            {
+              "h": -0.25,
+              "v": 1.355
+            },
+            {
+              "h": 0.45,
+              "v": 1.355,
+              "corner": true
+            },
+            {
+              "h": 0.45,
+              "v": 0.35,
+              "corner": true
+            },
+            {
+              "h": -0.684,
+              "v": 0.35,
+              "corner": true
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "wsFront",
+          "view": "front",
+          "points": [
+            {
+              "h": 0,
+              "v": 1.355
+            },
+            {
+              "h": -0.5,
+              "v": 1.352
+            },
+            {
+              "h": -0.58,
+              "v": 1.3
+            },
+            {
+              "h": -0.66,
+              "v": 0.96
+            },
+            {
+              "h": -0.6,
+              "v": 0.951
+            },
+            {
+              "h": 0,
+              "v": 0.951
+            },
+            {
+              "h": 0.6,
+              "v": 0.951
+            },
+            {
+              "h": 0.66,
+              "v": 0.96
+            },
+            {
+              "h": 0.58,
+              "v": 1.3
+            },
+            {
+              "h": 0.5,
+              "v": 1.352
+            }
+          ],
+          "visible": true
+        },
+        {
+          "id": "rwRear",
+          "view": "rear",
+          "points": [
+            {
+              "h": 0,
+              "v": 1.28
+            },
+            {
+              "h": 0.4,
+              "v": 1.28
+            },
+            {
+              "h": 0.47,
+              "v": 1.24
+            },
+            {
+              "h": 0.49,
+              "v": 0.95
+            },
+            {
+              "h": 0.45,
+              "v": 0.926
+            },
+            {
+              "h": 0,
+              "v": 0.926
+            },
+            {
+              "h": -0.45,
+              "v": 0.926
+            },
+            {
+              "h": -0.49,
+              "v": 0.95
+            },
+            {
+              "h": -0.47,
+              "v": 1.24
+            },
+            {
+              "h": -0.4,
+              "v": 1.28
+            }
+          ],
+          "visible": true
+        }
+      ]
+    }
+  },
+  "fixtures": [
+    {
+      "id": "grille_bars",
+      "type": "grille",
+      "values": {
+        "style": "bars",
+        "shape": "rect",
+        "finish": "chrome",
+        "count": 6,
+        "width": 1.3,
+        "height": 0.19,
+        "_variant": "grille_bars",
+        "material": "chrome",
+        "frameStyle": "none",
+        "thickness": 0.003,
+        "depth": 0.012,
+        "curvature": 0
+      },
+      "anchor": {
+        "u": 0,
+        "v": 0.2328694798787458
+      },
+      "offset": 0.012,
+      "rotation": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "mirror": false
+    },
+    {
+      "id": "hl_round",
+      "type": "headlight",
+      "values": {
+        "style": "round",
+        "bezel": "chrome",
+        "width": 0.19,
+        "height": 0.19,
+        "_variant": "hl_round",
+        "overGrille": true
+      },
+      "anchor": {
+        "u": 0.013461233876026796,
+        "v": 0.23414619346847304
+      },
+      "offset": 0,
+      "rotation": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "mirror": true
+    },
+    {
+      "id": "bumper_front_rubber",
+      "type": "bumper",
+      "values": {
+        "style": "rubber",
+        "height": 0.14,
+        "wrap": 0.14,
+        "width": 1.3800000000000008,
+        "_variant": "bumper_front_rubber"
+      },
+      "anchor": {
+        "u": 0.06309173102139111,
+        "v": 0
+      },
+      "offset": 0,
+      "rotation": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "mirror": false
+    },
+    {
+      "id": "bumper_rear_rubber",
+      "type": "bumper",
+      "values": {
+        "style": "rubber",
+        "height": 0.14,
+        "wrap": 0.14,
+        "width": 1.3800000000000008,
+        "_variant": "bumper_rear_rubber"
+      },
+      "anchor": {
+        "u": 1,
+        "v": 0.21094637828845345
+      },
+      "offset": 0,
+      "rotation": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "mirror": false
+    },
+    {
+      "id": "tl_rect_segments",
+      "type": "taillight",
+      "values": {
+        "style": "rect_segments",
+        "width": 0.19,
+        "height": 0.12,
+        "_variant": "tl_rect_segments"
+      },
+      "anchor": {
+        "u": 0.9875083725630568,
+        "v": 0.2342227553545714
+      },
+      "offset": 0,
+      "rotation": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "mirror": true
+    },
+    {
+      "id": "plate_rear_eu",
+      "type": "license_plate",
+      "values": {
+        "size": "eu",
+        "_variant": "plate_rear_eu"
+      },
+      "anchor": {
+        "u": 0.9995787082550416,
+        "v": 0.22435522336974154
+      },
+      "offset": 0.045,
+      "rotation": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "mirror": false
+    },
+    {
+      "id": "exh_round",
+      "type": "exhaust_tip",
+      "values": {
+        "style": "round",
+        "_variant": "exh_round",
+        "radius": 0.025,
+        "length": 0.05
+      },
+      "anchor": {
+        "u": 0.9883823142686053,
+        "v": 0.15165833185879476
+      },
+      "offset": 0,
+      "rotation": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "mirror": false
+    }
+  ],
+  "wheels": {
+    "front.rimDiameterIn": 13,
+    "front.tireWidthMm": 175,
+    "front.aspect": 70,
+    "front.rimWidthIn": 5.5,
+    "rear.rimDiameterIn": 13,
+    "rear.tireWidthMm": 175,
+    "rear.aspect": 70,
+    "rear.rimWidthIn": 5.5,
+    "rim.style": "steel_hubcap",
+    "rim.lugs": 4
+  },
+  "engines": [
+    {
+      "id": "engine_a",
+      "name": "1.6 naturally aspirated transverse I4",
+      "values": {
+        "bottom.sizing": "displacement",
+        "bottom.displacement": 1.5983799029924968,
+        "bottom.ratio": 0.9875776397515528,
+        "bottom.bore": 0.0795,
+        "bottom.stroke": 0.0805,
+        "bottom.compression": 9.5,
+        "top.valvetrain": "sohc",
+        "top.valves": 2,
+        "intake.runner": 0.34,
+        "fuel.system": "carb",
+        "exh.manifold": "short",
+        "exh.diameter": 0.048,
+        "misc.flywheel": 7.5,
+        "reference.label": "Comparable to a 1.6 naturally aspirated I4",
+        "reference.kw": 90,
+        "reference.nm": 155
+      }
+    }
+  ],
+  "activeEngine": "engine_a",
+  "drivetrain": {
+    "engine.orientation": "transverse",
+    "drive": "FWD"
+  }
+}

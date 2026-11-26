@@ -328,7 +328,10 @@ export function blueprintGlass(g: GridLike, bp: BodyBlueprint | undefined, holes
   }
   const rw = curveOf(bp, 'rwRear');
   if (rw) {
-    const proj = new ViewProjector(g, 'rear', ST.header * f, ST.deckStart * f + 1, ROW.belt * f, V - ROW.belt * f);
+    // Hatch glass can extend beyond the deck-start pin. Clip only at the tail,
+    // not at deckStart + one grid cell (which depends on subdivision quality).
+    // Rear handles store world x; only the editor/overlay negates it (R = -X).
+    const proj = new ViewProjector(g, 'rear', ST.header * f, ST.tailTop * f, ROW.belt * f, V - ROW.belt * f);
     const loop = projectLoop(proj, rw);
     if (loop) { replace((n) => n === 'glass_rear'); holes.push({ name: 'glass_rear', region: { loops: [loop] } }); }
   }
@@ -361,18 +364,30 @@ export function cabinValuesFromCurves(design: CarDesign): Values {
   const pinsOf = () => buildCage(values, design.wheels).info.pins;
   const solve = (id: string, pin: 'cowl' | 'header' | 'roofEnd' | 'deckStart' | 'tailTop', target: number, start?: number) => {
     const [lo, hi] = lim(id);
+    // Pins have long clamped plateaus (deck minimum, tail corner, neighbouring pins).
+    // A local Newton derivative is zero there even when the target is reachable elsewhere.
+    // Bracket across the slider range, then bisect the crossing; retain the nearest reachable pin.
     let x = start ?? num({ ...P, ...values }, id);
-    for (let it = 0; it < 8; it++) {
-      values[id] = x;
-      const f0 = pinsOf()[pin] - target;
-      if (Math.abs(f0) < 5e-4) break;
-      const dx = Math.abs(x) * 0.01 + 0.01;
-      values[id] = x + dx;
-      const f1 = pinsOf()[pin] - target;
-      const slope = (f1 - f0) / dx;
-      if (!Number.isFinite(slope) || Math.abs(slope) < 1e-6) { values[id] = x; break; }
-      x = clamp(x - f0 / slope, lo, hi);
-      values[id] = x;
+    values[id] = x;
+    let best = Math.abs(pinsOf()[pin] - target);
+    let prevX = lo, prevF = 0;
+    for (let i = 0; i <= 40 && best > 1e-7; i++) {
+      const v = lo + (hi - lo) * i / 40;
+      values[id] = v;
+      const f = pinsOf()[pin] - target;
+      if (Math.abs(f) < best) { best = Math.abs(f); x = v; }
+      if (i && f * prevF <= 0 && f !== prevF) {
+        let a = prevX, b = v, fa = prevF;
+        for (let it = 0; it < 24; it++) {
+          const mid = (a + b) / 2;
+          values[id] = mid;
+          const fm = pinsOf()[pin] - target;
+          if (Math.abs(fm) < best) { best = Math.abs(fm); x = mid; }
+          if (fa * fm <= 0) b = mid; else { a = mid; fa = fm; }
+        }
+        break;
+      }
+      prevX = v; prevF = f;
     }
     out[id] = Math.round(x * 1e4) / 1e4;
     values[id] = out[id];
@@ -390,17 +405,26 @@ export function cabinValuesFromCurves(design: CarDesign): Values {
     solve('cabin.aPillar', 'cowl', corner(lo[0]));
     solve('cabin.windscreenAngle', 'header', hi[0]);
   }
-  // a corner handle on the profile top well behind the rear window marks the tail top (end of the boot deck): the
-  // rear corner radius sets where the tail cap begins
-  const tail = rw && (top?.points ?? []).filter((p) => p.corner && p.h > ends(rw).lo[0] + 0.3).sort((a, b) => a.h - b.h)[0];
+  // A deck-lid tail has a horizontal deck beyond the glass; a hatch has only a
+  // short landing at its foot. Both still need the tail corner freed before
+  // solving the glass angle. Snapping a hatch's lower glass end to that corner
+  // would consume the landing and hit the minimum pin gap again.
+  const hatch = ['hatch', 'kammback', 'wagon'].includes(String(P['rear.tailType']));
+  const tail = rw && (top?.points ?? []).filter((p) => p.corner && p.h > ends(rw).lo[0] + (hatch ? 0.02 : 0.3)).sort((a, b) => a.h - b.h)[0];
   if (tail) solve('details.cornerRear', 'tailTop', tail.h, buildCage(values, design.wheels).info.yR - tail.h);
   if (rw) {
     const { lo, hi } = ends(rw);
-    const target = corner(lo[0]);
-    solve(P['cabin.roofAnchor'] === 'end' ? 'cabin.roofEnd' : 'cabin.roofLength', 'roofEnd', hi[0]);
-    solve('rear.windowAngle', 'deckStart', target);
-    // a deck length limit holds the deck start: shorten / lengthen the deck, then retry the angle
-    if (Math.abs(pinsOf().deckStart - target) > 0.005) { solve('rear.deckLength', 'deckStart', target); solve('rear.windowAngle', 'deckStart', target); }
+    const target = hatch ? lo[0] : corner(lo[0]);
+    // Roof end and deck start constrain one another. Retry the roof after freeing
+    // a deck-length plateau; solving only once leaves it stranded on the old cap.
+    for (let pass = 0; pass < 2; pass++) {
+      solve(P['cabin.roofAnchor'] === 'end' ? 'cabin.roofEnd' : 'cabin.roofLength', 'roofEnd', corner(hi[0]));
+      solve('rear.windowAngle', 'deckStart', target);
+      if (Math.abs(pinsOf().deckStart - target) > 0.005) {
+        solve('rear.deckLength', 'deckStart', target);
+        solve('rear.windowAngle', 'deckStart', target);
+      }
+    }
   }
 
   for (const k of Object.keys(out)) if (Math.abs((out[k] as number) - num(P, k)) < 1e-6) delete out[k];
@@ -460,9 +484,17 @@ export function fitArchLips(cage: Cage, bp: BodyBlueprint, offsets: number[], st
         if (pass === 7) continue;
         // the lip and the liner top follow the drawn lip; the liner bottom (on the floor) only slides along y
         for (const k of lipRows) { add(s, k, 1, ey * 0.9); if (k !== ROW.floorEdge) add(s, k, 2, ez * 0.9); }
-        // keep the band above the lip, and the station order along y on the lower rows
-        const zLip = pos[(s * RING + ROW.lip) * 3 + 2] + ez, z5 = pos[(s * RING + ROW.rocker) * 3 + 2];
-        if (z5 < zLip + 0.02) add(s, ROW.rocker, 2, zLip + 0.02 - z5);
+      }
+      // Fitting the lip can lift the rocker through the character row. Use the
+      // UPDATED offsets, not the pre-correction positions, to order the whole band.
+      const zAt = (s: number, k: number) => cage.pos[(s * RING + k) * 3 + 2] + offsets[(s * KH + k) * 3 + 2] * strength;
+      for (let s = a.s0; s <= a.s1; s++) {
+        let z = zAt(s, ROW.lip);
+        for (let k: number = ROW.rocker; k <= ROW.belt; k++) {
+          const target = Math.max(zAt(s, k), z + (k === ROW.rocker ? 0.02 : 0.012));
+          add(s, k, 2, target - zAt(s, k));
+          z = target;
+        }
       }
       for (const [sup, end, dir] of [[a.s0 - 1, a.s0, -1], [a.s1 + 1, a.s1, 1]] as const) {
         const yEnd = pos[(end * RING + ROW.lip) * 3 + 1], ySup = pos[(sup * RING + ROW.lip) * 3 + 1];

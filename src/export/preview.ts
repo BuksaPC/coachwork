@@ -57,6 +57,9 @@ export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['
   const light = norm([0.4, -0.5, 0.8]);
   const zbuf = new Float32Array(W * H).fill(Infinity);
 
+  // Keep legacy non-blueprint export previews byte-identical. Blueprint fitting
+  // uses close, millimetre-spaced layers that need perspective-correct depth.
+  const exactDepth = design?.body.blueprint?.enabled === true;
   const order = [...meshes].sort((a, b) => Number(materialLook(a.material, paint, design?.partPaint).opacity < 1) - Number(materialLook(b.material, paint, design?.partPaint).opacity < 1));
   const lookCache = new Map<MaterialId, ReturnType<typeof materialLook>>();
   for (const m of order) {
@@ -111,7 +114,10 @@ export function renderPreviewRgb(meshes: MeshData[], paint: BuiltCar['design']['
           const w1 = ((sx[c] - px) * (sy[a] - py) - (sx[a] - px) * (sy[c] - py)) * inv;
           const w2 = 1 - w0 - w1;
           if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-          const z = w0 * sz[a] + w1 * sz[b] + w2 * sz[c];
+          // Screen barycentrics interpolate reciprocal camera depth, not camera z.
+          // Linear z can put a grille behind more densely tessellated bodywork
+          // even when every backing vertex is in front of the skin.
+          const z = exactDepth ? 1 / (w0 / sz[a] + w1 / sz[b] + w2 / sz[c]) : w0 * sz[a] + w1 * sz[b] + w2 * sz[c];
           const o = y * W + x;
           if (z >= zbuf[o]) continue;
           const s = w0 * shade[a] + w1 * shade[b] + w2 * shade[c];
