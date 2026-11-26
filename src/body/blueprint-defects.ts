@@ -232,7 +232,7 @@ export function blueprintDefects(design: CarDesign, sb?: ShapeBuild): DefectRepo
   const report = inspectSurface(actual.grid, baseline.grid, isDrawn, { includeVertex });
   // Low-amplitude waviness of the lower sides: clustered into a few defects (peak amplitude in mm).
   const lumps: { hit: ReturnType<typeof blueprintRipples>[number]; cells: number }[] = [];
-  for (const hit of blueprintRipples(design, actual).sort((a, b) => b.amp - a.amp)) {
+  for (const hit of (design.body.blueprint?.enabled ? blueprintRipples(design, actual) : []).sort((a, b) => b.amp - a.amp)) {
     const near = lumps.find((l) => Math.hypot(l.hit.position[0] - hit.position[0], l.hit.position[1] - hit.position[1], l.hit.position[2] - hit.position[2]) < 0.2);
     if (near) near.cells++; else lumps.push({ hit, cells: 1 });
   }
