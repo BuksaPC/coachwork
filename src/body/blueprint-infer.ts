@@ -157,7 +157,7 @@ export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
       const ref = at(plan, end + dir * 0.6, true);
       if (ref === undefined) continue;
       let d = 0.02;
-      for (; d < 0.6; d += 0.01) { const w = at(plan, end + dir * d, true); if (w !== undefined && w >= 0.93 * ref) break; }
+      for (; d < 0.6; d += 0.01) { const w = at(plan, end + dir * d, true); if (w !== undefined && w >= 0.8 * ref) break; }
       corners[dir] = d; put(id, d, 'plan corner radius (width recovers over the end)', true);
     }
     // The cage narrows the plan by taper * ((L - d) / L)^2 over the last L metres: fit taper and L together to the drawn
