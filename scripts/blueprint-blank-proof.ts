@@ -20,7 +20,7 @@ for (const name of ['golf1', 'alfa159']) {
   blank.body.blueprint = { enabled: true, inferGlobals: true, curves: source.body.blueprint!.curves.map(c => {
     const def = curveDef(c.id)!;
     // Drawn points/roles only: do not inherit the original template's cage row bindings or fit.
-    return { id: c.id, view: c.view, points: structuredClone(c.points),
+    return { id: c.id, view: c.view, points: structuredClone(c.points), ...(c.visible === false ? { visible: false } : {}),
       ...(def.kind === 'outline' ? { row: outlineRow(blank, c.id) } : def.kind === 'section' ? { station: def.station } : {}) };
   }), panelLines: structuredClone(source.body.blueprint!.panelLines) };
   // Offer/apply the same explicit era/class choice the UI provides. Engine selection is not inferred from a silhouette.
