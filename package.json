@@ -13,7 +13,10 @@
     "export:sample": "vite-node scripts/export-sample.ts",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
-    "thumbnails:body": "node --experimental-transform-types --import ./scripts/body-node.mjs scripts/generate-body-thumbnails.ts"
+    "thumbnails:body": "node --experimental-transform-types --import ./scripts/body-node.mjs scripts/generate-body-thumbnails.ts",
+    "test:fast": "tsc --noEmit && vitest run --project fast --maxWorkers=6",
+    "test:full": "tsc --noEmit && vitest run --maxWorkers=6 --testTimeout=180000",
+    "test:slow": "vitest run --project slow --project slow-engine-timing --project slow-texture-timing --maxWorkers=6 --testTimeout=180000"
   },
   "dependencies": {
     "jszip": "3.10.1",

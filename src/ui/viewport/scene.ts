@@ -1,3 +1,4 @@
+import { referenceScales } from '../../core/reference-calibration';
 import { diagnosticMaterial, type SurfaceView } from './surface-diagnostics';
 import { LineEditor } from './line-editor';
 import { designStore } from '../state/app';
@@ -649,7 +650,7 @@ export class SceneController {
       const R = new THREE.Vector3(...ax.right), U = new THREE.Vector3(...ax.up), N = new THREE.Vector3().crossVectors(R, U);
       m.matrix.makeBasis(R, U, N).setPosition(R.clone().multiplyScalar(r.offset[0]).addScaledVector(U, r.offset[1]).addScaledVector(N, r.front ? 0 : -6));
       m.matrixAutoUpdate = false;
-      m.matrix.multiply(new THREE.Matrix4().makeScale(r.width * r.scale * (r.flipX ? -1 : 1), r.height * r.scale * (r.flipY ? -1 : 1), 1));
+      m.matrix.multiply(new THREE.Matrix4().makeScale(r.width * referenceScales(r).x * (r.flipX ? -1 : 1), r.height * referenceScales(r).y * (r.flipY ? -1 : 1), 1));
       m.matrixWorldNeedsUpdate = true;
       (m.material as THREE.MeshBasicMaterial).opacity = r.opacity;
       m.renderOrder = r.front ? 50 : -10;

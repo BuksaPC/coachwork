@@ -1,3 +1,4 @@
+import { normalizeReferenceMeasurement } from './reference-calibration';
 import { normalizeLines } from '../body/lines';
 import { normalizeBlueprint } from '../body/blueprint';
 import { normalizeArtwork, normalizePartPaint } from '../parts/paint-design';
@@ -120,6 +121,7 @@ function normalizeReferences(input: unknown[]): ReferenceImage[] {
       flipX: !!r.flipX,
       flipY: !!r.flipY,
       scale: Math.max(1e-5, num(r.scale, 0.005)),
+      ...normalizeReferenceMeasurement(r),
       offset: [num(off[0], 0), num(off[1], 0)],
       front: r.front !== false
     });

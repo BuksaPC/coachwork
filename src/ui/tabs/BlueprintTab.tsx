@@ -1,3 +1,4 @@
+import { calibrateAxis, referenceScales } from '../../core/reference-calibration';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ALL_BLUEPRINT_CURVES as BLUEPRINT_CURVES, blueprintBounds, curveDef, insertHandle, moveHandle, removeHandle, sampleCurve, surfaceCurves, toggleCorner } from '../../body/blueprint';
 import type { BlueprintCurve, BlueprintHandle, ReferenceImage, ReferenceView } from '../../core/design';
@@ -10,7 +11,7 @@ import { DASH, roleColor, roleInfo, roleStyle } from '../../body/blueprint-roles
 import { Hint, Legend, MissingLines, RoleBox, RolePicker, Swatch } from './BlueprintRoles';
 import { addDrawnLine, allCurves, BLUEPRINT_TEMPLATES, deleteCurve, reassignRole, storedH, startFromTemplate, startFromBlank, packageFloors, clearBlueprint, fitDesign, patchBlueprint, patchCurve, setBlueprintEnabled, startFromBody } from '../state/blueprint-ops';
 import { useStore } from '../state/store';
-import { calibrateTwoPoints, targetsWithLength, updateReference } from '../reference/reference';
+import { targetsWithLength, updateReference } from '../reference/reference';
 import { sampleLoop } from '../../body/blueprint-features';
 import { BlueprintFidelity, BuiltOverlay } from './BlueprintFidelity';
 import { FullShell, type FullLayout } from './BlueprintFull';
@@ -376,14 +377,15 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
       const r = refs.find((x) => x.id === calib.id);
       if (!r) return;
       const pl = planeOf(q), fx = r.flipX ? -1 : 1, fy = r.flipY ? -1 : 1;
-      const px = r.width / 2 + (pl.h - r.offset[0]) / (r.scale * fx), py = r.height / 2 + (r.offset[1] - pl.v) / (r.scale * fy);
+      const px = r.width / 2 + (pl.h - r.offset[0]) / (referenceScales(r).x * fx), py = r.height / 2 + (r.offset[1] - pl.v) / (referenceScales(r).y * fy);
       const pts = [...calib.pts, { x: px, y: py }];
       if (pts.length < 2) { setCalib({ ...calib, pts }); return; }
       if (!layout) { notify('Waiting for the car to build.', 'error'); setCalib(null); return; }
       const t = targetsWithLength(r.view, layout, r.view === 'front' ? layout.trackFront : r.view === 'rear' ? layout.trackRear : layout.wheelbase);
-      const c = calibrateTwoPoints(r, pts[0], pts[1], t.a, t.b);
+      const c = calibrateAxis(r, { a: pts[0], b: pts[1], axis: r.view === 'top' ? 'y' : 'x',
+        kind: r.view === 'side' || r.view === 'top' ? 'wheelbase' : 'track', metres: t.length }, r.view === 'top' ? t.a.v : t.a.h);
       if (!c) notify('Click two different points.', 'error');
-      else { designStore.update((d) => updateReference(d, r.id, c)); notify(`Scaled to ${t.lengthLabel.toLowerCase()} ${t.length.toFixed(2)} m.`); }
+      else { designStore.update((d) => updateReference(d, r.id, c)); notify(`One axis scaled to ${t.lengthLabel.toLowerCase()} ${t.length.toFixed(2)} m.`); }
       setCalib(null);
       return;
     }
@@ -465,7 +467,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
         {images.map((r) => {
           const fx = r.flipX ? -1 : 1, fy = r.flipY ? -1 : 1;
           return <image key={r.id} href={r.dataUrl} width={r.width} height={r.height} opacity={r.opacity} pointer-events="none"
-            transform={`translate(${r.offset[0]} ${-r.offset[1]}) scale(${r.scale * fx} ${r.scale * fy}) translate(${-r.width / 2} ${-r.height / 2})`} />;
+            transform={`translate(${r.offset[0]} ${-r.offset[1]}) scale(${referenceScales(r).x * fx} ${referenceScales(r).y * fy}) translate(${-r.width / 2} ${-r.height / 2})`} />;
         })}
         <Grid frame={box} />
         <Guides view={view} bounds={bounds} layout={layout} />
@@ -511,7 +513,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
         <button class={`btn small ${assist.pick && assist.active ? 'on' : ''}`} data-testid="blueprint-click-inside" aria-pressed={assist.pick} disabled={!ref0} title="Click inside a closed shape in the image to get its outline" onClick={() => { assist.onActivate(view); assist.setPick(!assist.pick); }}>Click inside<Hint id="blueprint.clickInside" /></button>
         <button class="btn small" data-testid="blueprint-trace-view" disabled={!ref0} title="Trace this view's outline from its image" onClick={() => assist.traceView(view)}>Trace this view</button>
         <button class="btn small" onClick={() => setVb(null)}>Reset view</button>
-        {sideImg && (view === 'side' || view === 'top') && <button class={`btn small ${calib ? 'on' : ''}`} title="Click the front then the rear wheel centre in the image" onClick={() => setCalib(calib ? null : { id: sideImg.id, pts: [] })}>{calib ? `Click wheel centre ${calib.pts.length + 1} of 2…` : 'Calibrate by wheelbase'}</button>}
+        {sideImg && (view === 'side' || view === 'top') && <button class={`btn small ${calib ? 'on' : ''}`} title="Click the front then the rear wheel centre in the image" onClick={() => setCalib(calib ? null : { id: sideImg.id, pts: [] })}>{calib ? `Click wheel centre ${calib.pts.length + 1} of 2…` : 'Calibrate by wheelbase'}<Hint id="reference.axisCalibration" /></button>}
         {!images.length && <span class="muted">No {view} image: load one with Reference images.</span>}
       </div>
     </div>

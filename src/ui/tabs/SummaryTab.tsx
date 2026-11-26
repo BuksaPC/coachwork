@@ -1,3 +1,4 @@
+import { BlueprintDefectBadge } from './BlueprintMeasurement';
 import { useEffect, useState } from 'preact/hooks';
 import { lintVehicle } from '../../beamng';
 import type { Issue } from '../../core/contracts';
@@ -92,6 +93,7 @@ export function SummaryTab() {
         return <div data-testid="realism-summary"><h3 class="sub">Realism vs {r.classLabel}: {r.score} / 100</h3>
           {r.hints.length ? <ul>{r.hints.map((t) => <li key={t}>{t}</li>)}</ul> : <p>Proportions sit inside the typical range for this body class.</p>}</div>;
       })()}
+      <BlueprintDefectBadge compact />
       <div class="summary-grid">
         <div>
           <h3 class="sub">Dimensions and mass</h3>
@@ -136,6 +138,7 @@ export function SummaryTab() {
         </div>
       </div>
 
+      <BlueprintDefectBadge compact />
       <div class="summary-grid">
         <div class="chart-wrap"><h3 class="sub">Understeer / oversteer</h3><UndersteerChart a={a} /></div>
         <div class="chart-wrap"><h3 class="sub">Balance vs speed</h3><BalanceChart a={a} /></div>
