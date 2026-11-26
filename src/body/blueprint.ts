@@ -501,7 +501,7 @@ export interface BlueprintFitResult {
 }
 
 /** Fits the slider cage of `design` to its blueprint curves (ignores any stored fit, sculpt, morphs and lines). */
-export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = []): BlueprintFitResult {
+export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], quick = false): BlueprintFitResult {
   const curves = (design.body.blueprint?.curves ?? []).filter((c) => c.visible !== false);
   const cage = buildCage(design.body.values, design.wheels);
   const clamped = new Set<string>();
@@ -539,9 +539,9 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = []): Bl
   if (constrained) {
     // Subdivision pulls the surface in from the cage and the curves are functions of the surface's own y: iterate,
     // correcting the cage by the remaining surface error each pass.
-    for (let pass = 0; pass < 10; pass++) {
+    for (let pass = 0; pass < (quick ? 4 : 10); pass++) {
       store(solveField(needX, wx), solveField(needZ, wz), false);
-      if (measure(fitted(1), true) < 2e-4) break;
+      if (measure(fitted(1), true) < (quick ? 7e-4 : 2e-4)) break;
     }
     store(solveField(needX, wx), solveField(needZ, wz), true);
   }
