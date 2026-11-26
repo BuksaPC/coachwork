@@ -8,6 +8,9 @@ import { applyOffsets, extractBlueprint, fitBlueprint, type BlueprintFitResult, 
 import { cabinValuesFromCurves, featureCurvesFrom, fitArchLips } from './blueprint-features';
 import { builtFeatures } from './blueprint-fidelity';
 import { buildCage } from './cage';
+import { constrainOffsets } from './blueprint-regularize';
+import { blueprintCreases } from './blueprint-resolution';
+import { linesToCuts } from './panel-lines';
 
 export interface BlueprintSolveResult extends BlueprintFitResult {
   /** Slider values changed to put the cabin pins on the drawn lines. */
@@ -23,9 +26,20 @@ export function solveBlueprint(design: CarDesign, floors: PackageFloor[] = []): 
   const d1: CarDesign = Object.keys(values).length ? { ...design, body: { ...design.body, values: { ...design.body.values, ...values } } } : design;
   const r = fitBlueprint(d1, floors);
   const offsets = r.fit.offsets.slice();
-  const archResidual = fitArchLips(buildCage(d1.body.values, d1.wheels), bp, offsets, r.fit.strength, applyOffsets);
+  const cage = buildCage(d1.body.values, d1.wheels);
+  blueprintCreases(cage, bp);
+  const applyConstrained: typeof applyOffsets = (pos, off, strength) => {
+    // Arch fitting is another solver pass, not an exemption from the hard constraints.
+    constrainOffsets(cage, offsets, strength);
+    applyOffsets(pos, off, strength);
+  };
+  const archResidual = fitArchLips(cage, bp, offsets, r.fit.strength, applyConstrained);
+  constrainOffsets(cage, offsets, r.fit.strength);
   const fit = { ...r.fit, offsets };
-  return { design: { ...d1, body: { ...d1.body, blueprint: { ...bp, fit } } }, result: { ...r, fit, values, archResidual, residual: Math.max(r.residual, archResidual) } };
+  let solved = { ...d1, body: { ...d1.body, blueprint: { ...bp, fit } } };
+  // Saved cut UVs belong to the previous surface: reproject the drawn seams after the surface changes.
+  if (bp.panelLines?.some((c) => c.visible !== false)) solved = { ...solved, body: { ...solved.body, cuts: linesToCuts(solved).cuts } };
+  return { design: solved, result: { ...r, fit, values, archResidual, residual: Math.max(r.residual, archResidual) } };
 }
 
 /**
