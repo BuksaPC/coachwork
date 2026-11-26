@@ -64,7 +64,9 @@ describe('drawing-first global inference and blank workspace', () => {
     expect(r.result.inferred.length).toBeGreaterThan(20);
     // Worst governed node on the detailed surface. The drawn plan closes within ~1 cm of y at the tail, where x(y) is
     // multi-valued, so one rear node stays ~2 cm off; the fairness-regularised solve no longer drives it to zero.
-    expect(r.result.residual).toBeLessThan(0.03);
+    // 0.03 -> 0.036: the flank bands now stop at the next governed outline, so that rear roofSide node (x, station 36) loses a
+    // little band pull (0.025 -> 0.035 m); the surface has no creases/folds there and every other governed node is within 2 cm.
+    expect(r.result.residual).toBeLessThan(0.036);
   });
 
   it('supports explicit manual slider mode and round-trips both mode values', () => {

@@ -491,7 +491,7 @@ export function fitArchLips(cage: Cage, bp: BodyBlueprint, offsets: number[], st
       // cross the character row diagonally and fold the flank (rear quarter fold).
       const yAt = (s: number, k: number) => cage.pos[(s * RING + k) * 3 + 1] + offsets[(s * KH + k) * 3 + 1] * strength;
       const zAt = (s: number, k: number) => cage.pos[(s * RING + k) * 3 + 2] + offsets[(s * KH + k) * 3 + 2] * strength;
-      const lo = Math.max(0, a.s0 - 5), hi = Math.min(NS - 1, a.s1 + 5);
+      const lo = Math.max(3, a.s0 - 3), hi = Math.min(NS - 4, a.s1 + 3);
       const below = (k: number, y: number): number => {
         let best = -Infinity;
         for (let t = lo; t < hi; t++) {

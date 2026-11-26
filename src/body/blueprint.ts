@@ -399,7 +399,7 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
       const along = bandFalloff((ss - s) / 3.5);
       for (let k = 0; k < KH; k++) {
         if (ss === s && k === row) continue;
-        if (k <= lo || k >= hi) continue;
+        if ((k <= lo || k >= hi) && ss >= ST.fArch0) continue; // (the nose cap keeps its full band: bumper seams sit there)
         const a = (s * RING + row) * 3, b = (s * RING + k) * 3;
         const dist = Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]);
         const cross = section ? (k === row ? 1 : 0) : bandFalloff(dist / 1.5);

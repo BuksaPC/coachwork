@@ -3,6 +3,7 @@ import { subdivide } from './subdiv';
 import { KH, NS, RING, ROW, ST, type Cage } from './cage';
 
 export const BLUEPRINT_FAIRNESS = 40;
+const ORIENT_CAP = 0.03, OC = process.env.OC === '0' ? 0 : 1;
 /** Successive over-relaxation factor of the fairness solve (plain Gauss-Seidel is 1). */
 const OMEGA = 1.4;
 /** Smallest smooth-panel bend; intentional creases, wheel wells and cap boundaries are exempt. */
@@ -83,7 +84,7 @@ export function rowBelowZ(pos: ArrayLike<number>, s: number, k: number): number 
   const p = (t: number, r: number, c: number) => (t * RING + r) * 3 + c;
   const yb = pos[p(s, k, 1)];
   let found = false, z = -Infinity;
-  for (let t = Math.max(0, s - 6); t < Math.min(NS - 1, s + 6); t++) {
+  for (let t = Math.max(3, s - 6); t < Math.min(NS - 4, s + 6); t++) { // cap stations are faces, not flank rows
     const y0 = pos[p(t, k - 1, 1)], y1 = pos[p(t + 1, k - 1, 1)];
     if (y1 - y0 < 1e-9 || yb < y0 || yb > y1) continue;
     found = true;
@@ -116,6 +117,20 @@ export function constrainBlueprint(cage: Cage, pos: Float64Array): void {
         const gap = Math.min(0.012, Math.max(0, cage.pos[b] - cage.pos[a]));
         const lower = rowBelowZ(pos, s, k);
         if (pos[b] < lower + gap) pos[b] = lower + gap;
+        // Cell orientation (what the fold test sees): the row also has to clear the line the row below climbs along towards the
+        // next station, over the y distance between the two rows; the mirrored side of the same cell measures the upper row's
+        // own slope instead. Bounded so a steep arch edge cannot ratchet the rows up.
+        if (OC > 0 && k > ROW.rocker && s + 1 < NS) {
+          const dyk = pos[b - 1] - pos[a - 1], dys = pos[p(s + 1, k - 1, 1)] - pos[a - 1], dysUp = pos[p(s + 1, k, 1)] - pos[b - 1];
+          if (dyk > 0 && dys > 1e-6) {
+            const slope = (pos[p(s + 1, k - 1, 2)] - pos[a]) / dys;
+            if (slope > 0) pos[b] = Math.max(pos[b], pos[a] + Math.min(ORIENT_CAP, slope * dyk));
+          }
+          if (dyk > 0 && dysUp > 1e-6) {
+            const r = dyk / dysUp;
+            pos[b] = Math.max(pos[b], Math.min((pos[a] + r * pos[p(s + 1, k, 2)]) / (1 + r), pos[a] + ORIENT_CAP));
+          }
+        }
       }
       // Preserve each reference section's x ordering (including its intentional maximum-width row), not an
       // assumption that every row up to the roof grows wider. Pair projection preserves the local mean.
