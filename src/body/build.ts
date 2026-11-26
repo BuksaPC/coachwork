@@ -10,6 +10,7 @@ import type { CarDesign, SculptLayer } from '../core/design';
 import { combineSculpt } from './sculpt-layers';
 import { buildCage, KH, NS, RING, type Cage } from './cage';
 import { applyBlueprint } from './blueprint';
+import { blueprintDetail } from './blueprint-resolution';
 import { bodyPreset } from './params';
 import { subdivide } from './subdiv';
 import { gridFrames, gridNormals, pushClear, type SurfaceGrid } from './grid';
@@ -134,6 +135,7 @@ export function buildShape(design: CarDesign, level: number): ShapeBuild {
   applyBlueprint(cage, design.body.blueprint, warnings);
   const sub = subdivide({ U: NS, V: RING, pos: cage.pos, sharpU: cage.sharpU, sharpV: cage.sharpV }, level);
   const { U, V } = sub;
+  blueprintDetail(sub, cage, design.body.blueprint);
   const base = sub.pos;
   const baseN = gridNormals(base, U, V);
   const frames = gridFrames(base, baseN, U, V);

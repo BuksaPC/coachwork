@@ -9,6 +9,9 @@ import { cabinValuesFromCurves, featureCurvesFrom, fitArchLips } from './bluepri
 import { builtFeatures } from './blueprint-fidelity';
 import { buildCage } from './cage';
 import { inferBlueprintGlobals, type InferredSetting } from './blueprint-infer';
+import { constrainOffsets } from './blueprint-regularize';
+import { blueprintCreases } from './blueprint-resolution';
+import { linesToCuts } from './panel-lines';
 
 export interface BlueprintSolveResult extends BlueprintFitResult {
   /** Global slider values inferred from the drawing, including the existing cabin-pin solve. */
@@ -50,10 +53,21 @@ export function solveBlueprint(design: CarDesign, floors: PackageFloor[] | ((des
   const r = fitBlueprint(d1, typeof floors === 'function' ? floors(d1) : floors, quick);
   r.warnings.push(...(global?.warnings ?? []));
   const offsets = r.fit.offsets.slice();
+  const cage = buildCage(d1.body.values, d1.wheels);
   const fittedBp = d1.body.blueprint!;
-  const archResidual = fitArchLips(buildCage(d1.body.values, d1.wheels), fittedBp, offsets, r.fit.strength, applyOffsets);
+  blueprintCreases(cage, fittedBp);
+  const applyConstrained: typeof applyOffsets = (pos, off, strength) => {
+    // Arch fitting is another solver pass, not an exemption from the hard constraints.
+    constrainOffsets(cage, offsets, strength);
+    applyOffsets(pos, off, strength);
+  };
+  const archResidual = fitArchLips(cage, fittedBp, offsets, r.fit.strength, applyConstrained);
+  constrainOffsets(cage, offsets, r.fit.strength);
   const fit = { ...r.fit, offsets };
-  return { design: { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, fit } } }, result: { ...r, fit, values, inferred: global?.inferred ?? [], wheelValues: global?.wheels ?? {}, archResidual, residual: Math.max(r.residual, archResidual) } };
+  let solved = { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, fit } } };
+  // Saved cut UVs belong to the previous surface: reproject the drawn seams after the surface changes.
+  if (bp.panelLines?.some((c) => c.visible !== false)) solved = { ...solved, body: { ...solved.body, cuts: linesToCuts(solved).cuts } };
+  return { design: solved, result: { ...r, fit, values, inferred: global?.inferred ?? [], wheelValues: global?.wheels ?? {}, archResidual, residual: Math.max(r.residual, archResidual) } };
 }
 
 /**
