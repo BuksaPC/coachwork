@@ -8,7 +8,7 @@ import { isOpeningId } from '../../body/blueprint-opening-defs';
 import { syncLinkedOpenings, syncOpenings } from '../../body/blueprint-openings';
 import { DASH, roleColor, roleInfo, roleStyle } from '../../body/blueprint-roles';
 import { Hint, Legend, MissingLines, RoleBox, RolePicker, Swatch } from './BlueprintRoles';
-import { addDrawnLine, allCurves, BLUEPRINT_TEMPLATES, deleteCurve, reassignRole, storedH, startFromTemplate, clearBlueprint, fitDesign, patchBlueprint, patchCurve, setBlueprintEnabled, startFromBody } from '../state/blueprint-ops';
+import { addDrawnLine, allCurves, BLUEPRINT_TEMPLATES, deleteCurve, reassignRole, storedH, startFromTemplate, startFromBlank, packageFloors, clearBlueprint, fitDesign, patchBlueprint, patchCurve, setBlueprintEnabled, startFromBody } from '../state/blueprint-ops';
 import { useStore } from '../state/store';
 import { calibrateTwoPoints, targetsWithLength, updateReference } from '../reference/reference';
 import { sampleLoop } from '../../body/blueprint-features';
@@ -18,6 +18,8 @@ import { cachedGray, loadGray } from '../reference/image-data';
 import { regionOutline, snapPlane, type Gray } from '../reference/image-trace';
 import { guideIn, worldOf, type WorldLink } from '../reference/linked-views';
 import { autoTrace, type TraceInput, type TraceResult } from '../state/blueprint-trace-ops';
+import { BlueprintDrawingTools, PackagingOverlay, InferenceReport } from './BlueprintDrawingTools';
+import type { BlueprintSolveResult } from '../../body/blueprint-solve';
 
 const VIEWS: { id: ReferenceView; label: string }[] = [{ id: 'side', label: 'Side' }, { id: 'top', label: 'Top' }, { id: 'front', label: 'Front' }, { id: 'rear', label: 'Rear' }];
 
@@ -42,7 +44,9 @@ export function BlueprintTab() {
   const [view, setView] = useState<ReferenceView>('side');
   const [sel, setSel] = useState<{ id: string; i: number } | null>(null);
   const [info, setInfo] = useState<string>('');
+  const [inference, setInference] = useState<BlueprintSolveResult | null>(null);
   const [showBuilt, setShowBuilt] = useState(false);
+  const [showPackaging, setShowPackaging] = useState(true);
   const [hl, setHl] = useState<string | null>(null);
   const [draw, setDraw] = useState<DrawState | null>(null);
   const [roleMsg, setRoleMsg] = useState('');
@@ -60,13 +64,15 @@ export function BlueprintTab() {
   const doFit = (key?: string, quick = false) => {
     let msg = '';
     const t0 = performance.now();
+    let report: BlueprintSolveResult | null = null;
     designStore.update((d) => {
       const r = fitDesign(d, quick);
+      if (!quick) report = r.result;
       if (r.result) msg = `Fitted ${r.result.constrained} points, worst miss ${(r.result.residual * 1000).toFixed(1)} mm${r.result.fit.strength < 0.999 ? `; eased to ${Math.round(r.result.fit.strength * 100)}% to avoid folds` : ''}.${r.result.warnings.length ? ' ' + r.result.warnings.join(' ') : ''}${Object.keys(r.result.values).length ? ` Sliders set from the drawn lines: ${Object.keys(r.result.values).join(', ')}.` : ''}`;
       return syncLinkedOpenings(r.design);
     }, key);
     fitMs = Math.max(5, performance.now() - t0);
-    if (!quick) setInfo(msg);
+    if (!quick) { setInfo(msg); setInference(report); }
   };
 
   /** Auto-trace: silhouettes of the reference images become curves (one undo step, fitted too when Live fit is on). */
@@ -163,14 +169,15 @@ export function BlueprintTab() {
   };
 
   const renderEditor = (v: ReferenceView) => (
-    <Editor key={v} view={v} sel={sel} setSel={setSel} onFit={(k, q) => doFit(k ?? 'bp:live', q)} layout={layout} refs={refs} values={values} wheels={wheels} showBuilt={showBuilt}
+    <Editor key={v} view={v} sel={sel} setSel={setSel} onFit={(k, q) => doFit(k ?? 'bp:live', q)} layout={layout} refs={refs} values={values} wheels={wheels} showBuilt={showBuilt} showPackaging={showPackaging}
       selId={selId} setHl={setHl} draw={draw} setDraw={setDraw} onStartDraw={() => startDraw()} onFinishDraw={finishDraw} onCancelDraw={cancelDraw} drawMsg={draw?.stage === 'place' && v === view ? roleMsg : ''} assist={assist(v)} />
   );
 
   return (
     <div class="stack" data-testid="blueprint-tab">
       <div class="stack">
-        <span class="field-label">Start from template</span>
+        <div class="row-actions"><button class="btn primary" data-testid="bp-start-blank" onClick={() => { designStore.update(startFromBlank); setSel(null); setHl(null); setDraw(null); setInfo('Blank drawing workspace ready. Draw the profile, plan, glass and arches, then Fit.'); }}>Start from blank<Hint id="blueprint.blank" /></button></div>
+        <span class="field-label">Optional template presets</span>
         <div class="row-actions wrap" role="list" aria-label="Curve templates">
           {BLUEPRINT_TEMPLATES.map((t) => <button class="btn small" role="listitem" key={t.id} data-testid={`bp-template-${t.id}`} title={`Replace the body with a ${t.label} and its editable curves (no images needed)`}
             onClick={() => { designStore.update((d) => startFromTemplate(d, t.id)); setSel(null); setInfo(`${t.label} curves loaded and fitted.`); }}>{t.label}</button>)}
@@ -183,7 +190,7 @@ export function BlueprintTab() {
           <button role="radio" aria-checked={enabled} class={enabled ? 'on' : ''} onClick={() => { designStore.update((d) => setBlueprintEnabled(d, true)); }}>Blueprint curves</button>
         </div>
         {!enabled && <p class="muted">Blueprint is off: the body is built from the sliders, sculpt, morphs and lines exactly as before. Curves are kept but ignored.</p>}
-        {enabled && <p class="muted">Curves shape the body. Sliders still set the starting cage; press Fit again after changing them. Sculpt, morphs and lines apply on top.</p>}
+        {enabled && <p class="muted">{bp?.inferGlobals === false ? 'Fit keeps your body sliders and solves cabin pins and the local cage. Enable inference below to derive dimensions from the drawing.' : 'Fit first infers global body sliders from the drawing, then fits the local cage. Undrawn dimensions retain their defaults.'} Sculpt, morphs and lines apply on top.</p>}
       </div>
 
       <div class="row-actions wrap">
@@ -192,7 +199,7 @@ export function BlueprintTab() {
         {bp && <button class="btn" onClick={() => { designStore.update((d) => clearBlueprint(d)); setSel(null); }}>Remove blueprint</button>}
       </div>
 
-      {!bp && <p class="muted">No curves yet. Pick a template above to start from editable curves, or (optionally) load blueprint images with Reference images and use Start from current body. Hover the (i) marks for help.</p>}
+      {!bp && <p class="muted">Start from blank and draw lines over the grid or reference images. Templates and Start from current body are optional curve presets. Hover the (i) marks for help.</p>}
 
       {bp && <>
         <div class="row-actions wrap">
@@ -202,7 +209,11 @@ export function BlueprintTab() {
           <span class="muted mono" data-testid="blueprint-strength">{bp.fit ? `Fit ${Math.round(bp.fit.strength * 100)}%` : 'Not fitted'}<Hint id="blueprint.strength" /></span>
         </div>
         {info && <p class={/held at the limit/.test(info) ? 'warn-text' : 'muted'} role="status" data-testid="blueprint-info">{info}</p>}
+        <label class="check"><input type="checkbox" checked={bp.inferGlobals !== false} onChange={e => designStore.update(d => patchBlueprint(d, { inferGlobals: e.currentTarget.checked }))} />Infer body sliders before Fit<Hint id="blueprint.inferGlobals" /></label>
+        <InferenceReport result={bp.fit === inference?.fit ? inference : null} />
+        <BlueprintDrawingTools />
         <BlueprintFidelity />
+        <label class="check"><input type="checkbox" checked={showPackaging} onChange={e => setShowPackaging(e.currentTarget.checked)} />Show packaging limits<Hint id="blueprint.packaging" /></label>
         <label class="check"><input type="checkbox" data-testid="blueprint-show-built" checked={showBuilt} onChange={(e) => setShowBuilt(e.currentTarget.checked)} />Show the built car's lines<Hint id="blueprint.overlay" /></label>
 
         <div class="mode-seg" role="tablist" aria-label="Blueprint view">
@@ -292,12 +303,14 @@ function Handle({ sel, setSel, onFit }: { sel: { id: string; i: number } | null;
   );
 }
 
-interface EditorProps { view: ReferenceView; assist: Assist; sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void; onFit(key?: string, quick?: boolean): void; layout: unknown; refs: ReferenceImage[]; values: unknown; wheels: unknown; showBuilt?: boolean; selId: string | null; setHl(id: string | null): void; draw: DrawState | null; setDraw(d: DrawState | null): void; onStartDraw(): void; onFinishDraw(dropLast?: boolean): void; onCancelDraw(): void; drawMsg: string }
+interface EditorProps { view: ReferenceView; assist: Assist; sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void; onFit(key?: string, quick?: boolean): void; layout: unknown; refs: ReferenceImage[]; values: unknown; wheels: unknown; showBuilt?: boolean; showPackaging?: boolean; selId: string | null; setHl(id: string | null): void; draw: DrawState | null; setDraw(d: DrawState | null): void; onStartDraw(): void; onFinishDraw(dropLast?: boolean): void; onCancelDraw(): void; drawMsg: string }
 
-function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBuilt, selId, setHl, draw: drawAll, setDraw, onStartDraw, onFinishDraw, onCancelDraw, drawMsg }: EditorProps) {
+function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBuilt, showPackaging, selId, setHl, draw: drawAll, setDraw, onStartDraw, onFinishDraw, onCancelDraw, drawMsg }: EditorProps) {
   const draw = assist.active ? drawAll : null;
   const bp = useStore(designStore.state, (s) => s.design.body.blueprint)!;
   const svg = useRef<SVGSVGElement>(null);
+  const design = useStore(designStore.state, s => s.design);
+  const floors = useMemo(() => showPackaging && view === 'side' ? packageFloors(design) : [], [design, showPackaging, view]);
   const layout = useStore(buildStore, (s) => s.car?.body.layout);
   const bounds = useMemo(() => blueprintBounds(designStore.design), [values, wheels]);
   const surf = useMemo(() => surfaceCurves(designStore.design), [values, wheels, bp.fit, bp.enabled, bp.curves.length]);
@@ -456,6 +469,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
         })}
         <Grid frame={box} />
         <Guides view={view} bounds={bounds} layout={layout} />
+        {floors.length > 0 && <PackagingOverlay floors={floors} />}
         {showBuilt && <BuiltOverlay view={view} />}
         {assist.link && <LinkGuides view={view} link={assist.link} frame={box} />}
         {view === 'side' && <line x1={frame.x} x2={frame.x + frame.w} y1={0} y2={0} class="bp-ground" />}

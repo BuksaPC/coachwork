@@ -3,15 +3,18 @@
  * outline and section curves (blueprint.ts), then the arch-lip offsets. Openings and door cuts need no solve: the
  * build projects their curves onto the fitted surface (blueprint-features.ts).
  */
-import type { BodyBlueprint, CarDesign } from '../core/design';
+import type { BodyBlueprint, CarDesign, Values } from '../core/design';
 import { applyOffsets, extractBlueprint, fitBlueprint, type BlueprintFitResult, type PackageFloor } from './blueprint';
 import { cabinValuesFromCurves, featureCurvesFrom, fitArchLips } from './blueprint-features';
 import { builtFeatures } from './blueprint-fidelity';
 import { buildCage } from './cage';
+import { inferBlueprintGlobals, type InferredSetting } from './blueprint-infer';
 
 export interface BlueprintSolveResult extends BlueprintFitResult {
-  /** Slider values changed to put the cabin pins on the drawn lines. */
-  values: Record<string, number>;
+  /** Global slider values inferred from the drawing, including the existing cabin-pin solve. */
+  values: Values;
+  inferred: InferredSetting[];
+  wheelValues: Values;
   /** Worst remaining arch-lip miss (metres), 0 without arch curves. */
   archResidual: number;
 }
@@ -35,17 +38,22 @@ export function cabinValuesCached(design: CarDesign): Record<string, number> {
 
 /**
  * Solves everything the curves of `design` ask for; returns the updated design (values and fit) and the report.
- * `quick` is for live dragging: fewer solver passes (the fit lands within about a millimetre), the full solve follows on release.
+ * First infers global dimensions and body sliders from the drawing (when `inferGlobals` is on), then fits the local cage.
+ * `quick` is for live dragging: global inference is skipped (the sliders of the last full fit stay), fewer solver passes;
+ * the full solve follows on release.
  */
-export function solveBlueprint(design: CarDesign, floors: PackageFloor[] = [], quick = false): { design: CarDesign; result: BlueprintSolveResult } {
+export function solveBlueprint(design: CarDesign, floors: PackageFloor[] | ((design: CarDesign) => PackageFloor[]) = [], quick = false): { design: CarDesign; result: BlueprintSolveResult } {
   const bp = design.body.blueprint!;
-  const values = cabinValuesCached(design);
-  const d1: CarDesign = Object.keys(values).length ? { ...design, body: { ...design.body, values: { ...design.body.values, ...values } } } : design;
-  const r = fitBlueprint(d1, floors, quick);
+  const global = !quick && bp.inferGlobals !== false ? inferBlueprintGlobals(design) : null;
+  const values = global?.values ?? cabinValuesCached(design);
+  const d1: CarDesign = global?.design ?? (Object.keys(values).length ? { ...design, body: { ...design.body, values: { ...design.body.values, ...values } } } : design);
+  const r = fitBlueprint(d1, typeof floors === 'function' ? floors(d1) : floors, quick);
+  r.warnings.push(...(global?.warnings ?? []));
   const offsets = r.fit.offsets.slice();
-  const archResidual = fitArchLips(buildCage(d1.body.values, d1.wheels), bp, offsets, r.fit.strength, applyOffsets);
+  const fittedBp = d1.body.blueprint!;
+  const archResidual = fitArchLips(buildCage(d1.body.values, d1.wheels), fittedBp, offsets, r.fit.strength, applyOffsets);
   const fit = { ...r.fit, offsets };
-  return { design: { ...d1, body: { ...d1.body, blueprint: { ...bp, fit } } }, result: { ...r, fit, values, archResidual, residual: Math.max(r.residual, archResidual) } };
+  return { design: { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, fit } } }, result: { ...r, fit, values, inferred: global?.inferred ?? [], wheelValues: global?.wheels ?? {}, archResidual, residual: Math.max(r.residual, archResidual) } };
 }
 
 /**
