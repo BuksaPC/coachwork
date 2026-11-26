@@ -221,7 +221,8 @@ export function blueprintDefects(design: CarDesign, sb?: ShapeBuild): DefectRepo
   // Door cuts against the wheel arches. The arch liner / lip zone is excluded from the surface checks above (it doubles back
   // by design), so a door edge running into the lip, which tears the lip edge and exposes the door frame, is checked on the
   // cut loops themselves: they must stay clear of the lip's facing edge.
-  for (const cut of layout.used) {
+  // (only where the blueprint drives the door lines: the template doors are not clamped, and are not a Blueprint fit result)
+  for (const cut of design.body.blueprint?.enabled ? layout.used : []) {
     if (cut.kind !== 'door' || cut.side !== 'L') continue;
     for (const arch of ['archF', 'archR'] as const) {
       const depth = archEncroachment(actual.grid, cut.loop, arch);

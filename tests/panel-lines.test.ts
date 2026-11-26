@@ -57,7 +57,7 @@ describe('blueprint panel lines', () => {
     const pr = new Projector(buildShape(sedan, SCULPT).grid), base = defaultCuts(sedan);
     for (const id of ['door_FL', 'door_RL', 'hood']) {
       const a = r.cuts.find((c) => c.id === id)!, b = base.find((c) => c.id === id)!;
-      expect(hausdorff(dense(pr, a.loop), dense(pr, b.loop)) * 1000, id).toBeLessThan(id === 'hood' ? 15 : 20);
+      expect(hausdorff(dense(pr, a.loop), dense(pr, b.loop)) * 1000, id).toBeLessThan(id === 'hood' ? 15 : id === 'door_RL' ? 60 : 20); // door_RL: the rear edge is kept clear of the rear arch lip
     }
     // the stored doors are exactly the doors the build projects from the door curves
     const built = defaultCuts(withLines(sedan, [], true, doorCurves));
