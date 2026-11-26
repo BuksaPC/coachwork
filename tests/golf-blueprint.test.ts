@@ -4,6 +4,7 @@ import { normalizeDesign, buildCar } from '../src/core/pipeline';
 import { buildCage, KH, RING, ROW, ST } from '../src/body/cage';
 import { applyBlueprint } from '../src/body/blueprint';
 import { solveBlueprint } from '../src/body/blueprint-solve';
+import { rowBelowZ } from '../src/body/blueprint-regularize';
 import { blueprintFidelity, builtFeatures } from '../src/body/blueprint-fidelity';
 import { fitDesign } from '../src/ui/state/blueprint-ops';
 
@@ -33,8 +34,8 @@ describe('compact hatch blueprint regressions', () => {
     applyBlueprint(c, design.body.blueprint, []);
     for (const [a, b] of [[ST.fArch0, ST.fArch1], [ST.rArch0, ST.rArch1]]) {
       for (let s = a; s <= b; s++) for (let k = ROW.rocker; k <= ROW.belt; k++) {
-        const z = (r: number) => c.pos[(s * RING + r) * 3 + 2];
-        expect(z(k) - z(k - 1)).toBeGreaterThan(0.0119);
+        // rows are slanted in y: clearance is measured above the row below at the same y
+        expect(c.pos[(s * RING + k) * 3 + 2] - rowBelowZ(c.pos, s, k)).toBeGreaterThan(0.0119);
       }
     }
     expect(result.fit.offsets.length).toBe(42 * KH * 3);

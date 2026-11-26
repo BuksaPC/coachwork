@@ -3,6 +3,9 @@ import { subdivide } from './subdiv';
 import { KH, NS, RING, ROW, ST, type Cage } from './cage';
 
 export const BLUEPRINT_FAIRNESS = 40;
+const ORIENT_CAP = 0.03, OC = process.env.OC === '0' ? 0 : 1;
+/** Successive over-relaxation factor of the fairness solve (plain Gauss-Seidel is 1). */
+const OMEGA = 1.4;
 /** Smallest smooth-panel bend; intentional creases, wheel wells and cap boundaries are exempt. */
 export const MIN_PANEL_RADIUS = 0.05;
 export const bandFalloff = (t: number) => Math.abs(t) >= 1 ? 0 : (1 - t * t) ** 2;
@@ -34,20 +37,23 @@ export function fairSystem(weights: Float32Array, cage: Cage, fairness = BLUEPRI
   for (let i = 0; i < n; i++) start[i + 1] = start[i] + matrix[i].size;
   const col = new Int32Array(start[n]), val = new Float64Array(start[n]);
   for (let i = 0; i < n; i++) { let o = start[i]; for (const [j, a] of matrix[i]) { col[o] = j; val[o++] = a; } }
+  // Each pass of the fit re-solves with a slightly corrected right-hand side: start from the previous answer.
+  const last = new Float64Array(n);
   return {
     solve(want) {
-      const d = new Float64Array(n);
+      const d = new Float64Array(last);
       for (let it = 0; it < 1000; it++) {
         let moved = 0;
         for (let i = 0; i < n; i++) {
           let b = data[i] * want[i];
           for (let o = start[i]; o < start[i + 1]; o++) b -= val[o] * d[col[o]];
-          const v = b / diag[i], m = Math.abs(v - d[i]);
+          const v = d[i] + OMEGA * (b / diag[i] - d[i]), m = Math.abs(v - d[i]);
           if (m > moved) moved = m;
           d[i] = v;
         }
         if (moved < 2e-7) break;
       }
+      last.set(d);
       return d;
     }
   };
@@ -67,6 +73,24 @@ export function projectPanelBend(pos: Float64Array, a: number, b: number, c: num
   const max = Math.sqrt(MIN_PANEL_RADIUS ** 2 - (l * (Math.min(0.98, Math.max(0.02, t)) - 0.5)) ** 2)
       - Math.sqrt(MIN_PANEL_RADIUS ** 2 - (l / 2) ** 2);
   if (h > max) for (let d = 0; d < 3; d++) pos[b + d] = foot[d] + delta[d] * max / h;
+}
+
+/**
+ * Height of the row below (k - 1) at the y of node (s, k). The cage rows are slanted in y (upper rows sit further back), so
+ * "row k is above row k - 1" must be judged at the same y, not at the same station: a wheel-arch row lifted at one station
+ * crosses the next row diagonally otherwise and folds the flank. Falls back to the same station without a bracket.
+ */
+export function rowBelowZ(pos: ArrayLike<number>, s: number, k: number): number {
+  const p = (t: number, r: number, c: number) => (t * RING + r) * 3 + c;
+  const yb = pos[p(s, k, 1)];
+  let found = false, z = -Infinity;
+  for (let t = Math.max(3, s - 6); t < Math.min(NS - 4, s + 6); t++) { // cap stations are faces, not flank rows
+    const y0 = pos[p(t, k - 1, 1)], y1 = pos[p(t + 1, k - 1, 1)];
+    if (y1 - y0 < 1e-9 || yb < y0 || yb > y1) continue;
+    found = true;
+    z = Math.max(z, pos[p(t, k - 1, 2)] + (pos[p(t + 1, k - 1, 2)] - pos[p(t, k - 1, 2)]) * (yb - y0) / (y1 - y0));
+  }
+  return found ? z : pos[p(s, k - 1, 2)];
 }
 
 /** Exact projection of a half-cage onto the feasible set, mirrored afterwards (also repairs old saved fits). */
@@ -91,7 +115,22 @@ export function constrainBlueprint(cage: Cage, pos: Float64Array): void {
       for (let k = ROW.rocker; s >= 3 && s < NS - 3 && k <= ROW.belt; k++) {
         const a = p(s, k - 1, 2), b = p(s, k, 2);
         const gap = Math.min(0.012, Math.max(0, cage.pos[b] - cage.pos[a]));
-        if (pos[b] < pos[a] + gap) pos[b] = pos[a] + gap;
+        const lower = rowBelowZ(pos, s, k);
+        if (pos[b] < lower + gap) pos[b] = lower + gap;
+        // Cell orientation (what the fold test sees): the row also has to clear the line the row below climbs along towards the
+        // next station, over the y distance between the two rows; the mirrored side of the same cell measures the upper row's
+        // own slope instead. Bounded so a steep arch edge cannot ratchet the rows up.
+        if (OC > 0 && k > ROW.rocker && s + 1 < NS) {
+          const dyk = pos[b - 1] - pos[a - 1], dys = pos[p(s + 1, k - 1, 1)] - pos[a - 1], dysUp = pos[p(s + 1, k, 1)] - pos[b - 1];
+          if (dyk > 0 && dys > 1e-6) {
+            const slope = (pos[p(s + 1, k - 1, 2)] - pos[a]) / dys;
+            if (slope > 0) pos[b] = Math.max(pos[b], pos[a] + Math.min(ORIENT_CAP, slope * dyk));
+          }
+          if (dyk > 0 && dysUp > 1e-6) {
+            const r = dyk / dysUp;
+            pos[b] = Math.max(pos[b], Math.min((pos[a] + r * pos[p(s + 1, k, 2)]) / (1 + r), pos[a] + ORIENT_CAP));
+          }
+        }
       }
       // Preserve each reference section's x ordering (including its intentional maximum-width row), not an
       // assumption that every row up to the roof grows wider. Pair projection preserves the local mean.

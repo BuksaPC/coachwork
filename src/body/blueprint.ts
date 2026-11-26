@@ -385,11 +385,21 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
   const baseCo = (s: number, k: number, c: number) => rest ? at1(rest, s, k, c) : co(s, k, c);
   // Tensor-product compact C1 support: every target carries its cross-section neighbours and nearby stations.
   // Distances use the undeformed cage, so the band cannot shrink as the solver converges.
+  // Rows governed by their own height outline: a band from one outline must not drag the rows beyond the next one
+  // (the shoulder's shift would otherwise pull the glass base below the beltline, folding the belt over).
+  const heightRows: number[] = [];
+  for (const c of curves) {
+    const def = curveDef(c.id), r = c.row ?? def?.row;
+    if (def && def.kind === 'outline' && def.axis === 'z' && r !== undefined && r >= 0 && r < KH && c.points.length >= 2) heightRows.push(r);
+  }
   const band = (s: number, row: number, dx: number | null, dz: number | null, section = false) => {
+    let lo = -1, hi = KH;
+    if (dz !== null && !section) for (const r of heightRows) { if (r < row && r > lo) lo = r; if (r > row && r < hi) hi = r; }
     for (let ss = Math.max(0, s - 3); ss <= Math.min(NS - 1, s + 3); ss++) {
       const along = bandFalloff((ss - s) / 3.5);
       for (let k = 0; k < KH; k++) {
         if (ss === s && k === row) continue;
+        if ((k <= lo || k >= hi) && ss >= ST.fArch0) continue; // (the nose cap keeps its full band: bumper seams sit there)
         const a = (s * RING + row) * 3, b = (s * RING + k) * 3;
         const dist = Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]);
         const cross = section ? (k === row ? 1 : 0) : bandFalloff(dist / 1.5);

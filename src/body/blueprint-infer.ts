@@ -4,7 +4,7 @@ import { bodyParamDefs } from './params';
 import { sampleCurve } from './blueprint';
 import { cabinValuesFromCurves } from './blueprint-features';
 import { tireDims } from '../core/wheels';
-import { ROW } from './cage';
+import { ROW, RING, buildCage } from './cage';
 
 export interface InferredSetting { id: string; value: string | number | boolean; source: string; approximate?: boolean }
 export interface GlobalInference { design: CarDesign; values: Values; wheels: Values; inferred: InferredSetting[]; warnings: string[] }
@@ -36,9 +36,9 @@ export function drawnTail(d: CarDesign): string | undefined {
   return last.h - low.h > 0.27 && Math.abs(last.v - low.v) < 0.2 ? 'notchback' : 'hatch';
 }
 
-/** Drawing tolerance for the floor height: nearer than this keeps the current ride height. */
+
+/** Drawing tolerance for the floor height: nearer than this keeps the current ride height (a drawn floor is only that good). */
 const RIDE_TOLERANCE = 0.035;
-const END_TOLERANCE = 0.1;
 
 export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
   const cs = input.body.blueprint?.curves ?? [], curve = (id: string) => cs.find(c => c.id === id);
@@ -66,11 +66,15 @@ export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
     [yf, yr] = span(top, 'h');
     // The profile follows the upper skin; plan end caps provide true overall bounds when they are drawn.
     if (plan) { const [a, b] = span(plan, 'v'); yf = Math.min(yf, a); yr = Math.max(yr, b); }
-    if (plan && plan.points[plan.points.length - 1].h > 0.1) warnings.push('Plan tail is not closed: rear overhang and tail plan shape are estimates from the upper profile.');
+    if (plan && plan.points[plan.points.length - 1].h > 0.1) {
+      warnings.push('Plan tail is not closed: rear overhang and tail plan shape are estimates from the upper profile.');
+      // The profile ends where the deck edge starts to roll over: the tail extends past it by that edge radius.
+      yr += 0.9 * Number(input.body.values['details.edgeTopRear']);
+    }
     // The rear end is the least certain bound (an unclosed plan tail is only an estimate): a length within a decimetre
     // of the current one is kept, so re-fitting a tuned car does not slide its rear panel lines.
     const cur = Number(input.body.values['size.length']), est = yr - yf + 0.04;
-    put('size.length', Number.isFinite(cur) && Math.abs(est - cur) <= END_TOLERANCE ? cur : est, 'profile/plan longitudinal bounds', true);
+    put('size.length', est, 'profile/plan longitudinal bounds', true);
     put('size.frontOverhang', -yf - wb / 2 + 0.02, 'front bound and front arch', true);
     inferred.push({ id: 'size.rearOverhang', value: Math.round((yr - wb / 2 + 0.02) * 1e5) / 1e5, source: 'rear bound and rear arch', approximate: true });
   }
@@ -132,6 +136,9 @@ export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
         const edge = top.points[top.points.length - 1];
         put('rear.tailHeight', (edge.v - floor) * 0.65, 'tail tip below deck edge', true);
         put('rear.faceLean', Math.atan2(Math.max(0, yr - edge.h), Math.max(0.1, edge.v - floor - Number(values['rear.tailHeight']))) * 180 / Math.PI, 'profile trailing edge versus plan tail tip', true);
+        // Below the tail tip the face tucks back (chin) as far as the drawn sill end does.
+        const tip = floor + Number(values['rear.tailHeight']), end = sill?.points[sill.points.length - 1];
+        if (end && end.v < tip - 0.03) put('rear.chin', Math.atan(Math.max(0, yr - end.h) / (tip - end.v)) * 180 / Math.PI, 'drawn sill end behind the tail tip', true);
       }
     }
   }
@@ -142,10 +149,39 @@ export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
   const tail = drawnTail(input);
   if (tail) put('rear.tailType', tail, 'rear glass and profile landing', true);
   if (plan && width && yf !== undefined && yr !== undefined) {
-    // Sample inside the end caps, not their centreline closures (which would falsely imply 100% taper).
-    const f = at(plan, yf + 0.25, true), r = at(plan, yr - 0.25, true);
-    if (f !== undefined) put('nose.planTaper', 1 - f / (width / 2), 'plan front quarter-metre width', true);
-    if (r !== undefined) put('rear.taper', 1 - r / (width / 2), 'plan rear quarter-metre width', true);
+    // Corner radius: where the drawn half-width has recovered to the width a little further in (circular corner).
+    const corners: Record<number, number> = { 1: 0.15, [-1]: 0.15 };
+    const tailDrawn = plan.points[plan.points.length - 1].h <= 0.1;
+    for (const [id, end, dir] of [['details.cornerFront', yf, 1], ['details.cornerRear', yr, -1]] as const) {
+      if (dir < 0 && !tailDrawn) continue;
+      const ref = at(plan, end + dir * 0.6, true);
+      if (ref === undefined) continue;
+      let d = 0.02;
+      for (; d < 0.6; d += 0.01) { const w = at(plan, end + dir * d, true); if (w !== undefined && w >= 0.8 * ref) break; }
+      corners[dir] = d; put(id, d, 'plan corner radius (width recovers over the end)', true);
+    }
+    // The cage narrows the plan by taper * ((L - d) / L)^2 over the last L metres: fit taper and L together to the drawn
+    // half-width profile (skipping the corner radius at the very end) rather than trusting one sample.
+    const fitTaper = (end: number, dir: 1 | -1) => {
+      const d0 = Math.max(0.15, corners[dir]);
+      let best: { L: number; t: number; err: number } | undefined;
+      for (let L = 0.3; L <= 1.6001; L += 0.05) {
+        let sqq = 0, srq = 0, srr = 0;
+        for (let d = d0; d <= L + 0.4; d += 0.05) {
+          const w = at(plan, end + dir * d, true);
+          if (w === undefined) continue;
+          const r = 1 - w / (width / 2), q = d >= L ? 0 : ((L - d) / L) ** 2;
+          sqq += q * q; srq += r * q; srr += r * r;
+        }
+        const t = clamp(sqq > 0 ? srq / sqq : 0, 0, 0.5), err = srr - 2 * t * srq + t * t * sqq;
+        if (!best || err < best.err - 1e-6) best = { L, t, err };
+      }
+      return best;
+    };
+    const fn = fitTaper(yf, 1), fr = fitTaper(yr, -1);
+    if (fn) { put('nose.planTaper', fn.t, 'plan front half-width profile', true); put('nose.length', fn.L, 'plan front taper length', true); }
+    // An untraced tail (plan not closed) says nothing about the rear taper or corner: leave those at the cage defaults.
+    if (fr && tailDrawn) { put('rear.taper', fr.t, 'plan rear half-width profile', true); put('rear.tailLength', fr.L, 'plan rear taper length', true); }
     for (const [id, end, direction] of [['nose.planRoundness', yf, 1], ['rear.planRoundness', yr, -1]] as const) {
       const near = plan.points.filter(p => p.h > width * 0.3 && p.h < width * 0.48 && direction * (p.v - end) < 0.6);
       if (near.length) put(id, Math.min(...near.map(p => Math.abs(p.v - end))), 'plan face-to-corner setback', true);
@@ -165,6 +201,29 @@ export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
     }
   }
   let design: CarDesign = { ...input, wheels: { ...input.wheels, ...wheels }, body: { ...input.body, blueprint, values: { ...input.body.values, ...values } } };
+  // The lip-row sill is not fitted on the end caps (the underside rise shapes it there), so the rise sliders must
+  // come from the drawn sill ends: the lip row's height is linear in each slider, solved from two cage builds.
+  const sillRow = blueprint?.curves.find(c => c.id === 'sill')?.row;
+  if (sill && sillRow === ROW.lip) {
+    const base = { ...design.body.values, ...values };
+    const z0 = buildCage({ ...base, 'under.frontLip': 0, 'under.rearLip': 0 }, design.wheels);
+    const z1 = buildCage({ ...base, 'under.frontLip': 0.3, 'under.rearLip': 0.3 }, design.wheels);
+    // Without a lower-face rake the nose cap collapses its lower rows onto the tip plane, far above a drawn low sill.
+    const c0 = (z0.pos[(0 * RING + ROW.lip) * 3 + 2]), drawn0 = sill.points[0].v;
+    if (drawn0 !== undefined && drawn0 < c0 - 0.03 && yf !== undefined) {
+      // A full restore needs a 15 degree rake, whose tuck adds to the chin: the drawn sill end (y0, drawn0) sits
+      // (zTip - drawn0) * tan(chin) + (bumper line - drawn0) * tan(15) behind the nose tip.
+      put('nose.lowerFaceRake', 15, 'drawn sill below the nose tip plane', true);
+      const tuck = Math.max(0, Number(base['size.rideHeight']) + Number(base['nose.bumperHeight']) - drawn0) * Math.tan(15 * Math.PI / 180);
+      put('nose.chin', Math.atan(Math.max(0, sill.points[0].h - yf - tuck) / (c0 - drawn0)) * 180 / Math.PI, 'drawn sill end behind the nose tip', true);
+    }
+    for (const [id, s] of [['under.frontLip', 4], ['under.rearLip', 37]] as const) {
+      const i = (s * RING + ROW.lip) * 3, y = z0.pos[i + 1], drawn = at(sill, y);
+      const dz = (z1.pos[i + 2] - z0.pos[i + 2]) / 0.3;
+      if (drawn !== undefined && dz > 0.1) put(id, Math.max(0, (drawn - z0.pos[i + 2]) / dz), 'drawn sill end height at the lip row', true);
+    }
+    design = { ...design, body: { ...design.body, values: { ...design.body.values, ...values } } };
+  }
   // Reuse the existing bracketed pin solver AFTER dimensions/heights/tail have been established.
   const cabin = cabinValuesFromCurves(design);
   for (const [id, v] of Object.entries(cabin)) put(id, v, 'windscreen/rear glass cabin pins');
