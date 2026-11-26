@@ -3,6 +3,8 @@ import { subdivide } from './subdiv';
 import { KH, NS, RING, ROW, ST, type Cage } from './cage';
 
 export const BLUEPRINT_FAIRNESS = 40;
+/** Successive over-relaxation factor of the fairness solve (plain Gauss-Seidel is 1). */
+const OMEGA = 1.4;
 /** Smallest smooth-panel bend; intentional creases, wheel wells and cap boundaries are exempt. */
 export const MIN_PANEL_RADIUS = 0.05;
 export const bandFalloff = (t: number) => Math.abs(t) >= 1 ? 0 : (1 - t * t) ** 2;
@@ -34,20 +36,23 @@ export function fairSystem(weights: Float32Array, cage: Cage, fairness = BLUEPRI
   for (let i = 0; i < n; i++) start[i + 1] = start[i] + matrix[i].size;
   const col = new Int32Array(start[n]), val = new Float64Array(start[n]);
   for (let i = 0; i < n; i++) { let o = start[i]; for (const [j, a] of matrix[i]) { col[o] = j; val[o++] = a; } }
+  // Each pass of the fit re-solves with a slightly corrected right-hand side: start from the previous answer.
+  const last = new Float64Array(n);
   return {
     solve(want) {
-      const d = new Float64Array(n);
+      const d = new Float64Array(last);
       for (let it = 0; it < 1000; it++) {
         let moved = 0;
         for (let i = 0; i < n; i++) {
           let b = data[i] * want[i];
           for (let o = start[i]; o < start[i + 1]; o++) b -= val[o] * d[col[o]];
-          const v = b / diag[i], m = Math.abs(v - d[i]);
+          const v = d[i] + OMEGA * (b / diag[i] - d[i]), m = Math.abs(v - d[i]);
           if (m > moved) moved = m;
           d[i] = v;
         }
         if (moved < 2e-7) break;
       }
+      last.set(d);
       return d;
     }
   };
@@ -91,7 +96,18 @@ export function constrainBlueprint(cage: Cage, pos: Float64Array): void {
       for (let k = ROW.rocker; s >= 3 && s < NS - 3 && k <= ROW.belt; k++) {
         const a = p(s, k - 1, 2), b = p(s, k, 2);
         const gap = Math.min(0.012, Math.max(0, cage.pos[b] - cage.pos[a]));
-        if (pos[b] < pos[a] + gap) pos[b] = pos[a] + gap;
+        // The rows are slanted in y (upper rows sit further back), so "above" means above the row below at the same y, not at
+        // the same station: a lifted wheel-arch row must not cross the next row diagonally (that spike folds the rear quarter).
+        const yb = pos[b - 1];
+        let found = false;
+        for (let t = Math.max(0, s - 6); t < Math.min(NS - 1, s + 6); t++) {
+          const y0 = pos[p(t, k - 1, 1)], y1 = pos[p(t + 1, k - 1, 1)];
+          if (y1 - y0 < 1e-9 || yb < y0 || yb > y1) continue;
+          const z = pos[p(t, k - 1, 2)] + (pos[p(t + 1, k - 1, 2)] - pos[p(t, k - 1, 2)]) * (yb - y0) / (y1 - y0);
+          found = true;
+          if (pos[b] < z + gap) pos[b] = z + gap;
+        }
+        if (!found && pos[b] < pos[a] + gap) pos[b] = pos[a] + gap;
       }
       // Preserve each reference section's x ordering (including its intentional maximum-width row), not an
       // assumption that every row up to the roof grows wider. Pair projection preserves the local mean.

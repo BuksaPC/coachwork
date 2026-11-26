@@ -485,16 +485,27 @@ export function fitArchLips(cage: Cage, bp: BodyBlueprint, offsets: number[], st
         // the lip and the liner top follow the drawn lip; the liner bottom (on the floor) only slides along y
         for (const k of lipRows) { add(s, k, 1, ey * 0.9); if (k !== ROW.floorEdge) add(s, k, 2, ez * 0.9); }
       }
-      // Fitting the lip can lift the rocker through the character row. Use the
-      // UPDATED offsets, not the pre-correction positions, to order the whole band.
+      // Fitting the lip can lift the rocker through the character row. Use the UPDATED offsets, not the pre-correction
+      // positions, to order the whole band. The cage rows are slanted in y (upper rows sit further back), so "above"
+      // means above the row below at the SAME y, not at the same station: ordering per station lets a lifted rocker
+      // cross the character row diagonally and fold the flank (rear quarter fold).
+      const yAt = (s: number, k: number) => cage.pos[(s * RING + k) * 3 + 1] + offsets[(s * KH + k) * 3 + 1] * strength;
       const zAt = (s: number, k: number) => cage.pos[(s * RING + k) * 3 + 2] + offsets[(s * KH + k) * 3 + 2] * strength;
-      for (let s = a.s0; s <= a.s1; s++) {
-        let z = zAt(s, ROW.lip);
-        for (let k: number = ROW.rocker; k <= ROW.belt; k++) {
-          const target = Math.max(zAt(s, k), z + (k === ROW.rocker ? 0.02 : 0.012));
-          add(s, k, 2, target - zAt(s, k));
-          z = target;
+      const lo = Math.max(0, a.s0 - 5), hi = Math.min(NS - 1, a.s1 + 5);
+      const below = (k: number, y: number): number => {
+        let best = -Infinity;
+        for (let t = lo; t < hi; t++) {
+          const y0 = yAt(t, k - 1), y1 = yAt(t + 1, k - 1);
+          if (y < Math.min(y0, y1) - 1e-9 || y > Math.max(y0, y1) + 1e-9) continue;
+          const u = Math.abs(y1 - y0) < 1e-9 ? 0 : (y - y0) / (y1 - y0);
+          best = Math.max(best, zAt(t, k - 1) + (zAt(t + 1, k - 1) - zAt(t, k - 1)) * u);
         }
+        return best;
+      };
+      for (let k: number = ROW.rocker; k <= ROW.belt; k++) for (let st = lo; st <= hi; st++) {
+        const lower = st >= a.s0 && st <= a.s1 && k === ROW.rocker ? zAt(st, ROW.lip) : -Infinity;
+        const need = Math.max(lower, below(k, yAt(st, k))) + (k === ROW.rocker ? 0.02 : 0.012);
+        if (need > zAt(st, k)) add(st, k, 2, need - zAt(st, k));
       }
       for (const [sup, end, dir] of [[a.s0 - 1, a.s0, -1], [a.s1 + 1, a.s1, 1]] as const) {
         const yEnd = pos[(end * RING + ROW.lip) * 3 + 1], ySup = pos[(sup * RING + ROW.lip) * 3 + 1];
