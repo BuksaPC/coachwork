@@ -597,5 +597,5 @@ export function normalizeBlueprint(input: unknown): BodyBlueprint | undefined {
   const panelLines: BlueprintCurve[] = rawLines.filter((c): c is BlueprintCurve =>
     !!c && typeof c.id === 'string' && !!panelLineDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
   ).map((c) => ({ id: c.id, view: panelLineDef(c.id)!.view, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}) })), ...(c.visible === false ? { visible: false } : {}) }));
-  return { enabled: b.enabled === true, curves, ...(typeof b.inferGlobals === 'boolean' ? { inferGlobals: b.inferGlobals } : {}), ...(fit ? { fit } : {}), ...(b.live ? { live: true } : {}), ...(panelLines.length ? { panelLines } : {}) };
+  return { enabled: b.enabled === true, curves, ...(typeof b.inferGlobals === 'boolean' ? { inferGlobals: b.inferGlobals } : {}), ...(fit ? { fit } : {}), ...(b.live ? { live: true } : {}), ...(b.detail === true ? { detail: true } : {}), ...(panelLines.length ? { panelLines } : {}) };
 }

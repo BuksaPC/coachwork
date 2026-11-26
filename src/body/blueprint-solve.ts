@@ -11,6 +11,7 @@ import { buildCage } from './cage';
 import { inferBlueprintGlobals, type InferredSetting } from './blueprint-infer';
 import { constrainOffsets } from './blueprint-regularize';
 import { blueprintCreases } from './blueprint-resolution';
+import { cleanPass } from './blueprint-clean';
 import { linesToCuts } from './panel-lines';
 
 export interface BlueprintSolveResult extends BlueprintFitResult {
@@ -65,6 +66,9 @@ export function solveBlueprint(design: CarDesign, floors: PackageFloor[] | ((des
   };
   const archResidual = fitArchLips(cage, fittedBp, offsets, r.fit.strength, applyConstrained);
   constrainOffsets(cage, offsets, r.fit.strength);
+  // Clean base body first: smooth locally wherever the defect checker still finds a dent, crease, fold or intersection.
+  const clean = quick ? null : cleanPass({ ...d1, body: { ...d1.body, blueprint: fittedBp } }, cage, offsets, r.fit.strength);
+  if (clean) r.warnings.push(...clean.warnings);
   const fit = { ...r.fit, offsets };
   let solved = { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, fit } } };
   // Saved cut UVs belong to the previous surface: reproject the drawn seams after the surface changes.

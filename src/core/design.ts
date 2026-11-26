@@ -254,6 +254,8 @@ export interface BodyBlueprint {
   fit?: BlueprintFit;
   /** Refit while handles are dragged. */
   live?: boolean;
+  /** Sub-cage detail layer (matches small traced detail, can add dents). Off by default: the Blueprint fit gives a clean base body. */
+  detail?: boolean;
   /**
    * Panel-line curves (src/body/panel-lines.ts): door / bonnet / boot / bumper seams drawn in the views. Same shape as
    * `curves` but never read by the fit; "Apply panel lines" projects them onto the body into `design.body.cuts`.

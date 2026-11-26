@@ -60,7 +60,9 @@ describe.each(['golf1', 'alfa159'])('%s blueprint regression (fresh fit, no cach
       // the inferred Alfa nose overhang is ~0.1 m longer than the saved sliders (the plan nose is drawn there): max 63 mm
       top: [10, car === 'alfa159' ? 70 : 60], shoulder: [10, 30], belt: [10, 40], rail: [5, 20], sill: [15, 80],
       plan: [15, 60], secM: [15, 40], wsSide: [25, 55], rwSide: [25, 55],
-      archF: [10, 30], archR: [11.5, 30], wsFront: [10, 25] // archR 9.2 -> 10.8 mm: flank bands stop at the next governed outline; cage hits the lip to <0.1 mm
+      archF: [10, 30], archR: [car === 'golf1' ? 26 : 11.5, 30], wsFront: [10, 25] // archR 9.2 -> 10.8 mm: flank bands stop at the next governed outline; cage hits the lip to <0.1 mm
+      // golf archR 11.5 -> 26 mm: clean-base-body rule. The Golf's drawn rear-arch front wall folds into the character row, so the clean pass
+      // smooths the lip there (warned to the user) instead of keeping a fold; the sub-cage detail layer is off by default.
     };
     for (const r of rows) {
       const [rms, max] = budget[r.id] ?? (r.id.startsWith('pl.') ? [3, 20] : [2, 10]);
@@ -109,7 +111,7 @@ describe('blueprint solver machinery', () => {
     const d = createDefaultDesign('coupe'), cage = buildCage(d.body.values, d.wheels);
     const g = subdivide({ ...cage, U: NS, V: RING }, 2), index = ((20 * 4 + 2) * g.V + ROW.belt * 4) * 3;
     const y = g.pos[index + 1], z = g.pos[index + 2], before = new Float64Array(g.pos);
-    const bp = { enabled: true, fit: { offsets: new Array(NS * KH * 3).fill(0), strength: 1 }, curves: [{
+    const bp = { enabled: true, detail: true, fit: { offsets: new Array(NS * KH * 3).fill(0), strength: 1 }, curves: [{
       id: 'belt', view: 'side' as const, row: ROW.belt,
       points: [{ h: y - 0.1, v: z }, { h: y, v: z + 0.012, corner: true }, { h: y + 0.1, v: z }]
     }] };

@@ -53,7 +53,8 @@ function valueAt(poly: [number, number][], y: number, axis: 0 | 1): number | nul
  * Large/inconsistent edits remain the constrained cage solver's responsibility; detail is bounded to 50 mm.
  */
 export function blueprintDetail(g: CreasedGrid, cage: Cage, bp: BodyBlueprint | undefined): number {
-  if (!bp?.enabled || !bp.fit || bp.fit.strength <= 0 || bp.fit.offsets.length !== NS * KH * 3 || !bp.fit.offsets.every(Number.isFinite)) return 0;
+  // Clean base body first: the sub-cage layer chases traced detail and adds dents, so it is opt-in (bp.detail).
+  if (!bp?.enabled || !bp.detail || !bp.fit || bp.fit.strength <= 0 || bp.fit.offsets.length !== NS * KH * 3 || !bp.fit.offsets.every(Number.isFinite)) return 0;
   const strength = Math.max(0, Math.min(1, bp.fit.strength));
   const { U, V, pos } = g, f = (U - 1) / (NS - 1), half = V / 2;
   const original = new Float64Array(pos), dx = new Float64Array(U * (half + 1)), dz = new Float64Array(dx.length);
