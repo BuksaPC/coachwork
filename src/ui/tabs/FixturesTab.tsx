@@ -11,6 +11,7 @@ import { buildStore, designStore, notify, service, ui } from '../state/app';
 import { variantThumbnail } from '../viewport/thumbnails';
 import { duplicateFixture, removeFixture, removeFixturesWhere, withFixture } from '../state/design-ops';
 import { useStore } from '../state/store';
+import { OpeningsBar } from './OpeningsBar';
 
 function Slider({ label, value, min, max, step, unit, onChange, scale = 1, id }: { label: string; value: number; min: number; max: number; step: number; unit: string; onChange(v: number): void; scale?: number; id: string }) {
   return (
@@ -135,6 +136,7 @@ export function FixturesTab() {
 
   return (
     <div class="stack" data-testid="fixtures-tab">
+      <OpeningsBar />
       <h3 class="sub">Install fixtures</h3>
       {cats.length === 0 ? (
         <div class="empty" data-testid="fixtures-empty">No fixtures are available to install yet. The parts catalogue is empty.</div>

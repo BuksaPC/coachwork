@@ -27,6 +27,8 @@ describe('opening outlines drive fixtures', () => {
       const r = addDrawnLine(d, id, pts.map((p) => ({ h: view === 'rear' ? -p.h : p.h, v: p.v })), view);
       expect(r.error).toBeUndefined(); d = r.design;
     }
+    expect(d.fixtures.length).toBe(0); // drawing outlines in Blueprint installs nothing
+    d = syncOpenings(d).design; // the Fixtures tab places them
     const head = d.fixtures.find((f) => f.link === 'opHeadF')!, plate = d.fixtures.find((f) => f.link === 'opPlateR')!;
     expect(head.type).toBe('headlight'); expect(head.values.style).toBe('round'); expect(head.mirror).toBe(true);
     expect(head.anchor.u).toBeLessThan(0.5); expect(plate.anchor.u).toBeGreaterThan(0.5);
@@ -39,7 +41,7 @@ describe('opening outlines drive fixtures', () => {
     // editing the outline moves the fixture; idempotent otherwise
     const again = syncOpenings(d);
     expect(JSON.stringify(again.design.fixtures)).toBe(JSON.stringify(d.fixtures));
-    const wider = addDrawnLine(d, 'opHeadF', circle(0.55, 0.65, 0.12), 'front', true).design;
+    const wider = syncOpenings(addDrawnLine(d, 'opHeadF', circle(0.55, 0.65, 0.12), 'front', true).design).design;
     expect(wider.fixtures.find((f) => f.link === 'opHeadF')!.values.width as number).toBeGreaterThan(0.22);
     expect(wider.fixtures.length).toBe(d.fixtures.length);
     const gone = deleteCurve(d, 'opHeadF');
@@ -49,7 +51,7 @@ describe('opening outlines drive fixtures', () => {
   });
   it('bumper outlines set height, width and wrap', () => {
     let d = golf(); d = { ...d, fixtures: [] };
-    d = addDrawnLine(d, 'opBumpF', rect(-0.7, 0.4, 0.7, 0.54).map((p) => ({ ...p })), 'front').design;
+    d = syncOpenings(addDrawnLine(d, 'opBumpF', rect(-0.7, 0.4, 0.7, 0.54).map((p) => ({ ...p })), 'front').design).design;
     const b = d.fixtures.find((f) => f.link === 'opBumpF')!;
     expect(b.type).toBe('bumper'); expect(b.values.height as number).toBeCloseTo(0.14, 2); expect(b.values.width as number).toBeCloseTo(1.4, 1);
     expect(b.values.wrap as number).toBeGreaterThan(0);

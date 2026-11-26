@@ -4,9 +4,6 @@ import { ALL_BLUEPRINT_CURVES as BLUEPRINT_CURVES, blueprintBounds, curveDef, in
 import type { BlueprintCurve, BlueprintHandle, ReferenceImage, ReferenceView } from '../../core/design';
 import { buildStore, designStore, notify, ui } from '../state/app';
 import { PanelLinesBar } from './PanelLinesBar';
-import { OpeningsBar } from './OpeningsBar';
-import { isOpeningId } from '../../body/blueprint-opening-defs';
-import { syncLinkedOpenings, syncOpenings } from '../../body/blueprint-openings';
 import { DASH, roleColor, roleInfo, roleStyle } from '../../body/blueprint-roles';
 import { Hint, Legend, MissingLines, RoleBox, RolePicker, Swatch } from './BlueprintRoles';
 import { addDrawnLine, allCurves, BLUEPRINT_TEMPLATES, deleteCurve, reassignRole, storedH, startFromTemplate, startFromBlank, packageFloors, clearBlueprint, fitDesign, patchBlueprint, patchCurve, setBlueprintEnabled, startFromBody } from '../state/blueprint-ops';
@@ -70,7 +67,7 @@ export function BlueprintTab() {
       const r = fitDesign(d, quick);
       if (!quick) report = r.result;
       if (r.result) msg = `Fitted ${r.result.constrained} points, worst miss ${(r.result.residual * 1000).toFixed(1)} mm${r.result.fit.strength < 0.999 ? `; eased to ${Math.round(r.result.fit.strength * 100)}% to avoid folds` : ''}.${r.result.warnings.length ? ' ' + r.result.warnings.join(' ') : ''}${Object.keys(r.result.values).length ? ` Sliders set from the drawn lines: ${Object.keys(r.result.values).join(', ')}.` : ''}`;
-      return syncLinkedOpenings(r.design);
+      return r.design;
     }, key);
     fitMs = Math.max(5, performance.now() - t0);
     if (!quick) { setInfo(msg); setInference(report); }
@@ -233,7 +230,6 @@ export function BlueprintTab() {
         {selId && !draw && <RoleBox bp={bp} selId={selId} error={roleMsg} onReassign={reassign}
           onDelete={() => { designStore.update((d) => deleteCurve(d, selId)); setSel(null); setHl(null); setRoleMsg(''); }} />}
         <PanelLinesBar />
-        <OpeningsBar />
         <Handle sel={sel} setSel={setSel} onFit={() => bp.live && doFit('bp:live')} />
       </>}
       {full && bp && <FullShell layout={fullLayout}
@@ -432,7 +428,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
   const up = () => {
     const d = drag.current;
     drag.current = null;
-    if (d?.kind === 'handle') { if (bp.live) onFit(`bp:drag:${d.id}:${d.i}`, false); designStore.endCoalesce(); if (isOpeningId(d.id)) designStore.update((x) => syncOpenings(x, [d.id]).design); }
+    if (d?.kind === 'handle') { if (bp.live) onFit(`bp:drag:${d.id}:${d.i}`, false); designStore.endCoalesce(); }
   };
   const wheel = (e: WheelEvent) => {
     e.preventDefault();

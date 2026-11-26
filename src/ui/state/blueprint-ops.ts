@@ -10,7 +10,7 @@ import type { BlueprintCurve, BodyBlueprint, CarDesign } from '../../core/design
 import { ALL_BLUEPRINT_CURVES } from '../../body/blueprint';
 import { extractPanelLines, linesToCuts } from '../../body/panel-lines';
 import { isOpeningId } from '../../body/blueprint-opening-defs';
-import { syncOpenings, unlinkOpening } from '../../body/blueprint-openings';
+import { unlinkOpening } from '../../body/blueprint-openings';
 
 const withBp = (d: CarDesign, bp: BodyBlueprint | undefined): CarDesign => {
   const { blueprint: _drop, ...body } = d.body;
@@ -208,9 +208,6 @@ const curveFor = (d: CarDesign, role: RoleInfo, points: BlueprintHandle[], visib
 };
 const ALL_STATIONS: Record<string, number | undefined> = Object.fromEntries(ALL_BLUEPRINT_CURVES.map((def) => [def.id, def.station]));
 
-/** An opening outline was drawn or changed: its fixture is created / moved / resized (blueprint-openings.ts). */
-export const syncIfOpening = (d: CarDesign, roleId: string): CarDesign => (isOpeningId(roleId) ? syncOpenings(d, [roleId]).design : d);
-
 export interface LineResult { design: CarDesign; error?: string; /** The role already had a curve and `replace` was not set. */ exists?: boolean; replaced?: boolean }
 
 /**
@@ -226,7 +223,7 @@ export function addDrawnLine(d: CarDesign, roleId: string, planePoints: Blueprin
   if (had && !replace) return { design: d, exists: true, error: `${role.short} is already drawn.` };
   const n = normalizeLine(role, planePoints.map((p) => ({ ...p, h: storedH(view, p.h) })));
   if (!n.points) return { design: d, error: n.error };
-  return { design: syncIfOpening(putCurve(d, role, curveFor(d, role, n.points, had?.visible !== false)), role.id), replaced: !!had };
+  return { design: putCurve(d, role, curveFor(d, role, n.points, had?.visible !== false)), replaced: !!had };
 }
 
 /**
@@ -245,7 +242,7 @@ export function reassignRole(d: CarDesign, curveId: string, roleId: string, repl
   if (had && !replace) return { design: d, exists: true, error: `${to.short} is already drawn.` };
   const n = normalizeLine(to, cur.points);
   if (!n.points) return { design: d, error: n.error };
-  return { design: syncIfOpening(putCurve(d, to, curveFor(d, to, n.points, cur.visible !== false), from.id), to.id), replaced: !!had };
+  return { design: putCurve(d, to, curveFor(d, to, n.points, cur.visible !== false), from.id), replaced: !!had };
 }
 
 /** Removes a drawn line. */

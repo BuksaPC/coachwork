@@ -1,6 +1,6 @@
 /**
  * "Openings" line roles of the Blueprint editor: outlines of lamps, grille, plates, intake, fog lamps, side indicators,
- * exhaust tips and bumpers. Each outline drives the matching fixture (blueprint-openings.ts). Pure data, no runtime imports,
+ * exhaust tips and bumpers. Outlines are body guides in the Blueprint tab; the Fixtures tab places the matching fixtures from them (blueprint-openings.ts). Pure data, no runtime imports,
  * so the role registry, the curve list and the overlay can share it without import cycles.
  *
  * Handle coordinates follow the other loops: front (x, z), rear (world x, z), side (y, z). Pair roles are drawn on ONE
