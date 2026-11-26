@@ -7,6 +7,7 @@
 import type { CarDesign } from '../core/design';
 import { blueprintDefects } from './blueprint-defects';
 import { KH, NS, RING, ROW, ringIndex, type Cage } from './cage';
+import { easeRowsOverArches } from './blueprint-features';
 import { bandFalloff, constrainOffsets } from './blueprint-regularize';
 
 const MAX_ROUNDS = 8;
@@ -17,6 +18,7 @@ export function cleanPass(design: CarDesign, cage: Cage, offsets: number[], stre
   const withFit = () => ({ ...design, body: { ...design.body, blueprint: { ...bp, enabled: true, fit: { offsets, strength } } } });
   const moved = new Map<string, { mm: number; area: string }>();
   const original = offsets.slice();
+  let eased = false;
   let remaining = 0, rounds = 0, best = Infinity, bestOffsets = offsets.slice(), stale = 0;
   for (; rounds < MAX_ROUNDS; rounds++) {
     const report = blueprintDefects(withFit());
@@ -24,6 +26,11 @@ export function cleanPass(design: CarDesign, cage: Cage, offsets: number[], stre
     // keep the cleanest state seen; give up when two rounds in a row bring no improvement (the drawing asks for the defect)
     if (remaining < best) { best = remaining; bestOffsets = offsets.slice(); stale = 0; } else if (++stale >= 2) break;
     if (!remaining) break;
+    // A defect on the arch flank: let the character / rocker rows yield over the arch first (the lip stays on the drawing)
+    if (!eased && report.defects.some((d) => /arch/.test(d.area))) {
+      eased = true; easeRowsOverArches(cage, offsets, strength); constrainOffsets(cage, offsets, strength, false);
+      stale = 0; continue;
+    }
     const at = (s: number, k: number, c: number) => cage.pos[(s * RING + ringIndex(k, 1)) * 3 + c] + offsets[(s * KH + k) * 3 + c] * strength;
     const smoothed = offsets.slice();
     for (const d of report.defects) {
@@ -62,6 +69,7 @@ export function cleanPass(design: CarDesign, cage: Cage, offsets: number[], stre
   const areas = new Map<string, number>();
   for (const m of moved.values()) areas.set(m.area, Math.max(areas.get(m.area) ?? 0, m.mm));
   const warnings = [...areas].map(([area, mm]) => `Kept clean: the fit around the ${area} was smoothed (up to ${mm.toFixed(0)} mm off the drawn curves) to avoid a dent, crease or fold.`);
+  if (eased) warnings.push('Kept clean: the character line was blended into a wheel arch (it sat within centimetres of the lip).');
   if (remaining) warnings.push(`${remaining} surface defect${remaining === 1 ? '' : 's'} could not be removed automatically; see the defect report.`);
   return { rounds, remaining, warnings };
 }

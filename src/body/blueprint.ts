@@ -45,6 +45,7 @@ export const BLUEPRINT_CURVES: BlueprintCurveDef[] = [
 /** Cage curves plus the feature curves (windows, windscreen, doors, arch lips). */
 export const ALL_BLUEPRINT_CURVES: BlueprintCurveDef[] = [...BLUEPRINT_CURVES, ...FEATURE_CURVES];
 export const curveDef = (id: string): BlueprintCurveDef | PanelLineDef | undefined => ALL_BLUEPRINT_CURVES.find((c) => c.id === id) ?? panelLineDef(id);
+const STEEP_WALL = 4, FLOOR_RAMP = 1;
 const cageCurve = (d: BlueprintCurveDef | undefined) => d?.kind === 'outline' || d?.kind === 'section';
 
 type P2 = [number, number];
@@ -435,8 +436,17 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
         if (v === null) continue;
         if (def.axis === 'z') {
           let z = v;
+          // On a near-vertical stretch (a cab-back wall drawn as a few centimetres of run) z(y) is ill-conditioned: a few
+          // millimetres of y error would slide the node by decimetres along the wall and collapse the rows there. Such nodes
+          // are held to the curve by distance instead (they keep their height unless they are off the wall).
+          const dz = evalAt(poly, y + 0.004, 0), dz0 = evalAt(poly, y - 0.004, 0);
+          if (dz !== null && dz0 !== null && Math.abs(dz - dz0) / 0.008 > STEEP_WALL) { const near = nearestOn(poly, [y, co(s, row, 2)]); if (near) z = near[1]; }
           // packaging floors hold the centre of the bonnet / roof (the two upper rows)
-          if (row >= ROW.roofSide) for (const f of floors) if (y >= f.y0 && y <= f.y1 && z < f.z) { z = f.z; hit?.add(f.label); }
+          if (row >= ROW.roofSide) for (const f of floors) {
+            // the floor's edges ramp off (slope-limited) instead of stepping: a stair-stepped engine top would dent the bonnet
+            const z1 = f.z - FLOOR_RAMP * Math.max(0, f.y0 - y, y - f.y1);
+            if (z < z1) { z = z1; hit?.add(f.label); }
+          }
           add(s, row, null, z);
           band(s, row, null, z - baseCo(s, row, 2));
         } else {

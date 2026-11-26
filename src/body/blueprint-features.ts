@@ -17,6 +17,7 @@ import { buildCage, KH, NS, RING, ROW, ST, type Cage } from './cage';
 import type { Region, UV } from './mesher';
 import { bodyParamDefs } from './params';
 import { subdivide } from './subdiv';
+import { bandFalloff } from './blueprint-regularize';
 
 type P2 = [number, number];
 type GridLike = { U: number; V: number; pos: Float64Array; us: Float64Array; vs: Float64Array };
@@ -24,6 +25,7 @@ export type FeatureView = 'side' | 'front' | 'rear';
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
+const EASE_ITERATIONS = 6, EASE_GAIN = 0.9, STACK = 0.8, STACK2 = 0.03;
 
 /* ------------------------------------------------------------------ sampling */
 
@@ -577,6 +579,36 @@ export function fitArchLips(cage: Cage, bp: BodyBlueprint, offsets: number[], st
     });
   }
   return worst;
+}
+
+/**
+ * The rocker and character rows are dragged up and sheared by a high arch lip (they climb over the crown within centimetres of
+ * it, and the cells between lip, rocker and character rows degenerate and fold). Used by the clean pass when such a defect
+ * remains: the ROWS yield (not the lip), faired with a smooth falloff so the character line blends into the arch.
+ * Fairs rows rocker..char (positions, then back to offsets) over an arch band; the lip rows are left exactly where they are. */
+export function easeRowsOverArches(cage: Cage, offsets: number[], strength: number): void {
+  for (const a of ARCHES) easeRowsOverArch(cage, offsets, strength, a.s0, a.s1);
+}
+
+function easeRowsOverArch(cage: Cage, offsets: number[], strength: number, s0: number, s1: number) {
+  const lo = Math.max(3, s0 - 3), hi = Math.min(NS - 4, s1 + 3);
+  const rows = [ROW.rocker, ROW.char];
+  const P = (s: number, k: number, c: number) => cage.pos[(s * RING + k) * 3 + c] + offsets[(s * KH + k) * 3 + c] * strength;
+  // Stack the rows over the lip: where the rows lean back (upper rows set behind the lip) the cells between rocker, character
+  // and lip degenerate into slivers that fold; pulling the rows' y toward the lip's y keeps the net orthogonal.
+  for (let s = lo; s <= hi; s++) {
+    const w = STACK * bandFalloff((s - (s0 + s1) / 2) / ((s1 - s0) / 2 + 3.2));
+    const yLip = P(s, ROW.lip, 1);
+    rows.forEach((k, n) => { const i = (s * KH + k) * 3 + 1; offsets[i] = r5(offsets[i] + w * (yLip + n * STACK2 - P(s, k, 1)) / Math.max(0.05, strength)); });
+  }
+  for (let it = 0; it < EASE_ITERATIONS; it++) {
+    const want = new Map<number, number>();
+    for (let s = lo; s <= hi; s++) for (const k of rows) for (const c of [1, 2]) {
+      const w = EASE_GAIN * bandFalloff((s - (s0 + s1) / 2) / ((s1 - s0) / 2 + 3.2));
+      if (w > 0) want.set((s * KH + k) * 3 + c, P(s, k, c) + w * ((P(s - 1, k, c) + P(s + 1, k, c)) / 2 - P(s, k, c)));
+    }
+    for (const [i, v] of want) { const s = Math.floor(i / 3 / KH), k = (i / 3) % KH | 0, c = i % 3; offsets[i] = r5((v - cage.pos[(s * RING + k) * 3 + c]) / Math.max(0.05, strength)); }
+  }
 }
 
 /* ------------------------------------------------------------------ extraction from a built car */
