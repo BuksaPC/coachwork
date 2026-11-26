@@ -6,7 +6,7 @@ import type { Vec3 } from '../core/mesh';
 import { buildShape, type ShapeBuild } from './build';
 import type { SurfaceGrid } from './grid';
 import { curveDef } from './blueprint';
-import { sampleAny } from './blueprint-features';
+import { sampleAny, archEncroachment, gridPoint } from './blueprint-features';
 import { computeLayout2D, Probe } from './panels';
 import { gridMetric, regionField } from './mesher';
 import { holeLoops } from './holes';
@@ -217,5 +217,19 @@ export function blueprintDefects(design: CarDesign, sb?: ShapeBuild): DefectRepo
     if (row < 5.5 && ((station >= 4.5 && station <= 13.5) || (station >= 27.5 && station <= 36.5))) return false;
     return true;
   };
-  return inspectSurface(actual.grid, baseline.grid, isDrawn, { includeVertex });
+  const report = inspectSurface(actual.grid, baseline.grid, isDrawn, { includeVertex });
+  // Door cuts against the wheel arches. The arch liner / lip zone is excluded from the surface checks above (it doubles back
+  // by design), so a door edge running into the lip, which tears the lip edge and exposes the door frame, is checked on the
+  // cut loops themselves: they must stay clear of the lip's facing edge.
+  for (const cut of layout.used) {
+    if (cut.kind !== 'door' || cut.side !== 'L') continue;
+    for (const arch of ['archF', 'archR'] as const) {
+      const depth = archEncroachment(actual.grid, cut.loop, arch);
+      if (depth <= 0) continue;
+      const q = cut.loop.reduce((b, [u, v]) => (gridPoint(actual.grid, u, v)[1] * (arch === 'archR' ? 1 : -1) > gridPoint(actual.grid, b[0], b[1])[1] * (arch === 'archR' ? 1 : -1) ? [u, v] : b), cut.loop[0]);
+      report.defects.push({ kind: 'intersection', position: gridPoint(actual.grid, q[0], q[1]), u: q[0], v: q[1], magnitude: depth * 1000, area: `${arch === 'archR' ? 'rear' : 'front'} wheel arch edge (door cut runs into the arch)`, cells: 1 });
+      report.score = Math.max(0, report.score - 5);
+    }
+  }
+  return report;
 }

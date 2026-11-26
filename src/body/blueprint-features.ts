@@ -251,7 +251,69 @@ export function doorLoopFromCurve(g: GridLike, bp: BodyBlueprint | undefined, id
   const c = curveOf(bp, id);
   if (!c) return null;
   const f = fOf(g);
-  return projectLoop(new ViewProjector(g, 'side', ST.fSupF * f, ST.rSupR * f, 0, (KH - 1) * f), c);
+  const loop = projectLoop(new ViewProjector(g, 'side', ST.fSupF * f, ST.rSupR * f, 0, (KH - 1) * f), c);
+  return loop && keepClearOfArch(g, loop, id === 'doorF' ? 'archF' : 'archR');
+}
+
+/** The facing edge of a wheel arch's lip (left side) as y at height z: the REAR arch's front edge, the FRONT arch's rear edge. */
+function archFacingEdge(g: GridLike, arch: 'archF' | 'archR') {
+  const lip = archLip3D(g, arch); // left side, front to back
+  const front = arch === 'archR';
+  if (lip.length < 3) return null;
+  const apex = lip.reduce((b, p, i) => (p[2] > lip[b][2] ? i : b), 0);
+  const edge = front ? lip.slice(0, apex + 1) : lip.slice(apex).reverse(); // facing half, low to high z
+  const yAt = (z: number): number | null => {
+    if (z < edge[0][2]) return edge[0][1]; // below the lip start the edge is the well's vertical front
+    if (z > edge[edge.length - 1][2]) return null;
+    for (let i = 1; i < edge.length; i++) if (z <= edge[i][2] + 1e-9) {
+      const a = edge[i - 1], b = edge[i], t = b[2] - a[2] < 1e-9 ? 0 : clamp((z - a[2]) / (b[2] - a[2]), 0, 1);
+      return a[1] + (b[1] - a[1]) * t;
+    }
+    return edge[edge.length - 1][1];
+  };
+  return { front, yAt, z0: edge[0][2] };
+}
+
+/** Distance by which the loop's points come closer than `margin` (y, metres) to the arch's facing lip edge: 0 when clear. */
+export function archEncroachment(g: GridLike, loop: UV[], arch: 'archF' | 'archR', margin = 0.06): number {
+  const e = archFacingEdge(g, arch);
+  if (!e) return 0;
+  let worst = 0;
+  for (const [u, v] of loop) {
+    const p = gridPoint(g, u, v), yE = p[0] > 0 ? e.yAt(p[2]) : null;
+    if (yE !== null) worst = Math.max(worst, e.front ? p[1] - (yE - margin) : yE + margin - p[1]);
+  }
+  return worst;
+}
+
+/**
+ * A door edge drawn along the wheel arch would run into the arch lip: the arch opening and the door cut overlap, and the door's
+ * inner frame / shut line then show through the torn lip edge (light and dark shards at the arch's edge). Pulls the loop
+ * points back from the lip's facing edge (along their row), so the door and the arch stay separate panels.
+ */
+function keepClearOfArch(g: GridLike, loop: UV[], arch: 'archF' | 'archR', margin = 0.14): UV[] {
+  const e = archFacingEdge(g, arch);
+  if (!e) return loop;
+  const { front, yAt, z0 } = e;
+  return loop.map(([u, v]) => {
+    const p = gridPoint(g, u, v), yE = p[0] > 0 ? yAt(p[2]) : null; // the lip is the +x side's
+    if (yE === null) return [u, v] as UV;
+    const lim = front ? yE - margin : yE + margin;
+    // the arch stations' lower rows double back (liner, well floor): never let a door edge reach into them
+    const f = fOf(g), uSt = (st: number) => g.us[Math.round(st * f)];
+    const low = p[2] < z0 + 0.03; // only the low rows (liner / well floor)
+    if (front ? p[1] <= lim && (!low || u <= uSt(ST.rArch0 - 1)) : p[1] >= lim && (!low || u >= uSt(ST.fArch1 + 1))) return [u, v] as UV;
+    // walk u along the row until y is back inside the limit (the lower rows are not monotonic in y, so no bisection)
+    // (the rows slope, so the height and with it the limit change as u moves: re-evaluate at every step)
+    const over = (m: number): boolean => {
+      const q = gridPoint(g, m, v), ye = yAt(q[2]);
+      return ye === null ? false : front ? q[1] > ye - margin : q[1] < ye + margin;
+    };
+    let m = u;
+    for (let it = 0; it < 200 && over(m); it++) m += front ? -0.002 : 0.002;
+    const lo = m, hi = m;
+    return [front ? (low ? Math.min(lo, uSt(ST.rArch0 - 1)) : lo) : (low ? Math.max(hi, uSt(ST.fArch1 + 1)) : hi), v] as UV;
+  });
 }
 
 /**
