@@ -48,6 +48,7 @@ export const FIXTURE_CATEGORIES: FixtureCategory[] = [
   { id: 'exhausts', label: 'Exhausts', exclusive: true },
   { id: 'roof', label: 'Roof', exclusive: false, description: 'Racks, scoops, light bars, antennas, roof spoilers' },
   { id: 'bumpers', label: 'Bumpers & guards', exclusive: false, description: 'Bull bars, nudge bars, tow hooks, guards' },
+  { id: 'utility', label: 'Off-road & utility', exclusive: false, description: 'Snorkels, spare wheels, tow hitches and ladders' },
   { id: 'plates_badges', label: 'Plates & badges', exclusive: false },
   { id: 'details', label: 'Details', exclusive: false, description: 'Wipers, door handles, mud flaps, louvres, canards' }
 ];
@@ -110,6 +111,10 @@ add('indicators_fog', 'ind_rear', 'Rear indicator', 'Amber lens on the tail corn
 add('indicators_fog', 'fog_round_chrome', 'Round fog light, chrome', 'Chrome-ringed round fog lamp.', 'foglight', { style: 'round', bezel: 'chrome' }, 'front:0.55:0.16', { mirror: true, fit: { size: 0.055 } });
 add('indicators_fog', 'fog_round_black', 'Round fog light, black', 'Blacked-out round fog lamp.', 'foglight', { style: 'round', bezel: 'black' }, 'front:0.55:0.16', { mirror: true, fit: { size: 0.05 } });
 add('indicators_fog', 'fog_rect', 'Rectangular fog light', 'Slim rectangular driving lamp.', 'foglight', { style: 'rect', bezel: 'black' }, 'front:0.55:0.16', { mirror: true, fit: { size: 0.07 } });
+add('indicators_fog', 'aux_pod_chrome', 'Driving light pods, chrome', 'Pair of chrome round auxiliary driving lights on the bumper.', 'driving_pod', { bezel: 'chrome' }, 'front:0.55:0.34', { mirror: true, fit: { size: 0.065 } });
+add('indicators_fog', 'aux_pod_black', 'Driving light pods, black', 'Pair of black round auxiliary driving lights on the bumper.', 'driving_pod', { bezel: 'black' }, 'front:0.55:0.34', { mirror: true, fit: { size: 0.065 } });
+add('indicators_fog', 'ditch_round', 'A-pillar ditch lights, round', 'Pair of small round lamps at the A-pillar base aimed forwards.', 'ditch_light', { style: 'round' }, 'ditch', { mirror: true, fit: { size: 0.046 } });
+add('indicators_fog', 'ditch_square', 'A-pillar ditch lights, square', 'Pair of compact square lamps at the A-pillar base.', 'ditch_light', { style: 'square' }, 'ditch', { mirror: true, fit: { size: 0.046 } });
 add('indicators_fog', 'reverse_light', 'Reverse light', 'White reversing lamp low on the tail.', 'reverselight', {}, 'rear:0.5:0.2', { mirror: true, fit: { width: 0.045, height: 0.02 } });
 add('indicators_fog', 'brake_light_high', 'High-mount brake light', 'Third brake light at the roof edge.', 'brakelight3', {}, 'roofedge:0.06', { fit: { width: 0.22 } });
 
@@ -129,6 +134,10 @@ add('grilles', 'grille_hex', 'Hexagon', 'Hexagonal grille with mesh.', 'grille',
 add('grilles', 'grille_scudetto', 'Scudetto shield', 'Italian shield with a chrome surround and deep mesh infill.', 'grille', { shape: 'shield', style: 'diamond', frameStyle: 'chrome', frame: 0.012, material: 'blackGloss', count: 14 }, 'front0:0.48', { fit: { width: 0.18 }, fitR: { height: 0.72 } });
 
 add('intakes', 'intake_recessed', 'Recessed lower intake', 'Body-cut mirrored lower bumper openings.', 'side_intake', { shape: 'trapezoid', style: 'honeycomb', cutIntoBody: true, cutDepth: 0.065, frameStyle: 'body', frame: 0.01 }, 'front:0.65:0.22', { mirror: true });
+add('intakes', 'intake_brake_duct', 'Front corner brake ducts', 'Small mesh ducts in the outer corners of the nose.', 'side_intake', { shape: 'rounded', style: 'mesh', finish: 'chrome', frameStyle: 'chrome', frame: 0.012, radius: 0.03, material: 'blackGloss', count: 6 }, 'front:0.8:0.14', { mirror: true, fit: { width: 0.075 }, fitR: { height: 0.3 } });
+add('intakes', 'intake_side_rear', 'Side intake ahead of the rear wheel', 'Slatted air scoop on the flank behind the doors.', 'side_intake', { shape: 'rounded', style: 'slats', finish: 'black', frameStyle: 'thin', frame: 0.012, radius: 0.04, material: 'blackGloss', count: 5, width: 0.16, height: 0.4 }, 'flankrear', PAIR);
+add('intakes', 'intake_lower_wide', 'Large central lower intake', 'One broad trapezoid mouth low in the bumper.', 'side_intake', { shape: 'trapezoid', style: 'honeycomb', finish: 'chrome', frameStyle: 'chrome', frame: 0.014, material: 'blackGloss', count: 18 }, 'front0:0.3', { fit: { width: 0.58 }, fitR: { height: 0.26 } });
+add('intakes', 'intake_triple', 'Triple lower intakes', 'A central mouth flanked by two smaller openings.', 'side_intake', { shape: 'rounded', style: 'bars', finish: 'chrome', frameStyle: 'chrome', frame: 0.012, radius: 0.025, material: 'blackGloss', count: 4 }, 'triple', { fitR: { height: 0.2 } });
 
 // Front lips and splitters
 const SP = 'splitter';
@@ -217,6 +226,12 @@ add('roof', 'roof_light_bar_short', 'Short light bar', 'Compact four-segment bar
 add('roof', 'roof_antenna_whip', 'Whip antenna', 'Thin whip mast.', 'antenna', { style: 'whip' }, 'roof:0.4');
 add('roof', 'roof_antenna_shark', 'Shark-fin antenna', 'Low fin housing.', 'antenna', { style: 'shark' }, 'roof:0.4');
 add('roof', 'roof_scoop', 'Roof scoop', 'Forward-facing scoop on the roof.', 'hood_scoop', { style: 'ramp', width: 0.3, length: 0.4, height: 0.06 }, 'roof:-0.2');
+add('roof', 'roof_box_slim_black', 'Slim roof box, black', 'Low aerodynamic cargo box in black.', 'roof_box', { length: 1.4, height: 0.2, material: 'black' }, 'roofbox', { fit: { width: 0.34 } });
+add('roof', 'roof_box_slim_body', 'Slim roof box, body colour', 'Low aerodynamic cargo box painted to match.', 'roof_box', { length: 1.4, height: 0.2, material: 'paint' }, 'roofbox', { fit: { width: 0.34 } });
+add('roof', 'roof_box_large_black', 'Large roof box, black', 'Tall full-length cargo box in black.', 'roof_box', { length: 1.9, height: 0.36, material: 'black' }, 'roofbox', { fit: { width: 0.5 } });
+add('roof', 'roof_box_large_body', 'Large roof box, body colour', 'Tall full-length cargo box painted to match.', 'roof_box', { length: 1.9, height: 0.36, material: 'paint' }, 'roofbox', { fit: { width: 0.5 } });
+add('roof', 'roof_rails_black', 'Roof rails, black', 'A pair of low longitudinal rails along the roof edges.', 'roof_rails', { finish: 'black' }, 'roofrails', PAIR);
+add('roof', 'roof_rails_silver', 'Roof rails, silver', 'Bright silver longitudinal roof rails.', 'roof_rails', { finish: 'chrome' }, 'roofrails', PAIR);
 add('roof', 'roof_spoiler', 'Roof spoiler', 'Lip at the roof trailing edge.', 'spoiler', { style: 'lip', chord: 0.1, thickness: 0.04, material: 'black' }, 'roofedge:0.05', { fit: { span: 0.6 } });
 
 // Bumpers and guards
@@ -234,6 +249,16 @@ add('bumpers', 'guard_rear', 'Rear corner guards', 'Corner plates for the tail.'
 for (const end of ['front', 'rear']) for (const [style, label, height] of [['chrome_blade', '1970s chrome blade', 0.1], ['rubber', 'Black plastic bar', 0.14], ['sculpted', 'Body-colour sculpted', 0.26]] as const)
   add('bumpers', `bumper_${end}_${style}`, `${end === 'front' ? 'Front' : 'Rear'} ${label}`, 'Full-width breakaway bumper with adjustable wrap, recess and overriders.', 'bumper', { style, height, wrap: 0.14 }, `${end}0:0.25`, { fit: { width: 0.92 } });
 
+// Off-road and utility
+add('utility', 'snorkel_round', 'Snorkel, round ram head', 'Raised air intake up the A-pillar with a round forward-facing ram head.', 'snorkel', { style: 'round' }, 'snorkel', { fit: { radius: 0.02 } });
+add('utility', 'snorkel_square', 'Snorkel, square head', 'Raised air intake up the A-pillar with a square forward head.', 'snorkel', { style: 'square' }, 'snorkel', { fit: { radius: 0.02 } });
+add('utility', 'spare_exposed', 'Rear spare wheel', 'Exposed tyre and rim carried on the tail.', 'spare_wheel', { cover: 'none' }, 'spare', { fit: { radius: 0.19, width: 0.115 } });
+add('utility', 'spare_cover_body', 'Spare wheel, body-colour cover', 'Rear spare wheel under a painted soft cover.', 'spare_wheel', { cover: 'paint' }, 'spare', { fit: { radius: 0.19, width: 0.115 } });
+add('utility', 'spare_cover_black', 'Spare wheel, black cover', 'Rear spare wheel under a black soft cover.', 'spare_wheel', { cover: 'black' }, 'spare', { fit: { radius: 0.19, width: 0.115 } });
+add('utility', 'hitch_ball', 'Ball tow hitch', 'Towbar with a chrome tow ball under the rear bumper.', 'tow_hitch', { style: 'ball' }, 'hitch');
+add('utility', 'hitch_receiver', 'Receiver hitch', 'Square 2-inch receiver with a hitch pin.', 'tow_hitch', { style: 'receiver' }, 'hitch');
+add('utility', 'rear_ladder', 'Rear ladder', 'Two rails and rungs up the tailgate towards the roof.', 'rear_ladder', {}, 'ladder', { fit: { width: 0.21 } });
+
 // Plates and badges
 for (const [k, label] of [['eu', 'EU'], ['us', 'US'], ['jp', 'JP']] as const) {
   add('plates_badges', `plate_front_${k}`, `Front plate (${label})`, `${label}-size front number plate.`, 'license_plate', { size: k }, 'front0:0.24');
@@ -245,6 +270,13 @@ add('plates_badges', 'badge_rear_ring', 'Rear badge', 'Ring emblem on the tail.'
 
 // Details
 add('details', 'wiper', 'Windscreen wiper', 'A wiper blade at the windscreen base.', 'wiper', {}, 'wiper', { fit: { length: 0.28 } });
+add('details', 'fuel_filler_round', 'Fuel filler, round flap', 'Round body-colour fuel flap on the right rear fender.', 'fuel_filler', { shape: 'round', finish: 'body' }, 'fuel', { fit: { size: 0.058 } });
+add('details', 'fuel_filler_square', 'Fuel filler, square flap', 'Square fuel flap with a chrome-ring cap on the right rear fender.', 'fuel_filler', { shape: 'square', finish: 'body', cap: true }, 'fuel', { fit: { size: 0.056 } });
+add('details', 'wiper_rear', 'Rear window wiper', 'A wiper blade at the base of the rear glass.', 'wiper', { angle: 4 }, 'rearwiper', { fit: { length: 0.2 } });
+add('details', 'deflector_smoked', 'Window wind deflectors', 'Smoked visors above the front side windows.', 'wind_deflector', { edge: 'none' }, 'visor', { mirror: true, fit: { length: 0.27 } });
+add('details', 'deflector_chrome', 'Wind deflectors, chrome edge', 'Smoked visors with a bright lower edge trim.', 'wind_deflector', { edge: 'chrome', height: 0.1 }, 'visor', { mirror: true, fit: { length: 0.27 } });
+add('details', 'hood_pins_chrome', 'Hood pins', 'Pair of chrome pins with lanyard clips at the hood front.', 'hood_pin', { style: 'pin', finish: 'chrome' }, 'hoodpins', PAIR);
+add('details', 'hood_pins_flip', 'Flip-over hood latches', 'Pair of black race-style flip-over hood pins.', 'hood_pin', { style: 'flip', finish: 'black' }, 'hoodpins', PAIR);
 add('details', 'handle_pull', 'Pull handles', 'Body-colour pull bars on the front doors.', 'door_handle', { style: 'pull', finish: 'body' }, 'door', PAIR);
 add('details', 'handle_chrome', 'Chrome handles', 'Chrome pull bars.', 'door_handle', { style: 'pull', finish: 'chrome' }, 'door', PAIR);
 add('details', 'handle_flush', 'Flush handles', 'Flush recessed levers.', 'door_handle', { style: 'flush', finish: 'body' }, 'door', PAIR);
@@ -358,6 +390,26 @@ function endPlace(c: Ctx, front: boolean, xf: number, zf: number, d: VariantDef)
 let curSurface: BodySurface | null = null;
 const at = (h: SurfacePoint | null, extra: Partial<Placed> = {}): Placed[] => (h ? [{ a: curSurface ? refineUV(curSurface, h) : { u: h.u, v: h.v }, ...extra }] : []);
 
+/** Longitudinal extent (y) of the flat part of the roof along the centreline. */
+function roofSpan(c: Ctx): [number, number] {
+  const lay = c.s.layout;
+  const top = c.s.bounds.max[2];
+  let lo = Infinity,
+    hi = -Infinity;
+  for (let y = lay.cabin.min[1]; y < lay.cabin.max[1] + 0.3; y += 0.03) {
+    const h = down(c, 0, y);
+    if (h && h.normal[2] > 0.9 && h.position[2] > top - 0.12) {
+      lo = Math.min(lo, y);
+      hi = Math.max(hi, y);
+    }
+  }
+  if (!(hi > lo)) {
+    lo = lay.cabin.min[1] + 0.3;
+    hi = lay.cabin.max[1] - 0.3;
+  }
+  return [lo, hi];
+}
+
 const PLACERS: Record<string, Placer> = {
   formula_wing(c) {
     return at(down(c, 0, c.s.bounds.min[1] + 0.22));
@@ -384,23 +436,149 @@ const PLACERS: Record<string, Placer> = {
   },
   roofedge: (c, _d, [back]) => at(trailingEdge(c, +back), { offset: -0.004 }),
   roof(c, _d, [f]) {
-    // flat part of the roof: stations whose top surface faces up and is near the highest point
+    const [lo, hi] = roofSpan(c);
+    return at(down(c, 0, (lo + hi) / 2 + +f * (hi - lo) * 0.5));
+  },
+  roofbox(c, d) {
+    const [lo, hi] = roofSpan(c);
+    const length = Math.max(0.5, Math.min(Number(d.values.length ?? 1.5), (hi - lo) * 0.94));
+    return at(down(c, 0, (lo + hi) / 2), { values: { length } });
+  },
+  roofrails(c) {
+    const [lo, hi] = roofSpan(c);
+    const y = (lo + hi) / 2;
+    let x = 0;
+    for (let xx = 0.04; xx < c.bw / 2; xx += 0.02) {
+      const h = down(c, xx, y);
+      if (!h || h.normal[2] < 0.82) break;
+      x = xx;
+    }
+    const inset = clamp(x - 0.07, 0.12, c.bw / 2);
+    return at(down(c, inset, y), { mirror: true, values: { length: Math.min(2.4, Math.max(0.4, (hi - lo) * 1.05)) } });
+  },
+  snorkel(c) {
     const lay = c.s.layout;
-    const top = c.s.bounds.max[2];
-    let lo = Infinity,
-      hi = -Infinity;
-    for (let y = lay.cabin.min[1]; y < lay.cabin.max[1] + 0.3; y += 0.03) {
-      const h = down(c, 0, y);
-      if (h && h.normal[2] > 0.9 && h.position[2] > top - 0.12) {
-        lo = Math.min(lo, y);
-        hi = Math.max(hi, y);
+    const top = lay.cabin.max[2];
+    let h: SurfacePoint | null = null;
+    const archTop = lay.hubZFront + lay.wheelRadiusFront * 0.85;
+    // the fender / cowl beside the A-pillar foot; never down in a wheel arch
+    for (const dy of [-0.1, -0.25, 0.05, 0.2])
+      for (const dz of [0.22, 0.14, 0.3, 0.06, 0.0]) {
+        const k = flankNear(c, c.yBase + dy, c.belt - dz);
+        if (k && k.position[2] > archTop && k.normal[0] > 0.55 && k.normal[2] < 0.7) {
+          h = k;
+          break;
+        }
+      }
+    if (!h) return [];
+    let yTop = c.yBase + 0.5;
+    let zTop = top;
+    for (let y = c.yBase; y < c.yBase + 1.2; y += 0.03) {
+      const t = down(c, 0, y);
+      if (t && t.position[2] > top - 0.1) {
+        yTop = y;
+        zTop = t.position[2];
+        break;
       }
     }
-    if (!(hi > lo)) {
-      lo = lay.cabin.min[1] + 0.3;
-      hi = lay.cabin.max[1] - 0.3;
+    const H = clamp(zTop - h.position[2] - 0.02, 0.3, 1.3);
+    const rake = clamp((Math.atan2(yTop - h.position[1], H) * 180) / Math.PI, 0, 50);
+    const upper = flank(c, h.position[1] + (yTop - h.position[1]) * 0.9, h.position[2] + H * 0.9);
+    const tuck = upper ? clamp(h.position[0] - upper.position[0], 0, 0.22) : 0.04;
+    return at(h, { values: { height: H, rake, tuck } });
+  },
+  spare(c, d) {
+    const f = c.rear;
+    const { min } = c.s.bounds;
+    const mid = (f.zLo + f.zHi) / 2;
+    const R0 = (d.fit?.radius ?? 0.19) * c.bw;
+    const R = Math.min(R0, Math.max(0.2, f.halfWidth(mid) * 0.95));
+    const zc = Math.max(mid, min[2] + 0.3 + R);
+    const a = f.at(0, zc) ?? f.at(0, mid);
+    return a ? [{ a, values: { radius: R } }] : [];
+  },
+  hitch(c) {
+    const a = c.rear.at(0, c.rear.zLo + 0.03);
+    return a ? [{ a }] : [];
+  },
+  ladder(c) {
+    const f = c.rear;
+    const a = f.at(0, f.zLo + 0.3);
+    if (!a) return [];
+    const pz = c.s.pointAt(a.u, a.v).position[2];
+    const H = clamp(Math.min(c.s.layout.cabin.max[2] - pz - 0.1, f.zHi - pz + 0.15), 0.3, 1.6);
+    return [{ a, values: { height: H } }];
+  },
+  fuel(c) {
+    const lay = c.s.layout;
+    const z = Math.min(Math.max(lay.hubZRear + lay.wheelRadiusRear + 0.12, c.belt - 0.2), c.belt - 0.05);
+    const y = Math.min(lay.rearAxleY + 0.2, c.s.bounds.max[1] - 0.35);
+    return at(flankNear(c, y, z));
+  },
+  rearwiper(c) {
+    const lay = c.s.layout;
+    const zTarget = c.belt + 0.4 * (lay.cabin.max[2] - c.belt);
+    for (const dz of [0, -0.06, 0.06, -0.12, 0.12]) {
+      const h = c.s.raycast([0, c.s.bounds.max[1] + 1, zTarget + dz], [0, -1, 0]);
+      if (h && h.normal[1] > 0.25 && h.position[2] > c.belt - 0.02) return at(h);
     }
-    return at(down(c, 0, (lo + hi) / 2 + +f * (hi - lo) * 0.5));
+    return [];
+  },
+  visor(c, d) {
+    const lay = c.s.layout;
+    const y = (lay.seats[0]?.[1] ?? 0.2) + 0.05;
+    // the glass top edge: the highest flank station past the roof-edge curve (steeply sideways facing)
+    for (let z = lay.cabin.max[2] - 0.02; z > c.belt; z -= 0.01) {
+      const h = flank(c, y, z);
+      if (h && h.normal[0] > 0.75) return at(h, { mirror: d.mirror });
+    }
+    // open or very low cabins: any sideways-facing station near the top of the cabin
+    for (let z = lay.cabin.max[2]; z > c.s.bounds.min[2] + 0.1; z -= 0.02) {
+      const h = flankNear(c, y, z);
+      if (h && h.normal[0] > 0.5) return at(h, { mirror: d.mirror });
+    }
+    return [];
+  },
+  hoodpins(c, d) {
+    const x0 = 0.22 * c.bw;
+    for (let x = x0; x > 0.05; x -= 0.04) {
+      for (let y = c.s.bounds.min[1] + 0.1; y < c.yBase - 0.2; y += 0.02) {
+        const h = down(c, x, y);
+        if (h && h.normal[2] > 0.85) return at(down(c, x, y + 0.1) ?? h, { mirror: d.mirror });
+      }
+    }
+    return [];
+  },
+  ditch(c, d) {
+    for (const dy of [-0.05, -0.15, 0.05, -0.3, 0.15])
+      for (let x = 0.4 * c.bw; x > 0.1; x -= 0.03) {
+        const h = down(c, x, c.yBase + dy);
+        if (h && h.normal[2] > 0.3) return at(h, { mirror: d.mirror });
+      }
+    return [];
+  },
+  flankrear(c, d) {
+    const lay = c.s.layout;
+    const y = lay.rearAxleY - lay.wheelRadiusRear * 1.75;
+    let h: SurfacePoint | null = null;
+    for (const dz of [0.22, 0.3, 0.14, 0.4]) {
+      h = flankNear(c, y, c.belt - dz);
+      if (h) break;
+    }
+    return at(h, { mirror: d.mirror });
+  },
+  triple(c, d) {
+    const f = c.front;
+    const rg = f.zHi - f.zLo;
+    const z = Math.min(f.zLo + 0.12 * rg, f.zLo + 0.4);
+    const half = f.halfWidth(z);
+    const centre = f.at(0, z);
+    const side = f.at(0.62 * half, z);
+    const out: Placed[] = [];
+    const h = clamp(0.2 * rg, 0.05, 0.5);
+    if (centre) out.push({ a: centre, key: 'c', values: { width: 0.5 * half, height: h } });
+    if (side) out.push({ a: side, key: 's', mirror: d.mirror, values: { width: 0.34 * half, height: h * 0.85 } });
+    return out;
   },
   hood(c, d, [xf]) {
     const y = (c.s.bounds.min[1] + 0.4 + c.yBase) / 2;

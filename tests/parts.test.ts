@@ -280,7 +280,7 @@ describe('catalogue', () => {
     expect(FIXTURE_VARIANTS.length).toBeGreaterThanOrEqual(100);
     expect(new Set(FIXTURE_VARIANTS.map((v) => v.id)).size).toBe(FIXTURE_VARIANTS.length);
     const cats = new Set(FIXTURE_CATEGORIES.map((c) => c.id));
-    expect(FIXTURE_CATEGORIES.length).toBe(17);
+    expect(FIXTURE_CATEGORIES.length).toBe(18);
     for (const c of FIXTURE_CATEGORIES) expect(FIXTURE_VARIANTS.filter((v) => v.category === c.id).length, c.id).toBeGreaterThanOrEqual(c.id === 'intakes' ? 1 : 4);
     for (const v of FIXTURE_VARIANTS) {
       expect(cats.has(v.category)).toBe(true);
@@ -330,6 +330,43 @@ describe('catalogue', () => {
       }
       expect(problems).toEqual([]);
     });
+  const UTILITY_IDS = ['snorkel_round', 'snorkel_square', 'spare_exposed', 'spare_cover_body', 'spare_cover_black', 'hitch_ball', 'hitch_receiver', 'rear_ladder'];
+  const ROOF_IDS = ['roof_box_slim_black', 'roof_box_slim_body', 'roof_box_large_black', 'roof_box_large_body', 'roof_rails_black', 'roof_rails_silver'];
+  const MORE_IDS = ['intake_brake_duct', 'intake_side_rear', 'intake_lower_wide', 'intake_triple', 'fuel_filler_round', 'fuel_filler_square', 'wiper_rear', 'deflector_smoked', 'deflector_chrome', 'hood_pins_chrome', 'hood_pins_flip', 'aux_pod_chrome', 'aux_pod_black', 'ditch_round', 'ditch_square'];
+  it('has the off-road & utility category after bumpers and the new variants', () => {
+    const ids = FIXTURE_CATEGORIES.map((c) => c.id);
+    expect(ids.indexOf('utility')).toBe(ids.indexOf('bumpers') + 1);
+    expect(FIXTURE_CATEGORIES.find((c) => c.id === 'utility')).toMatchObject({ label: 'Off-road & utility', exclusive: false });
+    for (const id of UTILITY_IDS) expect(FIXTURE_VARIANTS.find((v) => v.id === id)?.category, id).toBe('utility');
+    for (const id of ROOF_IDS) expect(FIXTURE_VARIANTS.find((v) => v.id === id)?.category, id).toBe('roof');
+    for (const id of MORE_IDS) expect(FIXTURE_VARIANTS.some((v) => v.id === id), id).toBe(true);
+    expect(FIXTURE_VARIANTS.filter((v) => v.category === 'intakes').length).toBeGreaterThanOrEqual(5);
+  });
+  it('new utility / roof / detail / light variants build finite, modest meshes on several bodies', () => {
+    for (const body of ['hatchback', 'pickup', 'van', 'sedan', 'supercar']) {
+      const surf = surfaces.get(body)!;
+      for (const id of [...UTILITY_IDS, ...ROOF_IDS, ...MORE_IDS]) {
+        const insts = installFixture(id, surf, []);
+        expect(insts.length, `${body} ${id}`).toBeGreaterThan(0);
+        let tris = 0;
+        for (const inst of insts) {
+          const meshes = buildFixtures(design({ fixtures: [inst] }), surf);
+          expect(meshes.length, `${body} ${inst.id}`).toBeGreaterThan(0);
+          for (const m of meshes) {
+            assertValidMesh(m);
+            expect(m.positions.every(Number.isFinite), `${body} ${inst.id} finite`).toBe(true);
+            tris += m.indices.length / 3;
+          }
+        }
+        expect(tris, `${body} ${id} triangles`).toBeLessThan(26000);
+      }
+    }
+    expect(installFixture('intake_triple', surfaces.get('coupe')!, []).length).toBe(2);
+  });
+  it('one-sided fixtures are not mirrored, pairs are', () => {
+    for (const id of ['snorkel_round', 'spare_exposed', 'hitch_ball', 'rear_ladder', 'fuel_filler_round', 'roof_box_slim_black']) expect(FIXTURE_VARIANTS.find((v) => v.id === id)!.mirror, id).toBe(false);
+    for (const id of ['roof_rails_black', 'deflector_smoked', 'hood_pins_flip', 'aux_pod_black', 'ditch_round']) expect(FIXTURE_VARIANTS.find((v) => v.id === id)!.mirror, id).toBe(true);
+  });
   it('exclusive installs replace the same category and keep ids unique', () => {
     const surf = surfaces.get('coupe')!;
     const a = installFixture('mirror_classic', surf, []);
