@@ -1,5 +1,8 @@
 /** Drawing-first controls kept separate from the tracing editor. */
 import { useMemo } from 'preact/hooks';
+import { disagreementsOf } from '../../body/blueprint-disagree';
+import type { ReferenceView } from '../../core/design';
+import type { DrawState } from './BlueprintTab';
 import { blueprintConflicts, resetBlueprintConflicts } from '../../body/blueprint-conflicts';
 import { applyPackagingEngine, packagingClamps, packagingEngineChoices } from '../../body/blueprint-packaging';
 import { designStore } from '../state/app';
@@ -8,12 +11,35 @@ import { useStore } from '../state/store';
 import { Hint } from './BlueprintRoles';
 import type { PackageFloor } from '../../body/blueprint';
 
-export function BlueprintDrawingTools() {
+/** Straight line (L), arc (A), tangent grips (T) and conflict markers (K): the same buttons in the panel and full-screen editors. */
+export function ToolButtons({ draw, tangents, markers, onTool, setTangents, setMarkers, testPrefix = '' }: { draw: DrawState | null; tangents: boolean; markers: boolean; onTool(t: 'line' | 'arc'): void; setTangents(b: boolean): void; setMarkers(b: boolean): void; testPrefix?: string }) {
+  const on = (t: 'line' | 'arc') => draw?.stage === 'place' && draw.tool === t;
+  return <>
+    <button class={`btn small ${on('line') ? 'on' : ''}`} aria-pressed={on('line')} data-testid={`${testPrefix}tool-line`} title="Straight line (L): click two or more points" onClick={() => onTool('line')}>Straight (L)<Hint id="blueprint.lineTool" /></button>
+    <button class={`btn small ${on('arc') ? 'on' : ''}`} aria-pressed={on('arc')} data-testid={`${testPrefix}tool-arc`} title="Arc (A): click start, a point on the arc, end" onClick={() => onTool('arc')}>Arc (A)<Hint id="blueprint.arcTool" /></button>
+    <button class={`btn small ${tangents ? 'on' : ''}`} aria-pressed={tangents} data-testid={`${testPrefix}tool-tangents`} title="Tangents (T): show tangent grips on the selected handle" onClick={() => setTangents(!tangents)}>Tangents (T)<Hint id="blueprint.tangent" /></button>
+    <button class={`btn small ${markers ? 'on' : ''}`} aria-pressed={markers} data-testid={`${testPrefix}tool-conflicts`} title="Conflict markers (K)" onClick={() => setMarkers(!markers)}>Conflicts (K)<Hint id="blueprint.disagree" /></button>
+  </>;
+}
+
+/** Places where curves of different views disagree by 10 mm or more; click an entry to select the curve. */
+export function DisagreePanel({ onPick, compact }: { onPick(id: string, view: ReferenceView): void; compact?: boolean }) {
+  const d = useStore(designStore.state, s => s.design);
+  const list = disagreementsOf(d);
+  if (!list.length) return compact ? null : <p class="muted" data-testid="blueprint-disagree-none">No curve disagrees with another view by 10 mm or more.<Hint id="blueprint.disagree" /></p>;
+  return <div class="stack selected-box" data-testid="blueprint-disagree">
+    <strong>Views disagree ({list.length})<Hint id="blueprint.disagree" /></strong>
+    {list.map(x => <button key={x.id} type="button" class="bp-linklike" data-testid="blueprint-disagree-item" onClick={() => onPick(x.outline, x.marks[0].view)}>{x.message}</button>)}
+  </div>;
+}
+
+export function BlueprintDrawingTools({ onPick }: { onPick?: (id: string, view: ReferenceView) => void } = {}) {
   const d = useStore(designStore.state, s => s.design);
   const conflicts = blueprintConflicts(d);
   const floors = useMemo(() => packageFloors(d), [d]);
   const clamps = packagingClamps(d, floors);
   return <div class="stack">
+    {onPick && <DisagreePanel onPick={onPick} />}
     {conflicts.length > 0 && <div class="stack selected-box" data-testid="blueprint-conflicts">
       <strong>Drawing / inherited settings<Hint id="blueprint.conflicts" /></strong>
       {conflicts.map(c => <div key={c.id}><span>{c.message} </span><button class="btn small" onClick={() => designStore.update(d => resetBlueprintConflicts(d, c.id))}>Reset</button></div>)}
