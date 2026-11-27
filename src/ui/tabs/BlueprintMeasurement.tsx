@@ -88,7 +88,7 @@ export function BlueprintImageFidelity() {
   if (!design.body.blueprint?.enabled) return null;
   return <div class="stack" data-testid="blueprint-image-fidelity">
     <span class="field-label">Fit to reference pixels (mm)<MeasurementHint id="blueprint.imageFidelity" /></span>
-    <button class="btn small" onClick={() => { setState({ rows: [] }); setRun(run + 1); }}>Measure images again</button>
+    <div class="row-actions"><button class="btn small" onClick={() => { setState({ rows: [] }); setRun(run + 1); }}>Measure images again</button></div>
     {!design.references?.length ? <p class="muted">No reference images: image fidelity unchecked.</p> : state.design !== design ? <p role="status">Measuring reference pixels…</p> : state.rows.map((r, i) => <details key={i} open>
       <summary>{r.name} · {r.report?.view ?? 'error'}</summary>
       {r.error && <p role="alert">{r.error}</p>}
@@ -103,9 +103,10 @@ export function BlueprintImageFidelity() {
           <p class="muted">Black = measured ink; white = included background; grey = excluded. Adjust crop/exclusions in Reference images.</p>
           <img src={r.maskUrl} alt={`${r.name} measurement mask`} style={{ maxWidth: '100%', maxHeight: '320px', objectFit: 'contain' }} />
         </details>
-        {r.report.warnings.map((w) => <p class="muted" key={w}>{w}</p>)}
       </>}
     </details>)}
+    {/* the same caveats apply to every image: show each once */}
+    {state.design === design && [...new Set(state.rows.flatMap((r) => r.report?.warnings ?? []))].map((w) => <p class="muted" key={w}>{w}</p>)}
     <BlueprintDefectBadge />
   </div>;
 }

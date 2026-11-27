@@ -16,7 +16,8 @@ const line = (r: OpeningResult) => `${roleInfo(r.role)?.short ?? r.role}: ${r.an
 export function OpeningsBar() {
   const n = useStore(designStore.state, (s) => (s.design.body.blueprint?.enabled ? drawnOpenings(s.design).length : 0));
   const [msg, setMsg] = useState<string[]>([]);
-  if (!n) return null;
+  const on = useStore(designStore.state, (s) => !!s.design.body.blueprint?.enabled);
+  if (!n) return on ? <p class="muted" data-testid="openings-hint">Place from blueprint outlines: nothing drawn yet. Draw headlamp, grille or plate outlines in the Blueprint tab (line role picker, Details group) and they can be placed here.</p> : null;
   return (
     <div class="stack" data-testid="openings-bar">
       <h3 class="sub">Place from blueprint outlines<Hint id="blueprint.openings" /></h3>

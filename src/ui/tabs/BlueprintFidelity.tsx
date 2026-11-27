@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { blueprintFidelity, type CurveFidelity } from '../../body/blueprint-fidelity';
 import { overlaySegments } from '../../body/blueprint-overlay';
 import type { ReferenceView } from '../../core/design';
-import { designStore } from '../state/app';
+import { designStore, notify } from '../state/app';
 import { addFeatureCurves } from '../state/blueprint-ops';
 import { useStore } from '../state/store';
 import { helpFor } from '../help-text';
@@ -48,7 +48,7 @@ export function BlueprintFidelity() {
       <BlueprintImageFidelity />
       <div class="row-actions wrap">
         <button class="btn small" data-testid="blueprint-add-features" title="Add window, windscreen, rear window, door and wheel-arch curves measured on the current body"
-          onClick={() => designStore.update((d) => addFeatureCurves(d))}>Add opening curves<Hint id="blueprint.features" /></button>
+          onClick={() => { const n0 = designStore.design.body.blueprint?.curves.length ?? 0; designStore.update((d) => addFeatureCurves(d)); const n = (designStore.design.body.blueprint?.curves.length ?? 0) - n0; notify(n > 0 ? `Added ${n} curve${n === 1 ? '' : 's'} measured from the body; edit them, then Fit.` : 'Nothing to add: those curves are already drawn.'); }}>Add opening curves<Hint id="blueprint.features" /></button>
       </div>
     </div>
   );
