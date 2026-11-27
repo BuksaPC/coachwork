@@ -209,7 +209,8 @@ export function startApp(): void {
   window.addEventListener('beforeunload', (e) => {
     if (designStore.state.get().dirty) e.preventDefault();
   });
-  (window as unknown as { __coachwork: unknown }).__coachwork = { designStore, ui, buildStore, service };
+  const w = window as unknown as { __coachwork?: Record<string, unknown> };
+  w.__coachwork = { ...w.__coachwork, designStore, ui, buildStore, service };
 }
 
 export async function projectPoint(p: [number, number, number]): Promise<ProjectedPoint | null> {

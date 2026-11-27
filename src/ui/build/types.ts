@@ -39,7 +39,9 @@ export type Request =
   | { id: number; type: 'pillar-handles'; design: CarDesign; rev: number }
   | { id: number; type: 'pillar'; design: CarDesign; rev: number; handleId: string; delta: Vec3; symmetric: boolean; begin: boolean }
   | { id: number; type: 'hole-outline'; design: CarDesign; rev: number; hole: BodyHole }
-  | { id: number; type: 'install'; variantId: string; existing: FixtureInstance[] }
+  | { id: number; type: 'install'; variantId: string; existing: FixtureInstance[]; anchor?: { u: number; v: number } }
+  | { id: number; type: 'fixture-preview'; fixtures: FixtureInstance[] }
+  | { id: number; type: 'drop-preview'; variantId: string; existing: FixtureInstance[]; point: Vec3 }
   | { id: number; type: 'project'; p: Vec3; face?: FixtureFace }
   | { id: number; type: 'package'; design: CarDesign; rev: number }
   | { id: number; type: 'settle'; design: CarDesign; rev: number }
@@ -56,7 +58,11 @@ export interface BuildBackend {
   pillarHandles(design: CarDesign, rev: number): Promise<PillarHandle[]>;
   pillar(design: CarDesign, rev: number, handleId: string, delta: Vec3, symmetric: boolean, begin: boolean): Promise<Values>;
   holeOutline(design: CarDesign, rev: number, hole: BodyHole): Promise<Vec3[][]>;
-  install(variantId: string, existing: FixtureInstance[]): Promise<FixtureInstance[]>;
+  install(variantId: string, existing: FixtureInstance[], anchor?: { u: number; v: number }): Promise<FixtureInstance[]>;
+  /** Fixture-only rebuild: places these instances on the last built body and returns just their meshes. */
+  fixturePreview(fixtures: FixtureInstance[]): Promise<{ meshes: MeshData[]; ms: number }>;
+  /** Where a catalogue variant dropped at `point` would land: its anchor, instances and placed meshes (null if the point is off the body). */
+  dropPreview(variantId: string, existing: FixtureInstance[], point: Vec3): Promise<{ anchor: { u: number; v: number }; instances: FixtureInstance[]; meshes: MeshData[]; ms: number } | null>;
   project(p: Vec3, face?: FixtureFace): Promise<ProjectedPoint | null>;
   packageMod(design: CarDesign, rev: number): Promise<Uint8Array>;
   settle(design: CarDesign, rev: number): Promise<SettleResult>;

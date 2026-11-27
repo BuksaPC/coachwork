@@ -800,6 +800,44 @@ export function installFixture(variantId: string, surface: BodySurface, existing
   });
 }
 
+const templateCache = new WeakMap<BodySurface, Map<string, FixtureInstance | null>>();
+
+/**
+ * Like installFixture, but puts the part at an anchor the caller chose (a drag-and-drop onto the body) instead of at
+ * the semantic spot. Values, offset and rotation come from the variant's normal placement; mirrored variants get
+ * their pair on the opposite side unless the drop is on the centreline. Ids are unique against `existing`.
+ */
+export function installFixtureAt(variantId: string, surface: BodySurface, existing: FixtureInstance[], anchor: { u: number; v: number }): FixtureInstance[] {
+  const d = DEF.get(variantId);
+  if (!d) return [];
+  let cache = templateCache.get(surface);
+  if (!cache) templateCache.set(surface, (cache = new Map()));
+  let tpl = cache.get(variantId);
+  if (tpl === undefined) {
+    tpl = installFixture(variantId, surface, [])[0] ?? null;
+    cache.set(variantId, tpl);
+  }
+  const c = context(surface);
+  const f = /^rear/.test(d.place) || d.category === 'rear_lights' || d.category === 'diffusers' ? c.rear : c.front;
+  const rg = f.zHi - f.zLo;
+  const exclusive = CATEGORY.get(d.category)?.exclusive;
+  const taken = new Set(existing.filter((e) => !(exclusive && fixtureCategoryOf(e) === d.category)).map((e) => e.id));
+  let id = d.id;
+  for (let n = 2; taken.has(id); n++) id = `${d.id}_${n}`;
+  const x = surface.pointAt(clamp(anchor.u, 0, 1), anchor.v).position[0];
+  const fitWidth = d.type === 'bumper' ? Math.min(c.bw, Math.max(0.2, f.halfWidth(surface.pointAt(anchor.u, anchor.v).position[2]) * 2)) : c.bw;
+  return [{
+    id,
+    type: d.type,
+    values: tpl ? { ...tpl.values } : { ...valuesFor(d, fitWidth, rg), ...(d.type === 'mirror' ? { doorFrame: true } : {}), _variant: d.id },
+    anchor: { u: clamp(anchor.u, 0, 1), v: ((anchor.v % 1) + 1) % 1 },
+    offset: tpl?.offset ?? (d.type === 'license_plate' ? 0.045 : 0),
+    rotation: tpl?.rotation ?? 0,
+    scale: [1, 1, 1],
+    mirror: d.mirror && Math.abs(x) > 0.02
+  }];
+}
+
 /** Category of an installed fixture (by its variant, else by its type), or null if unknown. */
 export function fixtureCategoryOf(instance: FixtureInstance): string | null {
   const vid = instance.values?._variant;

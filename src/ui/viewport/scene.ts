@@ -56,6 +56,8 @@ export class SceneController {
   readonly morph: MorphEditor;
   readonly lines: LineEditor;
   readonly fixtures: FixtureEditor;
+  /** Set by the viewport: rebuilds just the dragged fixture on the build worker and calls back with its blended meshes. */
+  onRefine: ((fixture: import('../../core/design').FixtureInstance, delta: THREE.Matrix4) => void) | null = null;
   private morphPreview = false;
   private surfaceDiagnostic = diagnosticMaterial();
   private paintTexture: THREE.DataTexture | null = null;
@@ -64,6 +66,12 @@ export class SceneController {
   private mats = new Map<string, THREE.MeshPhysicalMaterial>();
   private xmats = new Map<string, THREE.MeshPhysicalMaterial>();
   private overlay = new THREE.Group();
+  /** Translucent preview of a catalogue part being dragged over the body (never picked, never in history). */
+  private ghost = new THREE.Group();
+  /** Blended replacement for the rigid preview of the fixture being dragged. */
+  private blended = new THREE.Group();
+  private blendedFor: { id: string; builtAt: THREE.Matrix4 } | null = null;
+  private lastDelta = new THREE.Matrix4();
   private cage = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x7fd6c9, depthTest: false, transparent: true, opacity: 0.8 }));
   private grid: THREE.GridHelper;
   private shadow: THREE.Mesh;
@@ -107,7 +115,7 @@ export class SceneController {
     fill.position.set(6, 3, 3);
     const rim = new THREE.DirectionalLight(0xffffff, 0.5);
     rim.position.set(0, 7, 4);
-    this.scene.add(key, fill, rim, this.root, this.overlay, this.holeLines);
+    this.scene.add(key, fill, rim, this.root, this.overlay, this.holeLines, this.ghost, this.blended);
 
     this.grid = new THREE.GridHelper(20, 40, 0x3b4452, 0x262d37);
     this.grid.rotation.x = Math.PI / 2;
@@ -162,7 +170,7 @@ export class SceneController {
     });
 
     this.fixtures = new FixtureEditor(this.scene, this.camera, this.renderer.domElement, this.controls, () => { this.dirty = true; },
-      (x, y) => this.pickShell(x, y), (x, y, through) => this.dragPoint(x, y, through), (id, delta) => this.previewFixture(id, delta));
+      (x, y) => this.pickShell(x, y), (x, y, through) => this.dragPoint(x, y, through), (id, delta) => this.previewFixture(id, delta), (fixture, delta) => this.onRefine?.(fixture, delta));
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -262,6 +270,9 @@ export class SceneController {
   setCar(car: BuiltLite) {
     const first = !this.car;
     this.car = car;
+    this.disposeGroup(this.blended);
+    this.blendedFor = null;
+    this.lastDelta.identity();
     this.updatePaintTexture();
     const seen = new Set<string>();
     for (const m of car.meshes) {
@@ -334,7 +345,7 @@ export class SceneController {
       this.surfaceDiagnostic.uniforms.curvatureView.value = this.opts.surfaceView === 'curvature';
       this.surfaceDiagnostic.wireframe = this.opts.wireframe;
       mesh.material = diagnostic ? this.surfaceDiagnostic : material;
-      mesh.visible = this.isVisible(part);
+      mesh.visible = this.isVisible(part) && !(this.blendedFor && instanceOfMesh(this.car.design.fixtures, mesh.name)?.id === this.blendedFor.id);
     }
     this.updateOverlay();
   }
@@ -527,7 +538,90 @@ export class SceneController {
       mesh.matrix.copy(name.startsWith(`fx_${id}_m_`) ? reflection.clone().multiply(m).multiply(reflection) : m);
       mesh.matrixWorldNeedsUpdate = true;
     }
+    if (delta) this.lastDelta.copy(delta);
+    else { this.lastDelta.identity(); this.clearBlended(); }
+    this.moveBlended();
     this.dirty = true;
+  }
+
+  /** True while a fixture drag preview (rigid or blended) is on screen. */
+  get hasFixturePreview(): boolean { return !this.lastDelta.equals(new THREE.Matrix4()); }
+
+  private moveBlended() {
+    const b = this.blendedFor;
+    if (!b) return;
+    // The blended meshes were built at `builtAt`; follow the pointer rigidly until the next blended build arrives.
+    const rel = this.lastDelta.clone().multiply(b.builtAt.clone().invert());
+    const reflection = new THREE.Matrix4().makeScale(-1, 1, 1);
+    for (const mesh of this.blended.children) {
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(mesh.name.startsWith(`fx_${b.id}_m_`) ? reflection.clone().multiply(rel).multiply(reflection) : rel);
+      mesh.matrixWorldNeedsUpdate = true;
+    }
+  }
+
+  private clearBlended() {
+    this.disposeGroup(this.blended);
+    this.blendedFor = null;
+    for (const mesh of this.meshes.values()) if (mesh.name.startsWith('fx_')) mesh.visible = this.isVisible(String(mesh.userData.part));
+  }
+
+  /** Replaces the rigid drag preview of fixture `id` with its blended shape (built when the preview matrix was `builtAt`). */
+  setFixtureBlended(id: string, meshes: MeshData[], builtAt: THREE.Matrix4) {
+    if (!this.car) return;
+    this.disposeGroup(this.blended);
+    this.blendedFor = { id, builtAt: builtAt.clone() };
+    this.fillGroup(this.blended, meshes, 1);
+    for (const [name, mesh] of this.meshes) if (instanceOfMesh(this.car.design.fixtures, name)?.id === id) mesh.visible = false;
+    this.moveBlended();
+    this.dirty = true;
+  }
+
+  /** Translucent ghost of a part (already placed on the body) while it is dragged from the catalogue; null clears it. */
+  setGhost(meshes: MeshData[] | null) {
+    this.disposeGroup(this.ghost);
+    if (meshes?.length) this.fillGroup(this.ghost, meshes, 0.72);
+    this.dirty = true;
+  }
+
+  /** Puts the camera at `eye` looking at `target` (used by close-up diagnostics). */
+  focusOn(target: Vec3, eye: Vec3) {
+    this.tween = null;
+    this.controls.target.set(...target);
+    this.camera.position.set(...eye);
+    this.controls.update();
+    this.dirty = true;
+  }
+
+  get hasGhost(): boolean { return this.ghost.children.length > 0; }
+  get domElement(): HTMLCanvasElement { return this.renderer.domElement; }
+
+  private fillGroup(group: THREE.Group, meshes: MeshData[], opacity: number) {
+    const paint = this.car?.design.paint, partPaint = this.car?.design.partPaint;
+    for (const m of meshes) {
+      const look = materialLook(m.material as MaterialId, paint as never, partPaint);
+      const base = this.material(m.material, look, false);
+      let material: THREE.Material = base;
+      if (opacity < 1) {
+        material = base.clone();
+        material.transparent = true;
+        material.opacity = Math.min(base.opacity, opacity);
+        material.depthWrite = false;
+      }
+      const mesh = new THREE.Mesh(toGeometry(m), material);
+      mesh.name = m.name;
+      mesh.renderOrder = 5;
+      mesh.userData = { part: m.part, ghost: true, clonedMaterial: opacity < 1 };
+      group.add(mesh);
+    }
+  }
+
+  private disposeGroup(group: THREE.Group) {
+    for (const mesh of [...group.children] as THREE.Mesh[]) {
+      group.remove(mesh);
+      mesh.geometry.dispose();
+      if (mesh.userData.clonedMaterial) (mesh.material as THREE.Material).dispose();
+    }
   }
 
   /** Re-applies paint colours without waiting for geometry. */

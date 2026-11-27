@@ -212,3 +212,63 @@ test('front light variants allow another installation', async ({ page }) => {
   await install.click();
   await expect(page.getByTestId('variant-gallery').getByRole('button', { name: 'Add another' }).first()).toBeVisible();
 });
+
+test('dragging a catalogue card onto the car installs it at the drop point (one undo step, Escape cancels)', async ({ page }) => {
+  await load(page);
+  await page.getByRole('tab', { name: 'Fixtures' }).click();
+  await page.getByTestId('fixture-categories').locator('[data-cat="front_lights"]').click();
+  const card = page.locator('[data-variant="hl_rect"]');
+  await expect(card).toBeVisible();
+  await card.scrollIntoViewIfNeeded();
+  const fixtures = () => page.evaluate(() => (window as any).__coachwork.designStore.design.fixtures as { id: string; type: string; anchor: { u: number; v: number }; mirror: boolean }[]);
+  expect(await fixtures()).toHaveLength(0);
+  const canvas = (await page.locator('.gl-host canvas').boundingBox())!;
+  const pick = (x: number, y: number) => page.evaluate(([px, py]) => (window as any).__coachwork.viewport.pickShell(px, py)?.point as number[] | undefined, [x, y]);
+  // find a screen point on the body
+  let target: { x: number; y: number; point: number[] } | null = null;
+  for (const fx of [0.5, 0.42, 0.58, 0.35, 0.65]) for (const fy of [0.55, 0.5, 0.6, 0.45, 0.65]) {
+    const x = canvas.x + canvas.width * fx, y = canvas.y + canvas.height * fy, point = await pick(x, y);
+    if (point && !target) target = { x, y, point };
+  }
+  expect(target).not.toBeNull();
+  const box = (await card.boundingBox())!;
+
+  // Escape cancels: nothing installed
+  await page.mouse.move(box.x + box.width / 2, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(target!.x, target!.y, { steps: 8 });
+  await expect(page.getByTestId('drag-chip')).toHaveAttribute('data-target', 'body');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('drag-chip')).toHaveCount(0);
+  await page.mouse.up();
+  expect(await fixtures()).toHaveLength(0);
+
+  // Drag, pause over the body (ghost appears), screenshot mid-drag, drop
+  await page.mouse.move(box.x + box.width / 2, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(target!.x, target!.y, { steps: 12 });
+  await expect.poll(() => page.evaluate(() => (window as any).__coachwork.viewport.hasGhost()), { timeout: 10000 }).toBe(true);
+  await page.screenshot({ path: 'out/screenshots/drag-ghost.png' });
+  // leaving the canvas removes the ghost and shows the off-canvas hint
+  await page.mouse.move(box.x + box.width / 2, box.y + 20, { steps: 4 });
+  await expect(page.getByTestId('drag-chip')).toHaveAttribute('data-target', 'off-canvas');
+  await expect.poll(() => page.evaluate(() => (window as any).__coachwork.viewport.hasGhost())).toBe(false);
+  await page.mouse.move(target!.x, target!.y, { steps: 8 });
+  await expect.poll(() => page.evaluate(() => (window as any).__coachwork.viewport.hasGhost()), { timeout: 10000 }).toBe(true);
+  await page.mouse.up();
+  await expect.poll(async () => (await fixtures()).length).toBe(1);
+  const [fx] = await fixtures();
+  expect(fx.type).toBe('headlight');
+  await expect(page.getByTestId('drag-chip')).toHaveCount(0);
+
+  // installed where it was dropped: its surface frame origin is the picked body point
+  await expect.poll(() => page.evaluate((id) => (window as any).__coachwork.buildStore.get().car?.fixtureFrames?.[id]?.origin as number[] | undefined, fx.id)).toBeTruthy();
+  const origin = (await page.evaluate((id) => (window as any).__coachwork.buildStore.get().car.fixtureFrames[id].origin as number[], fx.id));
+  expect(Math.hypot(origin[0] - target!.point[0], origin[1] - target!.point[1], origin[2] - target!.point[2])).toBeLessThan(0.06);
+
+  // one undo step removes it, and the Install button still works
+  await page.getByRole('button', { name: 'Undo' }).click();
+  expect(await fixtures()).toHaveLength(0);
+  await page.getByTestId('install-hl_rect').click();
+  await expect.poll(async () => (await fixtures()).length).toBe(1);
+});

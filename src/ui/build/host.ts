@@ -2,19 +2,27 @@ import { facePlacementAnchor } from '../../parts/face-placement';
 import { simulateCycle } from '../../engine/cycle';
 /** Runs inside the worker (or on the main thread as a fallback): builds cars and answers queries about the last build. */
 import { resolveGrillePlacement } from '../../parts/grille';
-import { fixtureFrame } from '../../parts/fixtures';
-import { installFixture } from '../../parts/catalog';
+import { fixtureFrame, refineUV } from '../../parts/fixtures';
+import { installFixture, installFixtureAt } from '../../parts/catalog';
+import { buildFixtures as buildFixtureMeshes } from '../../parts/fixtures';
 import * as bodyMod from '../../body';
 import type { BrushStroke } from '../../body';
 import { settleTest } from '../../beamng';
 import * as exportMod from '../../export';
 import type { BuiltCar } from '../../core/contracts';
-import type { BodyHole, CarDesign, SculptLayer, Values } from '../../core/design';
-import type { Vec3 } from '../../core/mesh';
+import type { BodyHole, CarDesign, FixtureInstance, SculptLayer, Values } from '../../core/design';
+import type { MeshData, Vec3 } from '../../core/mesh';
 import { computeNormals } from '../../core/mesh';
 import { buildCar } from '../../core/pipeline';
 import { optionalExport } from '../state/optional';
 import type { BuiltLite, PillarHandle, Request } from './types';
+
+/** Transfer list for placed meshes; buffers shared between meshes (mirrored copies, shared indices) must appear once. */
+function meshTransfer(meshes: MeshData[]): ArrayBuffer[] {
+  const t = new Set<ArrayBuffer>();
+  for (const m of meshes) for (const a of [m.positions, m.indices, m.normals, m.uvs]) if (a) t.add(a.buffer as ArrayBuffer);
+  return [...t];
+}
 
 export class BuildHost {
   /** Last live (preview-quality) build: the viewport, brushes and surface queries use it. */
@@ -62,6 +70,12 @@ export class BuildHost {
     return { car: lite, ms: performance.now() - t0 };
   }
 
+  /** Fixture-only build on the last body: no body, wheels, engine or interior work. */
+  private previewMeshes(fixtures: FixtureInstance[]): MeshData[] {
+    const car = this.last!.car;
+    return buildFixtureMeshes({ ...car.design, fixtures }, car.body.surface, car.body.panels);
+  }
+
   handle(req: Request, clone: boolean): { result: unknown; ms: number; transfer: ArrayBuffer[] } {
     const t0 = performance.now();
     switch (req.type) {
@@ -105,7 +119,23 @@ export class BuildHost {
       }
       case 'install': {
         if (!this.last) throw new Error('Nothing built yet');
-        return { result: installFixture(req.variantId, this.last.car.body.surface, req.existing), ms: 0, transfer: [] };
+        const surface = this.last.car.body.surface;
+        return { result: req.anchor ? installFixtureAt(req.variantId, surface, req.existing, req.anchor) : installFixture(req.variantId, surface, req.existing), ms: 0, transfer: [] };
+      }
+      case 'fixture-preview': {
+        if (!this.last) throw new Error('Nothing built yet');
+        const meshes = this.previewMeshes(req.fixtures);
+        return { result: { meshes, ms: performance.now() - t0 }, ms: performance.now() - t0, transfer: clone ? meshTransfer(meshes) : [] };
+      }
+      case 'drop-preview': {
+        if (!this.last) throw new Error('Nothing built yet');
+        const surface = this.last.car.body.surface;
+        const sp = surface.project(req.point);
+        const anchor = refineUV(surface, sp);
+        const instances = installFixtureAt(req.variantId, surface, req.existing, anchor);
+        if (!instances.length) return { result: null, ms: 0, transfer: [] };
+        const meshes = this.previewMeshes(instances);
+        return { result: { anchor, instances, meshes, ms: performance.now() - t0 }, ms: performance.now() - t0, transfer: clone ? meshTransfer(meshes) : [] };
       }
       case 'project': {
         const s = this.last?.car.body.surface;

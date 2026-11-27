@@ -10,6 +10,7 @@ export {
   FIXTURE_CATEGORIES,
   FIXTURE_VARIANTS,
   installFixture,
+  installFixtureAt,
   fixtureCategoryOf,
   variantPreviewMeshes,
   type FixtureCategory,

@@ -25,12 +25,12 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', (i: number) => pending.delete(i));
 });
 afterEach(() => { editor?.dispose(); editor = null; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-function setup(mode: 'translate' | 'rotate' | 'scale' = 'translate') {
+function setup(mode: 'translate' | 'rotate' | 'scale' = 'translate', refine?: (f: FixtureInstance, delta: Matrix4) => void) {
   const scene = new Scene(), camera = new PerspectiveCamera(40, 4 / 3, .05, 100);
   const orbit = Object.assign(new EventDispatcher<{ change: {} }>(), { enabled: true });
   const preview = vi.fn();
   editor = new FixtureEditor(scene, camera, new Element() as unknown as HTMLElement, orbit as unknown as OrbitControls, () => {},
-    (x, y) => x > 900 ? null : ({ point: [x, -2, y] }), (x, y) => [x, -2, y], preview);
+    (x, y) => x > 900 ? null : ({ point: [x, -2, y] }), (x, y) => [x, -2, y], preview, refine);
   editor.setState(app.designStore.design, 'a', baseFrame, true, mode);
   const adapter = editor as unknown as { gizmo: TransformControls; anchor: Object3D };
   const begin = () => { adapter.gizmo.axis = 'X'; adapter.gizmo.dragging = true; adapter.gizmo.dispatchEvent({ type: 'mouseDown', mode }); };
@@ -38,6 +38,23 @@ function setup(mode: 'translate' | 'rotate' | 'scale' = 'translate') {
   const end = async () => { adapter.gizmo.pointerUp({ x: 0, y: 0, button: 0 } as PointerEvent); await Promise.resolve(); await Promise.resolve(); };
   return { ...adapter, orbit, preview, begin, change, end };
 }
+
+describe('blended live preview', () => {
+  it('asks for the blended shape at most once per interval, never per move, and adds no history', async () => {
+    vi.useFakeTimers();
+    try {
+      const refine = vi.fn(); const { anchor, begin, change, end } = setup('translate', refine);
+      const before = app.designStore.design; begin();
+      for (let i = 1; i <= 40; i++) { anchor.position.x += .01; change(); vi.advanceTimersByTime(10); }
+      // 400 ms of pointer movement: one request per ~120 ms, far fewer than the 40 moves
+      expect(refine.mock.calls.length).toBeGreaterThanOrEqual(2); expect(refine.mock.calls.length).toBeLessThanOrEqual(4);
+      expect(refine.mock.calls[0][0].id).toBe('a');
+      expect(app.designStore.design).toBe(before); expect(app.designStore.state.get().canUndo).toBe(false);
+      await end(); const n = refine.mock.calls.length; vi.advanceTimersByTime(1000);
+      expect(refine.mock.calls.length).toBe(n); // nothing pending after release
+    } finally { vi.useRealTimers(); }
+  });
+});
 
 describe('fixture gizmo and pointer adapter', () => {
   it('translates in the surface frame and commits one undo per gizmo drag', async () => {
