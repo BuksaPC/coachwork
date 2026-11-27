@@ -57,7 +57,7 @@ export const ROLE_DOCS: Record<string, RoleDoc> = {
     what: 'Sill bottom: the lowest edge of the body side, the underside of the rocker/sill panel and the nose and tail valance, seen from the side.',
     where: `In the side view, follow the lowest edge of the body from the front lip, under the doors, to the rear diffuser or tail. ${OUTLINE} Use at least 4 points. Closed shape: no.`,
     controls: 'Sets the height of the sill-bottom row, and carries the arch-lip row above it by the same amount, so the body side bottom rises or drops with the line. Between the wheels the floor keeps its slider height (seats, pedals and tunnel sit on it), so there the line only matters above the floor; ahead of the front wheels and behind the rear wheels the whole underside rises with it, never lower.',
-    tips: ['Trace the body edge, not the road shadow or the wheels.', 'You cannot lower the floor between the wheels with this line; use the ride-height sliders.']
+    tips: ['Trace the body edge, not the road shadow or the wheels.', 'You cannot lower the floor between the wheels with this line; use the ride-height sliders.', 'A dead-straight sill: use the Straight line tool (L) and click its two ends.']
   },
   plan: {
     summary: 'Plan outline: half the car width seen from above, nose to tail.',
@@ -148,14 +148,14 @@ export const ROLE_DOCS: Record<string, RoleDoc> = {
     what: 'Front wheel-arch lip: the edge of the front wheel opening in the fender, the arc over the front wheel.',
     where: `In the side view, trace the edge of the front wheel opening from the bottom front of the arch, over the top of the wheel, to the bottom rear. It is an open line (not closed); use at least 5 points so the arc is round.`,
     controls: 'Moves the body so the arch lip row lands on the line, cutting the wheel opening around the wheel (arch height and radius). Not used on open-wheel cars. It works with the Rocker line, which is held below it.',
-    tips: ['Trace the paint edge of the arch, not the tyre.', 'Leave a little gap above the tyre.']
+    tips: ['Trace the paint edge of the arch, not the tyre.', 'Leave a little gap above the tyre.', 'Quickest: use the Arc tool (A) and click the bottom front, the top and the bottom rear of the arch; it makes a true circular arc.']
   },
   archR: {
     summary: 'Rear wheel-arch lip: the arch opening edge over the rear wheel.',
     what: 'Rear wheel-arch lip: the edge of the rear wheel opening in the rear fender, the arc over the rear wheel.',
     where: `In the side view, trace the edge of the rear wheel opening from the bottom front of the arch, over the top of the wheel, to the bottom rear. It is an open line (not closed); use at least 5 points so the arc is round.`,
     controls: 'Moves the body so the arch lip row lands on the line, cutting the rear wheel opening (arch height and radius). Not used on open-wheel cars.',
-    tips: ['Trace the paint edge of the arch, not the tyre.', 'Rear arches are often wider than the front: check the top view as well.']
+    tips: ['Trace the paint edge of the arch, not the tyre.', 'Rear arches are often wider than the front: check the top view as well.', 'Quickest: use the Arc tool (A) and click the bottom front, the top and the bottom rear of the arch.']
   },
   doorF: {
     summary: 'Front door cut: the closed shut line around the front door, side view.',

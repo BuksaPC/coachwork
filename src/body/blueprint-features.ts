@@ -41,8 +41,8 @@ export function sampleLoop(pts: BlueprintHandle[], per = 14): P2[] {
   const out: P2[] = [];
   for (let i = 0; i < n; i++) {
     const a = P[i], b = P[(i + 1) % n], c: P2 = [b[0] - a[0], b[1] - a[1]], L = Math.hypot(c[0], c[1]);
-    const m0: P2 = pts[i].corner ? c : [unit(i)[0] * L, unit(i)[1] * L];
-    const m1: P2 = pts[(i + 1) % n].corner ? c : [unit(i + 1)[0] * L, unit(i + 1)[1] * L];
+    const m0: P2 = pts[i].t ? [3 * pts[i].t![0], 3 * pts[i].t![1]] : pts[i].corner ? c : [unit(i)[0] * L, unit(i)[1] * L];
+    const m1: P2 = pts[(i + 1) % n].t ? [3 * pts[(i + 1) % n].t![0], 3 * pts[(i + 1) % n].t![1]] : pts[(i + 1) % n].corner ? c : [unit(i + 1)[0] * L, unit(i + 1)[1] * L];
     for (let j = 0; j < per; j++) {
       const t = j / per, t2 = t * t, t3 = t2 * t;
       const h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;

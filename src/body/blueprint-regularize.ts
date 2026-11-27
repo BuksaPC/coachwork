@@ -3,7 +3,7 @@ import { subdivide } from './subdiv';
 import { KH, NS, RING, ROW, ST, type Cage } from './cage';
 
 export const BLUEPRINT_FAIRNESS = 40;
-const ORIENT_CAP = 0.03, OC = process.env.OC === '0' ? 0 : 1;
+const ORIENT_CAP = 0.03, OC = typeof process !== 'undefined' && process.env?.OC === '0' ? 0 : 1;
 /** Successive over-relaxation factor of the fairness solve (plain Gauss-Seidel is 1). */
 const OMEGA = 1.4;
 /** Smallest smooth-panel bend; intentional creases, wheel wells and cap boundaries are exempt. */

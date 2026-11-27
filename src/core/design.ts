@@ -224,6 +224,12 @@ export interface BlueprintHandle {
   v: number;
   /** Sharp corner instead of a smooth tangent. */
   corner?: boolean;
+  /**
+   * Optional tangent override (metres, view plane, along the curve's point order): the Bezier-style handle offset, so the
+   * outgoing control point sits at (h + t[0], v + t[1]) and the incoming one at (h - t[0], v - t[1]). Absent = automatic
+   * smooth tangent. A tangent wins over `corner`.
+   */
+  t?: [number, number];
 }
 
 export interface BlueprintCurve {

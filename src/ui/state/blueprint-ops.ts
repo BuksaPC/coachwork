@@ -1,3 +1,4 @@
+import { reverseHandles } from '../../body/blueprint-draw';
 import { outlineRow, type PackageFloor } from '../../body/blueprint';
 import { ROLES, roleInfo, type RoleInfo } from '../../body/blueprint-roles';
 import type { BlueprintHandle, ReferenceView } from '../../core/design';
@@ -163,21 +164,22 @@ const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
  * bottom to the centre at the top), loops closed without repeating the first point, glass edges in build order.
  */
 export function normalizeLine(role: RoleInfo, input: BlueprintHandle[]): { points?: BlueprintHandle[]; error?: string } {
-  let pts = input.map((p) => ({ h: r5(p.h), v: r5(p.v), ...(p.corner ? { corner: true } : {}) }));
+  let pts: BlueprintHandle[] = input.map((p) => ({ h: r5(p.h), v: r5(p.v), ...(p.corner && !p.t ? { corner: true } : {}), ...(p.t ? { t: [r5(p.t[0]), r5(p.t[1])] as [number, number] } : {}) }));
   const far = (a: BlueprintHandle, b: BlueprintHandle, tol: number) => Math.hypot(a.h - b.h, a.v - b.v) > tol;
   pts = pts.filter((p, i) => i === 0 || far(p, pts[i - 1], 0.002));
   if (role.closed && pts.length > 3 && !far(pts[0], pts[pts.length - 1], 0.01)) pts.pop();
-  if (role.half) pts = pts.map((p) => ({ ...p, h: Math.abs(p.h) }));
+  if (role.half) pts = pts.map((p) => (p.h < 0 ? { ...p, h: -p.h, ...(p.t ? { t: [-p.t[0], p.t[1]] as [number, number] } : {}) } : p));
   if (role.kind === 'outline') {
     const k = role.views[0] === 'top' ? 'v' : 'h';
-    pts.sort((a, b) => a[k] - b[k]);
+    // handles with tangents keep their order (sorting would break the tangent directions): only flip a backwards line
+    if (pts.some((p) => p.t)) { if (pts[0][k] > pts[pts.length - 1][k]) pts = reverseHandles(pts); } else pts.sort((a, b) => a[k] - b[k]);
     pts = pts.filter((p, i) => i === 0 || p[k] - pts[i - 1][k] > 0.005);
   } else if (role.kind === 'section') {
-    if (pts.length > 1 && pts[0].v > pts[pts.length - 1].v) pts.reverse();
+    if (pts.length > 1 && pts[0].v > pts[pts.length - 1].v) pts = reverseHandles(pts);
     pts[0] = { ...pts[0], h: 0 }; pts[pts.length - 1] = { ...pts[pts.length - 1], h: 0 };
-  } else if (role.id === 'wsSide' && pts[0].v > pts[pts.length - 1].v) pts.reverse();
-  else if (role.id === 'rwSide' && pts[0].v < pts[pts.length - 1].v) pts.reverse();
-  else if ((role.id === 'archF' || role.id === 'archR') && pts[0].h > pts[pts.length - 1].h) pts.reverse();
+  } else if (role.id === 'wsSide' && pts[0].v > pts[pts.length - 1].v) pts = reverseHandles(pts);
+  else if (role.id === 'rwSide' && pts[0].v < pts[pts.length - 1].v) pts = reverseHandles(pts);
+  else if ((role.id === 'archF' || role.id === 'archR') && pts[0].h > pts[pts.length - 1].h) pts = reverseHandles(pts);
   if (pts.length < 3) return { error: `A ${role.short.toLowerCase()} needs at least 3 distinct points.` };
   return { points: pts };
 }
@@ -221,7 +223,7 @@ export function addDrawnLine(d: CarDesign, roleId: string, planePoints: Blueprin
   if (!d.body.blueprint) return { design: d, error: 'Start a blueprint first.' };
   const had = curveOfRole(d.body.blueprint, roleId);
   if (had && !replace) return { design: d, exists: true, error: `${role.short} is already drawn.` };
-  const n = normalizeLine(role, planePoints.map((p) => ({ ...p, h: storedH(view, p.h) })));
+  const n = normalizeLine(role, planePoints.map((p) => ({ ...p, h: storedH(view, p.h), ...(p.t ? { t: [storedH(view, p.t[0]), p.t[1]] as [number, number] } : {}) })));
   if (!n.points) return { design: d, error: n.error };
   return { design: putCurve(d, role, curveFor(d, role, n.points, had?.visible !== false)), replaced: !!had };
 }

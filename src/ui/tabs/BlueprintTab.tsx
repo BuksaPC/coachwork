@@ -1,6 +1,6 @@
 import { calibrateAxis, referenceScales } from '../../core/reference-calibration';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { ALL_BLUEPRINT_CURVES as BLUEPRINT_CURVES, blueprintBounds, curveDef, insertHandle, moveHandle, removeHandle, sampleCurve, surfaceCurves, toggleCorner } from '../../body/blueprint';
+import { ALL_BLUEPRINT_CURVES as BLUEPRINT_CURVES, autoTangent, blueprintBounds, curveDef, insertHandle, moveHandle, removeHandle, sampleCurve, surfaceCurves, toggleCorner } from '../../body/blueprint';
 import type { BlueprintCurve, BlueprintHandle, ReferenceImage, ReferenceView } from '../../core/design';
 import { buildStore, designStore, notify, ui } from '../state/app';
 import { PanelLinesBar } from './PanelLinesBar';
@@ -16,16 +16,18 @@ import { cachedGray, loadGray } from '../reference/image-data';
 import { regionOutline, snapPlane, type Gray } from '../reference/image-trace';
 import { guideIn, worldOf, type WorldLink } from '../reference/linked-views';
 import { autoTrace, type TraceInput, type TraceResult } from '../state/blueprint-trace-ops';
-import { BlueprintDrawingTools, PackagingOverlay, InferenceReport } from './BlueprintDrawingTools';
+import { BlueprintDrawingTools, DisagreePanel, PackagingOverlay, InferenceReport, ToolButtons } from './BlueprintDrawingTools';
 import type { BlueprintSolveResult } from '../../body/blueprint-solve';
+import { arcHandles, lineHandles, setTangent } from '../../body/blueprint-draw';
+import { disagreementsOf } from '../../body/blueprint-disagree';
 
 const VIEWS: { id: ReferenceView; label: string }[] = [{ id: 'side', label: 'Side' }, { id: 'top', label: 'Top' }, { id: 'front', label: 'Front' }, { id: 'rear', label: 'Rear' }];
 
 /** A line being drawn: placing points, or placed and waiting for its role. `role` is set when drawing a specific role (Missing lines, legend). */
-export interface DrawState { stage: 'place' | 'assign'; pts: BlueprintHandle[]; role?: string }
+export interface DrawState { stage: 'place' | 'assign'; pts: BlueprintHandle[]; role?: string; /** Straight-line or 3-point arc tool (free-form when absent). */ tool?: 'line' | 'arc' }
 
 /** Assisted tracing and linked-view state shared by every editor pane. */
-export interface Assist { snap: boolean; pick: boolean; setPick(b: boolean): void; link: WorldLink | null; active: boolean; fullscreen: boolean; onActivate(v: ReferenceView): void; traceView(v: ReferenceView): void }
+export interface Assist { snap: boolean; pick: boolean; setPick(b: boolean): void; link: WorldLink | null; active: boolean; fullscreen: boolean; onActivate(v: ReferenceView): void; traceView(v: ReferenceView): void; tangents: boolean; setTangents(b: boolean): void; markers: boolean; setMarkers(b: boolean): void }
 /** Milliseconds the last fit took: live dragging refits no more often than every couple of fit times. */
 let fitMs = 30;
 
@@ -50,6 +52,8 @@ export function BlueprintTab() {
   const [roleMsg, setRoleMsg] = useState('');
   const [snap, setSnap] = useState(true);
   const [pick, setPick] = useState(false);
+  const [tangents, setTangents] = useState(false);
+  const [markers, setMarkers] = useState(true);
   const [full, setFull] = useState(false);
   const [fullLayout, setFullLayout] = useState<FullLayout>('grid');
   const [busy, setBusy] = useState(false);
@@ -95,11 +99,11 @@ export function BlueprintTab() {
   };
 
   /** Start drawing: any line (role picked afterwards) or one specific role (switches to its view). */
-  const startDraw = (role?: string) => {
+  const startDraw = (role?: string, tool?: 'line' | 'arc') => {
     const r = role ? roleInfo(role) : undefined;
     if (r) setView(r.views[0]);
     setSel(null); setHl(null); setRoleMsg(''); setInfo('');
-    setDraw({ stage: 'place', pts: [], role });
+    setDraw({ stage: 'place', pts: [], role, ...(tool ? { tool } : {}) });
   };
   const cancelDraw = () => { setDraw(null); setRoleMsg(''); };
   /** Gives the drawn points a role: stores the curve like an extracted one. */
@@ -112,11 +116,14 @@ export function BlueprintTab() {
     setInfo(`${roleInfo(roleId)?.label} ${r.replaced ? 'replaced' : 'added'}. Press Fit to apply it${roleInfo(roleId)?.store === 'panelLines' ? ' (then Apply panel lines)' : ''}.`);
     if (designStore.design.body.blueprint?.live) doFit('bp:live');
   };
-  const finishDraw = (dropLast = false) => {
+  const finishDraw = (dropLast = false, override?: BlueprintHandle[]) => {
     if (!draw || draw.stage !== 'place') return;
     // a double-click delivers two clicks: the second is not a new point
-    const pts = dropLast ? draw.pts.slice(0, -1) : draw.pts;
-    if (pts.length < 3) { setRoleMsg('Place at least 3 points, then double-click or press Enter.'); setDraw({ ...draw, pts }); return; }
+    let pts = override ?? (dropLast ? draw.pts.slice(0, -1) : draw.pts);
+    const min = draw.tool === 'line' ? 2 : 3;
+    if (pts.length < min) { setRoleMsg(draw.tool === 'arc' ? 'Click the start, a point on the arc and the end.' : `Place at least ${min} points, then double-click or press Enter.`); setDraw({ ...draw, pts }); return; }
+    if (draw.tool === 'arc') pts = arcHandles(pts[0], pts[1], pts[2]);
+    else if (draw.tool === 'line') pts = lineHandles(pts);
     setRoleMsg('');
     if (draw.role) assign(draw.role, false, pts, view); else setDraw({ stage: 'assign', pts });
   };
@@ -128,6 +135,22 @@ export function BlueprintTab() {
       if (e.key === 'Escape') { cancelDraw(); e.preventDefault(); }
       else if (draw.stage === 'place' && e.key === 'Enter') { finishDraw(); e.preventDefault(); }
       else if (draw.stage === 'place' && e.key === 'Backspace') { setDraw({ ...draw, pts: draw.pts.slice(0, -1) }); e.preventDefault(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  /** Tool shortcuts: L straight line, A arc, T tangent grips, K conflict markers (not while typing in a field). */
+  useEffect(() => {
+    if (!bp) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if ((t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === 'l' || k === 'a') { if (draw?.tool === (k === 'l' ? 'line' : 'arc')) cancelDraw(); else startDraw(undefined, k === 'l' ? 'line' : 'arc'); }
+      else if (k === 't') setTangents(!tangents);
+      else if (k === 'k') setMarkers(!markers);
+      else return;
+      e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -147,7 +170,7 @@ export function BlueprintTab() {
     const c = sel && bp && allCurves(bp).find((x) => x.id === sel.id), p = c && sel && c.points[sel.i];
     return c && p ? worldOf(c.view, toPlane(c.view, p.h), p.v) : null;
   }, [bp, sel, draw, view]);
-  const assist = (v: ReferenceView): Assist => ({ snap, pick, setPick, link, active: v === view, fullscreen: full, onActivate: changeView, traceView: (x) => { void traceViews(x); } });
+  const assist = (v: ReferenceView): Assist => ({ snap, pick, setPick, link, active: v === view, fullscreen: full, tangents, setTangents, markers, setMarkers, onActivate: changeView, traceView: (x) => { void traceViews(x); } });
   /** Legend / checklist click: select a drawn line (switching view) or start drawing an undrawn role. */
   const pickRole = (id: string) => {
     const r = roleInfo(id);
@@ -155,6 +178,8 @@ export function BlueprintTab() {
     if (allCurves(bp).some((c) => c.id === id)) { setView(r.views[0]); setSel(null); setHl(id); setDraw(null); setRoleMsg(''); }
     else startDraw(id);
   };
+  /** Select a curve from the disagreement list (switching to its view). */
+  const pickCurve = (id: string, v: ReferenceView) => { setView(v); setSel(null); setHl(id); setDraw(null); setRoleMsg(''); };
   const reassign = (to: string, replace: boolean) => {
     if (!selId) return;
     let res: ReturnType<typeof reassignRole> | null = null;
@@ -168,7 +193,7 @@ export function BlueprintTab() {
 
   const renderEditor = (v: ReferenceView) => (
     <Editor key={v} view={v} sel={sel} setSel={setSel} onFit={(k, q) => doFit(k ?? 'bp:live', q)} layout={layout} refs={refs} values={values} wheels={wheels} showBuilt={showBuilt} showPackaging={showPackaging}
-      selId={selId} setHl={setHl} draw={draw} setDraw={setDraw} onStartDraw={() => startDraw()} onFinishDraw={finishDraw} onCancelDraw={cancelDraw} drawMsg={draw?.stage === 'place' && v === view ? roleMsg : ''} assist={assist(v)} />
+      selId={selId} setHl={setHl} draw={draw} setDraw={setDraw} onStartDraw={(tool) => startDraw(undefined, tool)} onFinishDraw={finishDraw} onCancelDraw={cancelDraw} drawMsg={draw?.stage === 'place' && v === view ? roleMsg : ''} assist={assist(v)} />
   );
 
   return (
@@ -209,7 +234,7 @@ export function BlueprintTab() {
         {info && <p class={/held at the limit/.test(info) ? 'warn-text' : 'muted'} role="status" data-testid="blueprint-info">{info}</p>}
         <label class="check"><input type="checkbox" checked={bp.inferGlobals !== false} onChange={e => designStore.update(d => patchBlueprint(d, { inferGlobals: e.currentTarget.checked }))} />Infer body sliders before Fit<Hint id="blueprint.inferGlobals" /></label>
         <InferenceReport result={bp.fit === inference?.fit ? inference : null} />
-        <BlueprintDrawingTools />
+        <BlueprintDrawingTools onPick={pickCurve} />
         <BlueprintFidelity />
         <label class="check"><input type="checkbox" checked={showPackaging} onChange={e => setShowPackaging(e.currentTarget.checked)} />Show packaging limits<Hint id="blueprint.packaging" /></label>
         <label class="check"><input type="checkbox" data-testid="blueprint-show-built" checked={showBuilt} onChange={(e) => setShowBuilt(e.currentTarget.checked)} />Show the built car's lines<Hint id="blueprint.overlay" /></label>
@@ -242,6 +267,7 @@ export function BlueprintTab() {
           <button class="btn" data-testid="full-undo" disabled={!canUndo} onClick={() => designStore.undo()} title="Undo the last curve edit (Ctrl+Z)">Undo</button>
           <button class="btn" data-testid="full-redo" disabled={!canRedo} onClick={() => designStore.redo()} title="Redo (Ctrl+Shift+Z)">Redo</button>
           <button class="btn" disabled={busy || !refs.length} onClick={() => void traceViews()}>Auto-trace all</button>
+          <ToolButtons draw={draw} tangents={tangents} markers={markers} onTool={(t) => (draw?.tool === t ? cancelDraw() : startDraw(undefined, t))} setTangents={setTangents} setMarkers={setMarkers} testPrefix="full-" />
           <button class={`btn ${pick ? 'on' : ''}`} aria-pressed={pick} data-testid="full-pick" onClick={() => setPick(!pick)}>Click inside<Hint id="blueprint.clickInside" /></button>
           <select aria-label="Layout" value={fullLayout} onChange={(e) => setFullLayout(e.currentTarget.value as FullLayout)}><option value="grid">2 x 2</option><option value="row">Four across</option></select>
           <span class="muted mono">{bp.fit ? `Fit ${Math.round(bp.fit.strength * 100)}%` : 'Not fitted'}</span>
@@ -250,6 +276,7 @@ export function BlueprintTab() {
         panes={VIEWS.map((v) => renderEditor(v.id))}
         footer={<>
           {info && <p class="muted" role="status">{info}</p>}
+          <DisagreePanel onPick={pickCurve} compact />
           {draw?.stage === 'assign' && <RolePicker view={view} bp={bp} points={draw.pts.length} error={roleMsg} onPick={(id, replace) => assign(id, replace, draw.pts, view)} onCancel={cancelDraw} />}
           {selId && !draw && <RoleBox bp={bp} selId={selId} error={roleMsg} onReassign={reassign} onDelete={() => { designStore.update((d) => deleteCurve(d, selId)); setSel(null); setHl(null); setRoleMsg(''); }} />}
           <Handle sel={sel} setSel={setSel} onFit={() => bp.live && doFit('bp:live')} />
@@ -290,6 +317,7 @@ function Handle({ sel, setSel, onFit }: { sel: { id: string; i: number } | null;
       <div class="row-actions wrap">
         <strong>{curveDef(c.id)?.label} #{sel.i + 1}</strong>
         <button class={`btn small ${p.corner ? 'on' : ''}`} aria-pressed={!!p.corner} onClick={() => { set(toggleCorner(c, sel.i)); onFit(); }}>{p.corner ? 'Corner' : 'Smooth'}<Hint id="blueprint.corner" /></button>
+        <button class={`btn small ${p.t ? 'on' : ''}`} aria-pressed={!!p.t} data-testid="bp-tangent-toggle" title="Custom tangent: drag its grips (T shows them); press again for the automatic tangent" onClick={() => { set(setTangent(c, sel.i, p.t ? null : autoTangent(c.points, sel.i))); onFit(); }}>{p.t ? 'Tangent: custom (reset)' : 'Tangent: auto'}<Hint id="blueprint.tangent" /></button>
         <button class="btn small" disabled={c.points.length <= 3 || sel.i === 0 || sel.i === c.points.length - 1} onClick={() => { set(removeHandle(c, sel.i)); setSel(null); onFit(); }}>Delete</button>
       </div>
       <div class="row-actions">
@@ -300,7 +328,7 @@ function Handle({ sel, setSel, onFit }: { sel: { id: string; i: number } | null;
   );
 }
 
-interface EditorProps { view: ReferenceView; assist: Assist; sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void; onFit(key?: string, quick?: boolean): void; layout: unknown; refs: ReferenceImage[]; values: unknown; wheels: unknown; showBuilt?: boolean; showPackaging?: boolean; selId: string | null; setHl(id: string | null): void; draw: DrawState | null; setDraw(d: DrawState | null): void; onStartDraw(): void; onFinishDraw(dropLast?: boolean): void; onCancelDraw(): void; drawMsg: string }
+interface EditorProps { view: ReferenceView; assist: Assist; sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void; onFit(key?: string, quick?: boolean): void; layout: unknown; refs: ReferenceImage[]; values: unknown; wheels: unknown; showBuilt?: boolean; showPackaging?: boolean; selId: string | null; setHl(id: string | null): void; draw: DrawState | null; setDraw(d: DrawState | null): void; onStartDraw(tool?: 'line' | 'arc'): void; onFinishDraw(dropLast?: boolean, pts?: BlueprintHandle[]): void; onCancelDraw(): void; drawMsg: string }
 
 function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBuilt, showPackaging, selId, setHl, draw: drawAll, setDraw, onStartDraw, onFinishDraw, onCancelDraw, drawMsg }: EditorProps) {
   const draw = assist.active ? drawAll : null;
@@ -319,7 +347,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
   }, [view, bounds]);
   const [vb, setVb] = useState<{ view: ReferenceView; x: number; y: number; w: number; h: number } | null>(null);
   const box = vb && vb.view === view ? vb : { view, ...frame };
-  const drag = useRef<{ kind: 'handle'; id: string; i: number; last: number } | { kind: 'pan'; x: number; y: number } | null>(null);
+  const drag = useRef<{ kind: 'handle'; id: string; i: number; last: number } | { kind: 'tangent'; id: string; i: number; sign: 1 | -1; last: number } | { kind: 'pan'; x: number; y: number } | null>(null);
   const [calib, setCalib] = useState<{ id: string; pts: { x: number; y: number }[] } | null>(null);
   const images = refs.filter((r) => r.view === view && r.visible);
   const unit = box.w / 600;
@@ -400,7 +428,9 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
       e.preventDefault();
       svg.current?.focus();
       const s = snapQ(q, e);
-      setDraw({ ...draw, pts: [...draw.pts, { h: Math.round(s.x * 1e5) / 1e5, v: Math.round(-s.y * 1e5) / 1e5 }] });
+      const np = [...draw.pts, { h: Math.round(s.x * 1e5) / 1e5, v: Math.round(-s.y * 1e5) / 1e5 }];
+      if (draw.tool === 'arc' && np.length >= 3) { onFinishDraw(false, np); return; }
+      setDraw({ ...draw, pts: np });
       return;
     }
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
@@ -411,6 +441,17 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
     const d = drag.current;
     if (!d) {
       if (draw?.stage === 'place' && assist.snap && gray && !e.altKey) { const q = toSvg(e), s = snapQ(q, e); setMark(s !== q ? s : null); } else if (mark) setMark(null);
+      return;
+    }
+    if (d.kind === 'tangent') {
+      const c = allCurves(bp).find((x) => x.id === d.id), p = c?.points[d.i];
+      if (!c || !p) return;
+      const pl = planeOf(toSvg(e)), dh = fromPlane(view, pl.h) - p.h, dv = pl.v - p.v;
+      const t: [number, number] = [d.sign * dh, d.sign * dv];
+      if (Math.hypot(t[0], t[1]) < 0.003) return;
+      designStore.update((dd) => { const cur = dd.body.blueprint && allCurves(dd.body.blueprint).find((x) => x.id === d.id); return cur ? patchCurve(dd, setTangent(cur, d.i, t)) : dd; }, `bp:tan:${d.id}:${d.i}`);
+      const now = performance.now();
+      if (bp.live && now - d.last > Math.max(60, 2 * fitMs)) { d.last = now; onFit(`bp:tan:${d.id}:${d.i}`, true); }
       return;
     }
     if (d.kind === 'handle') {
@@ -429,6 +470,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
     const d = drag.current;
     drag.current = null;
     if (d?.kind === 'handle') { if (bp.live) onFit(`bp:drag:${d.id}:${d.i}`, false); designStore.endCoalesce(); }
+    if (d?.kind === 'tangent') { if (bp.live) onFit(`bp:tan:${d.id}:${d.i}`, false); designStore.endCoalesce(); }
   };
   const wheel = (e: WheelEvent) => {
     e.preventDefault();
@@ -440,6 +482,11 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     drag.current = { kind: 'handle', id, i, last: 0 };
     setSel({ id, i });
+  };
+  const startTangent = (e: PointerEvent, id: string, i: number, sign: 1 | -1) => {
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    drag.current = { kind: 'tangent', id, i, sign, last: 0 };
   };
   const addAt = (e: MouseEvent, c: BlueprintCurve) => {
     const pl = planeOf(toSvg(e));
@@ -453,6 +500,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
     }
   };
   const curves = allCurves(bp).filter((c) => c.view === view);
+  const marks = disagreementsOf(design).flatMap((x) => x.marks.filter((m) => m.view === view).map((m) => ({ ...m, x })));
   const sideImg = images.find((r) => r.view === 'side' || r.view === 'top') ?? images[0];
 
   return (
@@ -493,6 +541,20 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
             })}
           </g>;
         })}
+        {sel && (() => {
+          const c = curves.find((x) => x.id === sel.id), p = c?.points[sel.i];
+          if (!c || !p || c.visible === false || (!assist.tangents && !p.t)) return null;
+          const tv = p.t ?? autoTangent(c.points, sel.i), x = toPlane(view, p.h), y = -p.v, dx = toPlane(view, tv[0]), dy = -tv[1], r = unit * 4.5;
+          return <g class="bp-tangent" data-testid="bp-tangent-grips">
+            <line x1={x - dx} y1={y - dy} x2={x + dx} y2={y + dy} />
+            {([1, -1] as const).map((sg) => <rect key={sg} x={x + sg * dx - r} y={y + sg * dy - r} width={2 * r} height={2 * r} transform={`rotate(45 ${x + sg * dx} ${y + sg * dy})`} class={`bp-tangent-grip ${p.t ? 'custom' : ''}`} data-testid={`bp-tangent-grip-${sg > 0 ? 'out' : 'in'}`} onPointerDown={(e) => startTangent(e, c.id, sel.i, sg)} />)}
+          </g>;
+        })()}
+        {assist.markers && marks.map((m, i) => <g key={i} class="bp-conflict" data-testid="bp-conflict-mark" onPointerDown={(e) => { e.stopPropagation(); setSel(null); setHl(m.x.outline); }}>
+          <title>{m.x.message}</title>
+          <circle cx={m.h} cy={-m.v} r={unit * 8} />
+          <text x={m.h + unit * 11} y={-m.v - unit * 9} font-size={unit * 12}>{m.x.mm} mm</text>
+        </g>)}
         {draw && draw.pts.length > 0 && <g class="bp-drawing" pointer-events="none" data-testid="blueprint-drawing">
           <path class="bp-halo" d={'M' + draw.pts.map((p) => `${p.h},${-p.v}`).join('L')} />
           <path class="bp-draft" d={'M' + draw.pts.map((p) => `${p.h},${-p.v}`).join('L')} />
@@ -501,11 +563,12 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
         {mark && <circle cx={mark.x} cy={mark.y} r={unit * 6} class="bp-snap-mark" data-testid="snap-mark" />}
       </svg>
       {assist.pick && <p class="muted" role="status" data-testid="blueprint-pick-status">Click inside a closed shape (window, door, lamp, grille): its outline becomes a closed line. Esc cancels.</p>}
-      {draw?.stage === 'place' && <p class="muted" role="status" data-testid="blueprint-draw-status">{draw.role ? `Drawing ${roleInfo(draw.role)?.label}. ` : ''}{draw.pts.length} point{draw.pts.length === 1 ? '' : 's'}. Click to place points; double-click or Enter to finish, Backspace removes the last point, Esc cancels.{drawMsg && <span class="warn-text"> {drawMsg}</span>}</p>}
+      {draw?.stage === 'place' && <p class="muted" role="status" data-testid="blueprint-draw-status">{draw.role ? `Drawing ${roleInfo(draw.role)?.label}. ` : ''}{draw.pts.length} point{draw.pts.length === 1 ? '' : 's'}. {draw.tool === 'arc' ? 'Arc: click the start, a point on the arc, then the end.' : draw.tool === 'line' ? 'Straight line: click two or more points; double-click or Enter finishes.' : 'Click to place points; double-click or Enter to finish.'} Backspace removes the last point, Esc cancels.{drawMsg && <span class="warn-text"> {drawMsg}</span>}</p>}
       <div class="row-actions wrap">
         <button class={`btn small ${draw?.stage === 'place' ? 'on' : ''}`} data-testid="blueprint-draw-line" aria-pressed={draw?.stage === 'place'} title="Place points over the image or grid, then say what the line is"
           onClick={() => { if (draw) onCancelDraw(); else { assist.onActivate(view); onStartDraw(); } }}>{draw?.stage === 'place' ? 'Cancel drawing' : 'Draw line'}<Hint id="blueprint.draw" /></button>
-        {draw?.stage === 'place' && <button class="btn small" data-testid="blueprint-draw-finish" disabled={draw.pts.length < 3} onClick={() => onFinishDraw()}>Finish line</button>}
+        {draw?.stage === 'place' && <button class="btn small" data-testid="blueprint-draw-finish" disabled={draw.pts.length < (draw.tool === 'line' ? 2 : 3)} onClick={() => onFinishDraw()}>Finish line</button>}
+        <ToolButtons draw={draw} tangents={assist.tangents} markers={assist.markers} onTool={(t) => { if (draw?.tool === t) onCancelDraw(); else { assist.onActivate(view); onStartDraw(t); } }} setTangents={assist.setTangents} setMarkers={assist.setMarkers} />
         <button class={`btn small ${assist.pick && assist.active ? 'on' : ''}`} data-testid="blueprint-click-inside" aria-pressed={assist.pick} disabled={!ref0} title="Click inside a closed shape in the image to get its outline" onClick={() => { assist.onActivate(view); assist.setPick(!assist.pick); }}>Click inside<Hint id="blueprint.clickInside" /></button>
         <button class="btn small" data-testid="blueprint-trace-view" disabled={!ref0} title="Trace this view's outline from its image" onClick={() => assist.traceView(view)}>Trace this view</button>
         <button class="btn small" onClick={() => setVb(null)}>Reset view</button>

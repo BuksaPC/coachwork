@@ -477,4 +477,9 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .bp-pane-title.on { opacity: 1; color: var(--accent, #4aa3ff); }
 .bp-link { stroke: #4aa3ff; stroke-width: 1; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; opacity: 0.9; }
 .bp-link.mirror { opacity: 0.4; }
+.bp-conflict circle { fill: rgba(255, 90, 70, 0.14); stroke: #ff5a46; stroke-width: 2; vector-effect: non-scaling-stroke; cursor: pointer; }
+.bp-conflict text { fill: #ff8a78; paint-order: stroke; stroke: #101418; stroke-width: 3; vector-effect: non-scaling-stroke; font-family: ui-monospace, monospace; pointer-events: none; }
+.bp-tangent line { stroke: #7fd0ff; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.bp-tangent-grip { fill: #101418; stroke: #7fd0ff; stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; }
+.bp-tangent-grip.custom { fill: #7fd0ff; }
 .bp-snap-mark { fill: none; stroke: #ff4dd2; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }

@@ -51,7 +51,20 @@ const cageCurve = (d: BlueprintCurveDef | undefined) => d?.kind === 'outline' ||
 type P2 = [number, number];
 const sub2 = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
 
-/** Dense polyline through the handles: Hermite segments, smooth tangents, sharp at corner handles. */
+/** Hermite end tangent of a handle's Bezier-style tangent override (the control point offset times 3). */
+export const tanM = (t: readonly [number, number]): P2 => [3 * t[0], 3 * t[1]];
+/** The tangent override of handle `i` as it would be without one (the Bezier offset the automatic tangent implies), for display. */
+export function autoTangent(pts: BlueprintHandle[], i: number): [number, number] {
+  const n = pts.length, p = pts[i], last = i === n - 1;
+  const o = last ? pts[i - 1] : pts[i + 1];
+  const c: P2 = last ? [p.h - o.h, p.v - o.v] : [o.h - p.h, o.v - p.v], L = Math.hypot(c[0], c[1]) || 1;
+  let d = c;
+  if (!last && !p.corner && i > 0) d = [pts[i + 1].h - pts[i - 1].h, pts[i + 1].v - pts[i - 1].v];
+  const l = Math.hypot(d[0], d[1]) || 1;
+  return [(d[0] / l) * L / 3, (d[1] / l) * L / 3];
+}
+
+/** Dense polyline through the handles: Hermite segments, smooth tangents (or a handle's own `t`), sharp at corner handles. */
 export function sampleCurve(pts: BlueprintHandle[], per = 14): P2[] {
   const n = pts.length;
   if (n < 2) return pts.map((p) => [p.h, p.v] as P2);
@@ -64,8 +77,8 @@ export function sampleCurve(pts: BlueprintHandle[], per = 14): P2[] {
   const out: P2[] = [];
   for (let i = 0; i < n - 1; i++) {
     const a = P[i], b = P[i + 1], c = sub2(b, a), L = Math.hypot(c[0], c[1]);
-    const m0: P2 = pts[i].corner || i === 0 ? c : [unit(i)[0] * L, unit(i)[1] * L];
-    const m1: P2 = pts[i + 1].corner || i + 1 === n - 1 ? c : [unit(i + 1)[0] * L, unit(i + 1)[1] * L];
+    const m0: P2 = pts[i].t ? tanM(pts[i].t!) : pts[i].corner || i === 0 ? c : [unit(i)[0] * L, unit(i)[1] * L];
+    const m1: P2 = pts[i + 1].t ? tanM(pts[i + 1].t!) : pts[i + 1].corner || i + 1 === n - 1 ? c : [unit(i + 1)[0] * L, unit(i + 1)[1] * L];
     for (let j = 0; j < per; j++) {
       const t = j / per, t2 = t * t, t3 = t2 * t;
       const h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
@@ -77,7 +90,7 @@ export function sampleCurve(pts: BlueprintHandle[], per = 14): P2[] {
 }
 
 /** Value of a sampled curve at a parameter (coordinate `pi`, the other coordinate is returned); null outside its span. */
-function evalAt(poly: P2[], t: number, pi: 0 | 1): number | null {
+export function evalAt(poly: P2[], t: number, pi: 0 | 1): number | null {
   const vi = 1 - pi;
   for (let i = 0; i + 1 < poly.length; i++) {
     const a = poly[i][pi], b = poly[i + 1][pi];
@@ -201,7 +214,7 @@ function segDist(p: P2, a: P2, b: P2): number {
 
 /** Points of a cage-governed curve measured on a refined surface (h, v in the curve's view plane). */
 /** Stations whose cage vertex on `row` advances along y (the nose / tail caps fold back and are left to the smoothing). */
-function usableStations(cage: Cage, row: number): boolean[] {
+export function usableStations(cage: Cage, row: number): boolean[] {
   let last = -Infinity;
   return Array.from({ length: NS }, (_, s) => {
     // low rows inside the wheel arches are shaped by the arch parameters, not by a sill line
@@ -214,7 +227,7 @@ function usableStations(cage: Cage, row: number): boolean[] {
 }
 
 /** The roof-rail row is a greenhouse line (A-pillar, roof side, C-pillar): over the bonnet and the deck it is not governed. */
-const inSpan = (row: number, s: number) => row !== ROW.rail || (s >= ST.cowl - 1 && s <= ST.deckStart + 1);
+export const inSpan = (row: number, s: number) => row !== ROW.rail || (s >= ST.cowl - 1 && s <= ST.deckStart + 1);
 
 function surfacePoints(cage: Cage, g: { pos: Float64Array }, def: BlueprintCurveDef, row: number | undefined, station: number | undefined): P2[] {
   const out: P2[] = [];
@@ -327,7 +340,7 @@ export function moveHandle(c: BlueprintCurve, i: number, h: number, v: number): 
   return { ...c, points: pts };
 }
 export function toggleCorner(c: BlueprintCurve, i: number): BlueprintCurve {
-  return { ...c, points: c.points.map((p, j) => { if (j !== i) return p; const { corner, ...rest } = p; return corner ? rest : { ...rest, corner: true }; }) };
+  return { ...c, points: c.points.map((p, j) => { if (j !== i) return p; const { corner, t: _t, ...rest } = p; return corner ? rest : { ...rest, corner: true }; }) };
 }
 export function removeHandle(c: BlueprintCurve, i: number): BlueprintCurve {
   return c.points.length <= 3 || i === 0 || i === c.points.length - 1 ? c : { ...c, points: c.points.filter((_, j) => j !== i) };
@@ -587,6 +600,8 @@ export function blueprintBounds(design: CarDesign): { yF: number; yR: number; xM
   return { yF: c.info.yF, yR: c.info.yR, xMax, zMax };
 }
 
+const tOf = (p: BlueprintHandle): { t?: [number, number] } => (Array.isArray(p.t) && p.t.length === 2 && p.t.every((x) => typeof x === 'number' && Number.isFinite(x)) ? { t: [p.t[0], p.t[1]] } : {});
+
 /** Defensive load: keeps only well-formed curves and a well-formed fit. */
 export function normalizeBlueprint(input: unknown): BodyBlueprint | undefined {
   const b = input as Partial<BodyBlueprint> | null;
@@ -601,11 +616,11 @@ export function normalizeBlueprint(input: unknown): BodyBlueprint | undefined {
   }
   const curves: BlueprintCurve[] = rawCurves.filter((c): c is BlueprintCurve =>
     !!c && typeof c.id === 'string' && !!curveDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
-  ).map((c) => ({ ...c, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}) })) }));
+  ).map((c) => ({ ...c, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}), ...tOf(p) })) }));
   const f = b.fit;
   const fit = f && Array.isArray(f.offsets) && f.offsets.length === NS * KH * 3 && f.offsets.every(fin) ? { offsets: f.offsets, strength: fin(f.strength) ? Math.min(1, Math.max(0, f.strength)) : 1 } : undefined;
   const panelLines: BlueprintCurve[] = rawLines.filter((c): c is BlueprintCurve =>
     !!c && typeof c.id === 'string' && !!panelLineDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
-  ).map((c) => ({ id: c.id, view: panelLineDef(c.id)!.view, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}) })), ...(c.visible === false ? { visible: false } : {}) }));
+  ).map((c) => ({ id: c.id, view: panelLineDef(c.id)!.view, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}), ...tOf(p) })), ...(c.visible === false ? { visible: false } : {}) }));
   return { enabled: b.enabled === true, curves, ...(typeof b.inferGlobals === 'boolean' ? { inferGlobals: b.inferGlobals } : {}), ...(fit ? { fit } : {}), ...(b.live ? { live: true } : {}), ...(b.detail === true ? { detail: true } : {}), ...(panelLines.length ? { panelLines } : {}) };
 }
