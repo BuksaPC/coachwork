@@ -10,6 +10,7 @@ import { DETAIL_TYPES } from './fixtures-details';
 import { splitLightMesh } from './light-meshes';
 import { LIGHT_TYPES } from './fixtures-lights';
 import { EXTRA_TYPES } from './fixtures-extra';
+import { UTILITY_TYPES } from './fixtures-utility';
 import type { FixtureType } from './fixture-lib';
 import { resolveGrillePlacement, resolveGrilleConform } from './grille';
 import { fixtureFrame, fixturePose, type FixtureFrame } from './fixture-transform';
@@ -18,7 +19,7 @@ import { RAD, add, clamp, dot, len, mScale, mul, norm, sub, applyMat, type V3 } 
 
 export type { FixtureType } from './fixture-lib';
 
-export const FIXTURE_TYPES: FixtureType[] = [...LIGHT_TYPES, ...DETAIL_TYPES, ...AERO_TYPES, ...EXTRA_TYPES, bumper];
+export const FIXTURE_TYPES: FixtureType[] = [...LIGHT_TYPES, ...DETAIL_TYPES, ...AERO_TYPES, ...EXTRA_TYPES, ...UTILITY_TYPES, bumper];
 
 /**
  * Local frame of a fixture at surface parameters (u, v). Z = outward normal, Y = surface u direction (rearwards)
