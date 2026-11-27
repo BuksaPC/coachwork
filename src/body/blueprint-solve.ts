@@ -64,7 +64,7 @@ export function solveBlueprint(design: CarDesign, floors: PackageFloor[] | ((des
     constrainOffsets(cage, offsets, strength, false);
     applyOffsets(pos, off, strength);
   };
-  const archResidual = fitArchLips(cage, fittedBp, offsets, r.fit.strength, applyConstrained);
+  const archResidual = fitArchLips(cage, fittedBp, offsets, r.fit.strength, applyConstrained, quick ? 7e-4 : 0);
   constrainOffsets(cage, offsets, r.fit.strength);
   // Clean base body first: smooth locally wherever the defect checker still finds a dent, crease, fold or intersection.
   const clean = quick ? null : cleanPass({ ...d1, body: { ...d1.body, blueprint: fittedBp } }, cage, offsets, r.fit.strength);

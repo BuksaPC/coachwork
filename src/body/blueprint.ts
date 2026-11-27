@@ -379,6 +379,8 @@ function nearestOn(poly: P2[], near: P2): P2 | null {
 /** Packaging limit: the profile top must stay at or above `z` between `y0` and `y1` (engine bay, head room). */
 export interface PackageFloor { y0: number; y1: number; z: number; label: string }
 
+/** The undeformed cage's level-2 surface per cage object: curveTargets asks for it on every measuring pass of a fit. */
+const restSurface = new WeakMap<Cage, ReturnType<typeof refine>>();
 export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Float64Array }, floors: PackageFloor[] = [], hit?: Set<string>): Targets {
   const N = NS * KH, t: Targets = { x: new Float64Array(N), z: new Float64Array(N), nx: new Float64Array(N), nz: new Float64Array(N) };
   // Exact curve samples outrank falloff bands; outline samples outrank crossing sections.
@@ -395,7 +397,8 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
   const P = cage.pos;
   // Coordinate of vertex (s, k): on the refined surface when given (what the fit must hit), else on the cage.
   const co = (s: number, k: number, c: number) => (g ? at1(g, s, k, c) : P[(s * RING + k) * 3 + c]);
-  const rest = g ? refine(cage, cage.pos, 2) : undefined;
+  let rest = g ? restSurface.get(cage) : undefined;
+  if (g && !rest) { rest = refine(cage, cage.pos, 2); restSurface.set(cage, rest); }
   const baseCo = (s: number, k: number, c: number) => rest ? at1(rest, s, k, c) : co(s, k, c);
   // Tensor-product compact C1 support: every target carries its cross-section neighbours and nearby stations.
   // Distances use the undeformed cage, so the band cannot shrink as the solver converges.
@@ -566,7 +569,8 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], qui
   };
   const store = (dx: Float64Array, dz: Float64Array, round: boolean) => {
     for (let i = 0; i < N; i++) { const k = i % KH; if (k === 0 || k === KH - 1) dx[i] = 0; offsets[i * 3] = (round ? r5(dx[i]) : dx[i]) || 0; offsets[i * 3 + 2] = (round ? r5(dz[i]) : dz[i]) || 0; }
-    constrainOffsets(cage, offsets);
+    // live dragging: the fold projection (a subdivision pass per round) runs on the final pass only
+    constrainOffsets(cage, offsets, 1, !quick || round);
   };
   if (constrained) {
     // The smooth basis starts coarse; knots are added only where it cannot follow what the unrestricted fair solve wants.
@@ -583,7 +587,7 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], qui
       if (measure(fitted(1), true) < (quick ? 7e-4 : 2e-4)) break;
     }
     store(fairX.solve(needX), fairZ.solve(needZ), true);
-    constrainPackaging(cage, offsets, floors);
+    constrainPackaging(cage, offsets, floors, quick);
   }
   // Same conservative fold test as buildShape; ease the fit off until it no longer folds.
   const base = refine(cage, cage.pos);

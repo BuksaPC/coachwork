@@ -77,11 +77,15 @@ describe('tangent override', () => {
 });
 
 describe('cross-view disagreements', () => {
-  it('Golf: sill is about 3 cm lower than the mid section; list is sorted and carries marks in both views', () => {
-    const list = disagreements(golf());
+  const lowerSill = (d: ReturnType<typeof golf>, dz: number) => { const bp = d.body.blueprint!; return { ...d, body: { ...d.body, blueprint: { ...bp, curves: bp.curves.map((c) => (c.id === 'sill' ? { ...c, points: c.points.map((p) => ({ ...p, v: p.v + dz })) } : c)) } } }; };
+  it('Golf as traced reports nothing (roof edge, belt and plan sit on the glass / flank of the section within a few mm)', () => {
+    expect(disagreements(golf())).toEqual([]);
+  });
+  it('a sill drawn 4 cm low is reported with marks in both views; list sorted', () => {
+    const list = disagreements(lowerSill(golf(), -0.04));
     const sill = list.find((x) => x.outline === 'sill' && x.section === 'secM');
     expect(sill).toBeTruthy();
-    expect(sill!.mm).toBeGreaterThan(20); expect(sill!.mm).toBeLessThan(45);
+    expect(sill!.mm).toBeGreaterThan(25); expect(sill!.mm).toBeLessThan(60);
     expect(sill!.diff).toBeLessThan(0);
     expect(sill!.message).toMatch(/lower than the mid section/);
     expect(sill!.marks.map((m) => m.view).sort()).toEqual(['front', 'side']);
@@ -89,10 +93,8 @@ describe('cross-view disagreements', () => {
     expect(list.every((x) => x.mm >= 10)).toBe(true);
   });
   it('moving the sill onto the section removes the disagreement', () => {
-    const d = golf(), s = disagreements(d).find((x) => x.outline === 'sill' && x.section === 'secM')!;
-    const bp = d.body.blueprint!;
-    const fixed = { ...d, body: { ...d.body, blueprint: { ...bp, curves: bp.curves.map((c) => (c.id === 'sill' ? { ...c, points: c.points.map((p) => ({ ...p, v: p.v - s.diff })) } : c)) } } };
-    expect(disagreements(fixed).some((x) => x.outline === 'sill' && x.section === 'secM')).toBe(false);
+    const d = lowerSill(golf(), -0.04), s = disagreements(d).find((x) => x.outline === 'sill' && x.section === 'secM')!;
+    expect(disagreements(lowerSill(d, -s.diff)).some((x) => x.outline === 'sill' && x.section === 'secM')).toBe(false);
   });
 });
 

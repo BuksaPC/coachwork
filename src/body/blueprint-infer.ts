@@ -37,7 +37,12 @@ export function drawnTail(d: CarDesign): string | undefined {
 }
 
 
-/** Drawing tolerance for the floor height: nearer than this keeps the current ride height (a drawn floor is only that good). */
+/**
+ * Drawing tolerance for the floor height: nearer than this keeps the current ride height (a drawn floor is only that good).
+ * Measured, not just assumed: without it the Golf refit takes the section floor (30 mm higher than its tuned 0.15 m), the cage
+ * rows re-stack and the profile-top fit loses 8 mm RMS (3.0 -> 11.0) and the shoulder 18 mm. The result is therefore
+ * start-dependent within this band; a blank start (default ride height) lands where the drawing puts it outside the band.
+ */
 const RIDE_TOLERANCE = 0.035;
 
 export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
@@ -71,10 +76,7 @@ export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
       // The profile ends where the deck edge starts to roll over: the tail extends past it by that edge radius.
       yr += 0.9 * Number(input.body.values['details.edgeTopRear']);
     }
-    // The rear end is the least certain bound (an unclosed plan tail is only an estimate): a length within a decimetre
-    // of the current one is kept, so re-fitting a tuned car does not slide its rear panel lines.
-    const cur = Number(input.body.values['size.length']), est = yr - yf + 0.04;
-    put('size.length', est, 'profile/plan longitudinal bounds', true);
+    put('size.length', yr - yf + 0.04, 'profile/plan longitudinal bounds', true);
     put('size.frontOverhang', -yf - wb / 2 + 0.02, 'front bound and front arch', true);
     inferred.push({ id: 'size.rearOverhang', value: Math.round((yr - wb / 2 + 0.02) * 1e5) / 1e5, source: 'rear bound and rear arch', approximate: true });
   }
