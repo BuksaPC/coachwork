@@ -109,6 +109,7 @@ function RoleOptions({ view, used }: { view: ReferenceView; used: Set<string> })
 interface PickerProps { view: ReferenceView; bp: BodyBlueprint | undefined; points: number; error: string; onPick(roleId: string, replace: boolean): void; onCancel(): void }
 
 /** "What is this line?" menu shown after a line is drawn. Roles already drawn ask before replacing. */
+const DETAIL_CATS = new Set<string>(['seams', 'openings']);
 export function RolePicker({ view, bp, points, error, onPick, onCancel }: PickerProps) {
   const used = drawnRoles(bp);
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -125,7 +126,7 @@ export function RolePicker({ view, bp, points, error, onPick, onCancel }: Picker
         <button class="btn small primary" data-testid="role-replace-yes" onClick={() => { onPick(confirm, true); setConfirm(null); }}>Replace</button>
         <button class="btn small" onClick={() => setConfirm(null)}>Back</button>
       </div>}
-      {CATEGORIES.map((cat) => {
+      {CATEGORIES.filter((cat) => !DETAIL_CATS.has(cat.id)).map((cat) => {
         const rs = rolesInCategory(cat.id, view);
         return rs.length ? (
           <div class="bp-legend-cat" key={cat.id}>
@@ -142,6 +143,26 @@ export function RolePicker({ view, bp, points, error, onPick, onCancel }: Picker
           </div>
         ) : null;
       })}
+      {CATEGORIES.some((cat) => DETAIL_CATS.has(cat.id) && rolesInCategory(cat.id, view).length > 0) && <details class="bp-more" data-testid="role-picker-details" open={!!look && DETAIL_CATS.has(roleInfo(look)?.category as string)}>
+        <summary>Details (optional: add after the body is clean)</summary>
+      {CATEGORIES.filter((cat) => DETAIL_CATS.has(cat.id)).map((cat) => {
+        const rs = rolesInCategory(cat.id, view);
+        return rs.length ? (
+          <div class="bp-legend-cat" key={cat.id}>
+            <span class="bp-legend-title">{cat.label}</span>
+            <div class="bp-pick-list">
+              {rs.map((r) => (
+                <button key={r.id} type="button" class={`bp-legend-item pick ${look === r.id ? 'sel' : ''}`} data-testid={`role-pick-${r.id}`} title={`${r.label}. ${r.doc.summary}${used.has(r.id) ? ' (already drawn: asks before replacing)' : ''}`}
+                  onMouseEnter={() => setLook(r.id)} onFocus={() => setLook(r.id)}
+                  onClick={() => (used.has(r.id) ? setConfirm(r.id) : onPick(r.id, false))}>
+                  <Swatch id={r.id} /><span class="bp-pick-name">{r.short}{used.has(r.id) && <span class="muted"> (drawn)</span>}</span><span class="muted bp-pick-sum">{r.doc.summary}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null;
+      })}
+      </details>}
       {look && roleInfo(look)?.views.includes(view) && <div class="role-desc-inline" data-testid="picker-desc"><strong>{roleInfo(look)!.label}</strong><RoleDescription id={look} testid="picker-role-desc" /></div>}
     </div>
   );
@@ -180,11 +201,12 @@ export function RoleBox({ bp, selId, error, onReassign, onDelete }: RoleBoxProps
 export function MissingLines({ bp, template, onDraw }: { bp: BodyBlueprint; template: string; onDraw(roleId: string): void }) {
   const [more, setMore] = useState<string | null>(null);
   const drawn = drawnRoles(bp);
-  const missing = importantRoles(template).filter((id) => !drawn.has(id));
+  // body design only: doors, panel seams and lamps are details added later (Panels / Fixtures tabs)
+  const missing = importantRoles(template).filter((id) => !drawn.has(id) && ['body', 'glass', 'arches'].includes(roleInfo(id)?.category ?? ''));
   return (
     <div class="stack" data-testid="blueprint-missing">
       <span class="field-label">Missing lines<Hint id="blueprint.missing" /></span>
-      {missing.length === 0 ? <p class="muted">All the main lines are drawn.</p> : (
+      {missing.length === 0 ? <p class="muted">All the main body lines are drawn. Doors, panel seams and lamps are details: add them later in the Panels and Fixtures tabs.</p> : (
         <div class="bp-missing-list" role="list" aria-label="Missing lines">
           {missing.map((id) => { const r = roleInfo(id)!; return (
             <div class="bp-missing-item" role="listitem" key={id}>
