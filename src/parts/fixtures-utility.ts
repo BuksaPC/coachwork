@@ -7,7 +7,7 @@
  * Roof and hood (roof box, rails, hood pins, ditch lights): +Z up, +X right, +Y towards the tail.
  */
 import type { MaterialId } from '../core/mesh';
-import { PI2, RAD, bar, boxC, circleSection, lathe, mBasis, mTrans, rectSection, sweep, tube, framesAlong, type P2, type V3 } from './geom';
+import { PI2, RAD, mRotZ, bar, boxC, circleSection, lathe, mBasis, mTrans, rectSection, sweep, tube, framesAlong, type P2, type V3 } from './geom';
 import { FINISH_OPTS, bParam, cParam, defFixture, extrudeXZ, mm, n, nParam, rectLamp, roundLamp, s, b as bv, slabInto, trimMat, type FixtureType } from './fixture-lib';
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -362,28 +362,33 @@ export const wind_deflector = defFixture({
   category: 'Details',
   mirrorable: true,
   anchor: { u: 0.4, v: 0.3 },
-  conform: 0.03,
+  conform: 0.02,
   params: [
-    mm('length', 'Length', 'Deflector', 0.2, 1.1, 0.5, 0.01),
-    mm('height', 'Drop', 'Deflector', 0.03, 0.16, 0.08, 0.005),
+    mm('length', 'Length', 'Deflector', 0.2, 1.1, 0.6, 0.01),
+    mm('height', 'Height', 'Deflector', 0.03, 0.12, 0.05, 0.005),
     mm('reach', 'Protrusion at the lower edge', 'Deflector', 0.01, 0.07, 0.03, 0.002),
+    nParam('pitch', 'Slope along the window top', 'Deflector', -45, 45, 0.5, 0, { unit: '°' }),
     cParam('edge', 'Lower edge trim', 'Deflector', 'none', [['none', 'None'], ['chrome', 'Chrome'], ['black', 'Black']])
   ],
   make(k, v) {
     const L = n(v, 'length'),
       H = n(v, 'height'),
       D = n(v, 'reach');
-    const t = 0.004;
-    // section in (x down, z out): hangs from the roof rail edge, kicks outwards at the lower edge
-    const poly: P2[] = [[-0.004, 0.0], [H * 0.5, D * 0.35], [H, D], [H + 0.004, D + t], [H * 0.5, D * 0.35 + t], [-0.004, t]];
-    const mb = k.m('glass_tinted');
-    extrudeXZ(mb, poly, -L / 2 + 0.012, L / 2 - 0.012);
-    // angled end caps: slim black frame bars hold the visor against the door frame
+    const t = 0.005,
+      z0 = 0.012,
+      rise = 0.012;
+    // section in (x down, z out): standing ~12 mm off the glass at the top, kicking out at the lower edge
+    const poly: P2[] = [[-rise, z0], [H, z0 + D], [H + 0.002, z0 + D + t], [-rise, z0 + t + 0.004]];
+    const smoke = k.m('glass_tinted');
     const dark = k.m('trim_black');
-    for (const sy of [-1, 1]) boxC(dark, [-0.004, sy * (L / 2 - 0.006), 0.003], [0.012, 0.012, 0.01]);
-    boxC(dark, [-0.004, 0, 0.003], [0.01, L, 0.008]);
-    const e = s(v, 'edge');
-    if (e !== 'none') bar(k.m(e === 'chrome' ? 'trim_chrome' : 'trim_black'), [H + 0.004, -L / 2 + 0.012, D + t], [H + 0.004, L / 2 - 0.012, D + t], 0.0028, 5);
+    k.at(mRotZ(n(v, 'pitch') * RAD), () => {
+      extrudeXZ(smoke, poly, -L / 2, L / 2);
+      // black top rail against the door frame and end tabs
+      boxC(dark, [-rise + 0.004, 0, z0 + 0.003], [0.01, L, 0.008]);
+      for (const sy of [-1, 1]) boxC(dark, [H * 0.4, sy * (L / 2 - 0.004), z0 + D * 0.4 + 0.003], [H + rise, 0.008, 0.01]);
+      const e = s(v, 'edge');
+      bar(k.m(e === 'chrome' ? 'trim_chrome' : 'trim_black'), [H + 0.002, -L / 2, z0 + D + t], [H + 0.002, L / 2, z0 + D + t], 0.0035, 5);
+    });
   }
 });
 

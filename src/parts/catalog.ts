@@ -10,6 +10,7 @@ import type { FixtureInstance, Values } from '../core/design';
 import type { MeshData } from '../core/mesh';
 import { FIXTURE_TYPES, endFace, refineUV, type Face } from './fixtures';
 import { clamp, type V3 } from './geom';
+import { fixtureFrame } from './fixture-transform';
 
 export interface FixtureCategory {
   id: string; // e.g. 'front_lights'
@@ -273,8 +274,8 @@ add('details', 'wiper', 'Windscreen wiper', 'A wiper blade at the windscreen bas
 add('details', 'fuel_filler_round', 'Fuel filler, round flap', 'Round body-colour fuel flap on the right rear fender.', 'fuel_filler', { shape: 'round', finish: 'body' }, 'fuel', { fit: { size: 0.058 } });
 add('details', 'fuel_filler_square', 'Fuel filler, square flap', 'Square fuel flap with a chrome-ring cap on the right rear fender.', 'fuel_filler', { shape: 'square', finish: 'body', cap: true }, 'fuel', { fit: { size: 0.056 } });
 add('details', 'wiper_rear', 'Rear window wiper', 'A wiper blade at the base of the rear glass.', 'wiper', { angle: 4 }, 'rearwiper', { fit: { length: 0.2 } });
-add('details', 'deflector_smoked', 'Window wind deflectors', 'Smoked visors above the front side windows.', 'wind_deflector', { edge: 'none' }, 'visor', { mirror: true, fit: { length: 0.27 } });
-add('details', 'deflector_chrome', 'Wind deflectors, chrome edge', 'Smoked visors with a bright lower edge trim.', 'wind_deflector', { edge: 'chrome', height: 0.1 }, 'visor', { mirror: true, fit: { length: 0.27 } });
+add('details', 'deflector_smoked', 'Window wind deflectors', 'Smoked visors above the front side windows.', 'wind_deflector', { edge: 'none' }, 'visor', PAIR);
+add('details', 'deflector_chrome', 'Wind deflectors, chrome edge', 'Smoked visors with a bright lower edge trim.', 'wind_deflector', { edge: 'chrome' }, 'visor', PAIR);
 add('details', 'hood_pins_chrome', 'Hood pins', 'Pair of chrome pins with lanyard clips at the hood front.', 'hood_pin', { style: 'pin', finish: 'chrome' }, 'hoodpins', PAIR);
 add('details', 'hood_pins_flip', 'Flip-over hood latches', 'Pair of black race-style flip-over hood pins.', 'hood_pin', { style: 'flip', finish: 'black' }, 'hoodpins', PAIR);
 add('details', 'handle_pull', 'Pull handles', 'Body-colour pull bars on the front doors.', 'door_handle', { style: 'pull', finish: 'body' }, 'door', PAIR);
@@ -525,19 +526,19 @@ const PLACERS: Record<string, Placer> = {
     return [];
   },
   visor(c, d) {
-    const lay = c.s.layout;
-    const y = (lay.seats[0]?.[1] ?? 0.2) + 0.05;
-    // the glass top edge: the highest flank station past the roof-edge curve (steeply sideways facing)
-    for (let z = lay.cabin.max[2] - 0.02; z > c.belt; z -= 0.01) {
-      const h = flank(c, y, z);
-      if (h && h.normal[0] > 0.75) return at(h, { mirror: d.mirror });
-    }
-    // open or very low cabins: any sideways-facing station near the top of the cabin
-    for (let z = lay.cabin.max[2]; z > c.s.bounds.min[2] + 0.1; z -= 0.02) {
-      const h = flankNear(c, y, z);
-      if (h && h.normal[0] > 0.5) return at(h, { mirror: d.mirror });
-    }
-    return [];
+    // the real front side window (glass pane extent and top-edge heights come with the body); open cars have none
+    const w = c.s.frontSideWindow;
+    if (!w) return [];
+    const yMid = (w.yFront + w.yRear) / 2;
+    const zTop = (w.zFront + w.zRear) / 2;
+    const h = flank(c, yMid, zTop - 0.02);
+    if (!h) return [];
+    // the window top edge in the side view, relative to where the fixture frame's own along-car axis already points
+    const dy = w.yRearZ - w.yFrontZ,
+      dz = w.zRear - w.zFront;
+    const fy = fixtureFrame(c.s, h.u, h.v).y;
+    const pitch = (Math.atan2(dz, dy) - Math.asin(clamp(fy[2], -1, 1))) * (180 / Math.PI);
+    return at(h, { mirror: d.mirror, values: { length: Math.max(0.2, Math.hypot(dy, dz) - 0.04), pitch: clamp(pitch, -45, 45) } });
   },
   hoodpins(c, d) {
     const x0 = 0.22 * c.bw;

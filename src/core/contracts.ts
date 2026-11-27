@@ -30,6 +30,8 @@ export interface BodySurface {
   /** Ordered ring (by v) of n points around the body at station y, or null outside the body's length. */
   section(y: number, n: number): Vec3[] | null;
   layout: CarLayout;
+  /** Front side window on the +x side (set by the body builder): glass extent and top-edge heights at its two ends. */
+  frontSideWindow?: { x: number; yFront: number; yRear: number; zFront: number; zRear: number; yFrontZ: number; yRearZ: number };
 }
 
 export interface Box3 {

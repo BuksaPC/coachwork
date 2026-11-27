@@ -11,7 +11,7 @@ import { fixtureIsCutAway } from '../parts/fixtures';
  * moveCagePoints(design, body, indices, delta, symmetric), defaultCuts(design), BrushKind, BrushStroke.
  * See docs/body.md.
  */
-import type { BodyResult, CarLayout, PanelInfo } from '../core/contracts';
+import type { BodyResult, BodySurface, CarLayout, PanelInfo } from '../core/contracts';
 import type { BodyHole, CarDesign, PanelCut, SculptLayer } from '../core/design';
 import type { MeshData, Vec3 } from '../core/mesh';
 import { constrainTub, tubHalfWidth } from './open-wheel';
@@ -145,6 +145,7 @@ export function buildBody(design: CarDesign, opts: BuildBodyOptions = {}): BodyR
     if (sb.cage.info.openWheels) constrainTub(m.positions, tubHalfWidth(sb.cage.info.values, design.wheels));
     pushClear(m.positions, sb.cage.info.arches);
   }
+  surface.frontSideWindow = frontSideWindowOf(meshes);
   const result: BodyResult = { meshes, surface, panels, cage: cageOut(sb), warnings };
   if (meshed.adaptive) result.skinTriangles = meshed.adaptive.triangles;
   if (level === SCULPT_LEVEL) cache.set(result, sb);
@@ -297,3 +298,23 @@ function hingeAxis(c: PanelCut, pointAt: PointAt): [Vec3, Vec3] | undefined {
 }
 
 export { TOPOLOGY };
+
+/** Top edge of the front side window on the +x side, from its glass pane (fixtures such as wind deflectors follow it). */
+function frontSideWindowOf(meshes: MeshData[]): BodySurface['frontSideWindow'] {
+  const m = meshes.find((q) => q.name === 'glass_side_FL');
+  if (!m || m.positions.length < 9) return undefined;
+  const p = m.positions;
+  let y0 = Infinity, y1 = -Infinity, x1 = -Infinity;
+  for (let i = 0; i < p.length; i += 3) { y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); x1 = Math.max(x1, p[i]); }
+  if (!(y1 - y0 > 0.1)) return undefined;
+  const topAt = (lo: number, hi: number): [number, number] => {
+    let zs = -Infinity, ys = 0, n = 0;
+    for (let i = 0; i < p.length; i += 3) if (p[i + 1] >= lo && p[i + 1] <= hi) { zs = Math.max(zs, p[i + 2]); }
+    for (let i = 0; i < p.length; i += 3) if (p[i + 1] >= lo && p[i + 1] <= hi && p[i + 2] > zs - 0.01) { ys += p[i + 1]; n++; }
+    return [ys / Math.max(1, n), zs];
+  };
+  const w = (y1 - y0) * 0.15;
+  const [yf, zf] = topAt(y0, y0 + w);
+  const [yr, zr] = topAt(y1 - w, y1);
+  return { x: x1, yFront: y0, yRear: y1, zFront: zf, zRear: zr, yFrontZ: yf, yRearZ: yr };
+}

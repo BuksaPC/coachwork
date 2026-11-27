@@ -306,6 +306,8 @@ describe('catalogue', () => {
         // This is the catalogue smoke test, not an attempt to install the entire catalogue on one car. Multi-install
         // packing is exercised separately below with realistic sets of lamps.
         const insts = installFixture(v.id, surf, []);
+        // wind deflectors need a real front side window; open-wheel bodies place nothing rather than sit on the tub
+        if (insts.length === 0 && v.id.startsWith('deflector_') && !surf.frontSideWindow) continue;
         if (insts.length === 0) problems.push(`${v.id}: does not install`);
         for (const i of insts) {
           if (fixtureCategoryOf(i) !== v.category) problems.push(`${i.id}: wrong category`);
@@ -362,6 +364,22 @@ describe('catalogue', () => {
       }
     }
     expect(installFixture('intake_triple', surfaces.get('coupe')!, []).length).toBe(2);
+  });
+  it('wind deflectors follow the real front side window and place nothing on open-wheel bodies', () => {
+    for (const body of ['hatchback', 'pickup', 'van', 'sedan']) {
+      const surf = surfaces.get(body)!;
+      expect(surf.frontSideWindow, body).toBeDefined();
+      const [i] = installFixture('deflector_smoked', surf, []);
+      expect(i.mirror).toBe(true);
+      const w = surf.frontSideWindow!;
+      const p = surf.pointAt(i.anchor.u, i.anchor.v).position;
+      expect(p[0]).toBeGreaterThan(0);
+      expect(p[1]).toBeGreaterThan(w.yFront);
+      expect(p[1]).toBeLessThan(w.yRear);
+      expect(p[2]).toBeGreaterThan(w.zFront - 0.05);
+      expect(Number(i.values.length)).toBeGreaterThan(0.4);
+    }
+    expect(installFixture('deflector_smoked', buildBody(createDefaultDesign('formula')).surface, [])).toEqual([]);
   });
   it('one-sided fixtures are not mirrored, pairs are', () => {
     for (const id of ['snorkel_round', 'spare_exposed', 'hitch_ball', 'rear_ladder', 'fuel_filler_round', 'roof_box_slim_black']) expect(FIXTURE_VARIANTS.find((v) => v.id === id)!.mirror, id).toBe(false);
