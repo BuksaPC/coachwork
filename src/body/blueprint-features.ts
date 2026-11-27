@@ -507,7 +507,7 @@ const ARCHES = [{ id: 'archF', s0: ST.fArch0, s1: ST.fArch1 }, { id: 'archR', s0
  * Adds y / z cage offsets on the arch stations so the lip row lands on the drawn arch-lip curves. `offsets` is the
  * blueprint fit array (station * KH + row) * 3; it is changed in place. Returns the worst remaining miss (metres).
  */
-export function fitArchLips(cage: Cage, bp: BodyBlueprint, offsets: number[], strength: number, apply: (pos: Float64Array, off: ArrayLike<number>, s: number) => void): number {
+export function fitArchLips(cage: Cage, bp: BodyBlueprint, offsets: number[], strength: number, apply: (pos: Float64Array, off: ArrayLike<number>, s: number) => void, stopAt = 0): number {
   const arches = ARCHES.map((a) => ({ ...a, c: curveOf(bp, a.id) })).filter((a) => a.c);
   if (!arches.length) return 0;
   const f = 4;
@@ -540,6 +540,12 @@ export function fitArchLips(cage: Cage, bp: BodyBlueprint, offsets: number[], st
   for (let pass = 0; pass < 8; pass++) {
     const { pos, g } = refineAt();
     worst = 0;
+    // (live dragging passes a tolerance: the lips are within it already, no further passes)
+    if (stopAt) {
+      arches.forEach((a, ai) => { for (let i = 0; i <= a.s1 - a.s0; i++) worst = Math.max(worst, Math.hypot(targets[ai][i][0] - at2(g, a.s0 + i, ROW.lip, 1), targets[ai][i][1] - at2(g, a.s0 + i, ROW.lip, 2))); });
+      if (worst < stopAt) break;
+      worst = 0;
+    }
     arches.forEach((a, ai) => {
       for (let i = 0; i <= a.s1 - a.s0; i++) {
         const s = a.s0 + i, t = targets[ai][i];

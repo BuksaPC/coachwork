@@ -26,17 +26,33 @@ const SECTION_NAME: Record<string, [string, string]> = { secF: ['front section',
 const OUTLINE_NAME: Record<string, string> = { top: 'Profile top', shoulder: 'Shoulder line', belt: 'Beltline', rocker: 'Rocker line', rail: 'Roof rail', sill: 'Sill', plan: 'Plan half-width', roofPlan: 'Roof plan half-width' };
 const plane = (view: ReferenceView, x: number) => (view === 'rear' ? -x : x);
 
-/** Where a section polyline passes the cage vertex: its other coordinate at `at` on coordinate `ci`, nearest to the vertex. */
-function sectionAt(poly: P2[], ci: 0 | 1, at: number, near: number): number | null {
-  const oi = 1 - ci;
-  let best: number | null = null, bd = Infinity;
+/** Slack (m) along the section for where the fit will actually land a row's vertex: it snaps to the nearest section point, so the slider cage's x / z at the vertex is only a starting guess. */
+const SLIDE = 0.08;
+
+/**
+ * The range of the other coordinate the section offers within `win` of `at` on coordinate `ci` (segments clipped to the
+ * window), with the position on `ci` where each extreme sits. A steep stretch (a flank wall seen as a z outline) offers a
+ * wide range, a flat stretch (roof, floor) a narrow one: only a height / width the section cannot supply nearby disagrees.
+ */
+function sectionRange(poly: P2[], ci: 0 | 1, at: number, win: number): { lo: number; hi: number; atLo: number; atHi: number } | null {
+  const oi = 1 - ci, lo0 = at - win, hi0 = at + win;
+  let r: { lo: number; hi: number; atLo: number; atHi: number } | null = null;
+  const take = (c: number, v: number) => {
+    if (!r) r = { lo: v, hi: v, atLo: c, atHi: c };
+    else { if (v < r.lo) { r.lo = v; r.atLo = c; } if (v > r.hi) { r.hi = v; r.atHi = c; } }
+  };
   for (let i = 0; i + 1 < poly.length; i++) {
-    const a = poly[i][ci], b = poly[i + 1][ci];
-    if ((a - at) * (b - at) > 0 || a === b) continue;
-    const v = poly[i][oi] + (poly[i + 1][oi] - poly[i][oi]) * ((at - a) / (b - a));
-    if (Math.abs(v - near) < bd) { bd = Math.abs(v - near); best = v; }
+    const a = poly[i], b = poly[i + 1];
+    let t0 = 0, t1 = 1;
+    if (a[ci] === b[ci]) { if (a[ci] < lo0 || a[ci] > hi0) continue; }
+    else {
+      const ta = (lo0 - a[ci]) / (b[ci] - a[ci]), tb = (hi0 - a[ci]) / (b[ci] - a[ci]);
+      t0 = Math.max(0, Math.min(ta, tb)); t1 = Math.min(1, Math.max(ta, tb));
+      if (t0 > t1) continue;
+    }
+    for (const t of [t0, t1]) take(a[ci] + (b[ci] - a[ci]) * t, a[oi] + (b[oi] - a[oi]) * t);
   }
-  return best;
+  return r;
 }
 
 export function disagreements(design: CarDesign, threshold = DISAGREE_MM / 1000): Disagreement[] {
@@ -66,16 +82,19 @@ export function disagreements(design: CarDesign, threshold = DISAGREE_MM / 1000)
       const ov = evalAt(poly, y, pi);
       if (ov === null) continue;
       const sp = sampleCurve(sc.points);
-      const sv = def.axis === 'z' ? sectionAt(sp, 0, cx, cz) : sectionAt(sp, 1, cz, cx);
-      if (sv === null) continue;
+      // z outline: the heights the section offers around the vertex's x; plan: the section's overall half-width (the plan is a silhouette)
+      const rg = def.axis === 'z' ? sectionRange(sp, 0, cx, SLIDE) : sectionRange(sp, 1, cz, oc.id === 'plan' ? 1e3 : SLIDE);
+      if (!rg) continue;
+      const sv = ov > rg.hi ? rg.hi : ov < rg.lo ? rg.lo : ov, at = ov > rg.hi ? rg.atHi : rg.atLo;
       const diff = ov - sv;
       if (Math.abs(diff) < threshold) continue;
+      const cxm = def.axis === 'z' ? at : cx, czm = def.axis === 'z' ? cz : at;
       const mm = Math.round(Math.abs(diff) * 1000), [sn, where] = SECTION_NAME[sc.id] ?? [sc.id, ''];
       const word = def.axis === 'z' ? (diff < 0 ? 'lower' : 'higher') : (diff < 0 ? 'narrower' : 'wider');
       const oName = OUTLINE_NAME[oc.id] ?? oc.id;
       const marks: DisagreeMark[] = def.axis === 'z'
-        ? [{ view: oc.view, h: y, v: ov, curve: oc.id }, { view: sc.view, h: plane(sc.view, cx), v: sv, curve: sc.id }]
-        : [{ view: oc.view, h: ov, v: y, curve: oc.id }, { view: sc.view, h: plane(sc.view, sv), v: cz, curve: sc.id }];
+        ? [{ view: oc.view, h: y, v: ov, curve: oc.id }, { view: sc.view, h: plane(sc.view, cxm), v: sv, curve: sc.id }]
+        : [{ view: oc.view, h: ov, v: y, curve: oc.id }, { view: sc.view, h: plane(sc.view, sv), v: czm, curve: sc.id }];
       out.push({ id: `${oc.id}|${sc.id}`, outline: oc.id, section: sc.id, station: s, diff, mm, axis: def.axis!, marks,
         message: `${oName} is ${mm} mm ${word} than the ${sn}${where ? ' ' + where : ''}` });
     }

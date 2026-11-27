@@ -142,11 +142,17 @@ export const BLUEPRINT_TEMPLATES: { id: string; label: string }[] = [
 ];
 
 /** Start a car from scratch: the body preset's character curves, fitted and switched on. No reference image needed. */
+const SEED_TWEAKS: Record<string, Record<string, (v: number) => number>> = {
+  van: { 'nose.hoodSlope': (v) => Math.min(18, v), 'rear.deckLength': (v) => Math.max(0.3, v) },
+  wagon: { 'rear.deckLength': (v) => Math.max(0.3, v), 'arches.wellDepth': () => 0.04 }
+};
 export function startFromTemplate(d: CarDesign, id: string): CarDesign {
   let changed = changeBodyType(d, id);
-  // The van's 30 degree bonnet slope makes a ripple over the front fender in the slider cage itself (8 mm, no fit involved);
-  // the drawing seed starts from a gentler bonnet (the stored default van stays byte-identical).
-  if (id === 'van') changed = { ...changed, body: { ...changed.body, values: { ...changed.body.values, 'nose.hoodSlope': Math.min(18, Number(changed.body.values['nose.hoodSlope'])) } } };
+  // A few slider cages carry a defect of their own (no fit involved: a van bonnet at 30 degrees ripples the front fender, its
+  // rear arch folds the quarter; the wagon's tail ripples). The drawing seed starts from a nearby defect-free setting
+  // (the stored default bodies stay byte-identical, only this blueprint start differs).
+  const seed = SEED_TWEAKS[id];
+  if (seed) changed = { ...changed, body: { ...changed.body, values: { ...changed.body.values, ...Object.fromEntries(Object.entries(seed).map(([k, f]) => [k, f(Number(changed.body.values[k]))])) } } };
   // Like choosing a body type; additionally a still-default title ("Untitled Coupe") follows the new body style.
   const base = d.meta.name === `Untitled ${d.meta.bodyStyle}` ? { ...changed, meta: { ...changed.meta, name: `Untitled ${changed.meta.bodyStyle}` } } : changed;
   const { blueprint: _drop, ...body } = base.body;

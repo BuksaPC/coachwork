@@ -54,7 +54,7 @@ describe('blueprint mode', () => {
     const sbp = extractBlueprint(sedan);
     const { r, design } = fitted(coupe, sbp);
     // 0.02 -> 0.025: clean-base-body rule; the sub-cage detail layer that used to close the last ~2 cm is off by default. 0.025 -> 0.045: smooth (B-spline) row basis, smoothness beats fidelity.
-    expect(r.residual).toBeLessThan(0.045);
+    expect(r.residual).toBeLessThan(0.042); // measured 0.039
     const target = buildShape(sedan, 1).grid, got = buildShape(design, 1).grid;
     const V = got.V, idx = (s: number, k: number) => ((2 * s) * V + 2 * k) * 3;
     for (const [row, c] of [[ROW.roof, 2], [ROW.belt, 2]] as const) {

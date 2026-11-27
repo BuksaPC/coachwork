@@ -3,7 +3,7 @@ import { subdivide } from './subdiv';
 import { KH, NS, RING, ROW, ST, type Cage } from './cage';
 
 export const BLUEPRINT_FAIRNESS = 40;
-const ORIENT_CAP = 0.03, OC = typeof process !== 'undefined' && process.env?.OC === '0' ? 0 : 1;
+const ORIENT_CAP = 0.03;
 /** Successive over-relaxation factor of the fairness solve (plain Gauss-Seidel is 1). */
 const OMEGA = 1.4;
 /** Smallest smooth-panel bend; intentional creases, wheel wells and cap boundaries are exempt. */
@@ -13,8 +13,7 @@ export const bandFalloff = (t: number) => Math.abs(t) >= 1 ? 0 : (1 - t * t) ** 
 /** Screened bi-Laplacian: first differences + crease-aware second differences of OFFSETS, not the template. */
 export interface FairSystem { solve(want: Float64Array): Float64Array }
 
-/** The fairness normal equations for one weight field, assembled once (CSR) so a pass loop only re-solves. */
-export function fairSystem(weights: Float32Array, cage: Cage, fairness = BLUEPRINT_FAIRNESS, basis: FitBasis | null = fitBasis()): FairSystem {
+function assemble(weights: Float32Array, cage: Cage, fairness: number): Csr {
   const n = NS * KH, diag = new Float64Array(n).fill(0.015), data = new Float64Array(n);
   const matrix: Map<number, number>[] = Array.from({ length: n }, () => new Map());
   const term = (ids: number[], coeff: number[], w: number) => {
@@ -37,7 +36,32 @@ export function fairSystem(weights: Float32Array, cage: Cage, fairness = BLUEPRI
   for (let i = 0; i < n; i++) start[i + 1] = start[i] + matrix[i].size;
   const col = new Int32Array(start[n]), val = new Float64Array(start[n]);
   for (let i = 0; i < n; i++) { let o = start[i]; for (const [j, a] of matrix[i]) { col[o] = j; val[o++] = a; } }
-  if (basis) return basisSolver(n, diag, data, start, col, val, basis);
+  return { diag, data, start, col, val };
+}
+
+interface Csr { diag: Float64Array; data: Float64Array; start: Int32Array; col: Int32Array; val: Float64Array }
+/** Assembling the normal equations dominates a live-drag fit but depends only on the weight field and the crease flags: kept for the last few. */
+const csrCache = new Map<string, Csr>(), solverCache = new Map<string, FairSystem>();
+const remember = <T>(m: Map<string, T>, key: string, v: T) => { if (m.size >= 12) m.delete(m.keys().next().value!); m.set(key, v); };
+const basisIds = new WeakMap<FitBasis, number>();
+const basisId = (b: FitBasis): number => { let id = basisIds.get(b); if (id === undefined) { id = basisIdNext++; basisIds.set(b, id); } return id; };
+let basisIdNext = 1;
+function fingerprint(a: ArrayLike<number>): string {
+  let h1 = 2166136261, h2 = 5381;
+  for (let i = 0; i < a.length; i++) { const x = Math.fround(a[i]) * 1e6 | 0; h1 = Math.imul(h1 ^ x, 16777619); h2 = (Math.imul(h2, 33) + x) | 0; }
+  return `${a.length}:${h1 >>> 0}:${h2 >>> 0}`;
+}
+
+/** The fairness normal equations for one weight field, assembled once (CSR) so a pass loop only re-solves. */
+export function fairSystem(weights: Float32Array, cage: Cage, fairness = BLUEPRINT_FAIRNESS, basis: FitBasis | null = fitBasis()): FairSystem {
+  const sysKey = `${fairness}|${fingerprint(weights)}|${fingerprint(cage.sharpU)}|${fingerprint(cage.sharpV)}`;
+  const solverKey = basis ? `${sysKey}|${basisId(basis)}` : '';
+  const cachedSolver = basis ? solverCache.get(solverKey) : undefined;
+  if (cachedSolver) return cachedSolver;
+  let csr = csrCache.get(sysKey);
+  if (!csr) { csr = assemble(weights, cage, fairness); remember(csrCache, sysKey, csr); }
+  const { diag, data, start, col, val } = csr, n = NS * KH;
+  if (basis) { const sol = basisSolver(n, diag, data, start, col, val, basis); remember(solverCache, solverKey, sol); return sol; }
   // Each pass of the fit re-solves with a slightly corrected right-hand side: start from the previous answer.
   const last = new Float64Array(n);
   return {
@@ -183,15 +207,15 @@ export function fairField(want: Float64Array, weights: Float32Array, cage: Cage,
 }
 
 export function projectPanelBend(pos: Float64Array, a: number, b: number, c: number): void {
-  const chord = [0, 1, 2].map((d) => pos[c + d] - pos[a + d]);
-  const l = Math.hypot(...chord);
+  // (scalar arithmetic: this runs for every node of the cage on every projection pass)
+  const c0 = pos[c] - pos[a], c1 = pos[c + 1] - pos[a + 1], c2 = pos[c + 2] - pos[a + 2];
+  const l = Math.hypot(c0, c1, c2);
   if (l < 1e-8 || l >= 2 * MIN_PANEL_RADIUS) return;
-  const t = [0, 1, 2].reduce((sum, d) => sum + (pos[b + d] - pos[a + d]) * chord[d], 0) / (l * l);
-  const foot = chord.map((v, d) => pos[a + d] + v * Math.min(0.98, Math.max(0.02, t)));
-  const delta = foot.map((v, d) => pos[b + d] - v), h = Math.hypot(...delta);
-  const max = Math.sqrt(MIN_PANEL_RADIUS ** 2 - (l * (Math.min(0.98, Math.max(0.02, t)) - 0.5)) ** 2)
-      - Math.sqrt(MIN_PANEL_RADIUS ** 2 - (l / 2) ** 2);
-  if (h > max) for (let d = 0; d < 3; d++) pos[b + d] = foot[d] + delta[d] * max / h;
+  const tt = Math.min(0.98, Math.max(0.02, ((pos[b] - pos[a]) * c0 + (pos[b + 1] - pos[a + 1]) * c1 + (pos[b + 2] - pos[a + 2]) * c2) / (l * l)));
+  const f0 = pos[a] + c0 * tt, f1 = pos[a + 1] + c1 * tt, f2 = pos[a + 2] + c2 * tt;
+  const d0 = pos[b] - f0, d1 = pos[b + 1] - f1, d2 = pos[b + 2] - f2, h = Math.hypot(d0, d1, d2);
+  const max = Math.sqrt(MIN_PANEL_RADIUS ** 2 - (l * (tt - 0.5)) ** 2) - Math.sqrt(MIN_PANEL_RADIUS ** 2 - (l / 2) ** 2);
+  if (h > max) { const r = max / h; pos[b] = f0 + d0 * r; pos[b + 1] = f1 + d1 * r; pos[b + 2] = f2 + d2 * r; }
 }
 
 /**
@@ -218,7 +242,9 @@ export function constrainBlueprint(cage: Cage, pos: Float64Array): void {
   const arch = (s: number) => s >= ST.fArch0 && s <= ST.fArch1 || s >= ST.rArch0 && s <= ST.rArch1;
   // Limit the sag of each smooth triple to that of a circle of the minimum radius. Projection is local, never
   // globally easing every fitted curve because of one bad cell. Only non-creased panel interiors participate.
+  const before = new Float64Array(pos.length);
   for (let pass = 0; pass < 8; pass++) {
+    before.set(pos);
     for (let s = 4; s < NS - 4; s++) for (let k = ROW.rocker; k < KH - 1; k++) {
       if (arch(s) && k <= ROW.rocker) continue;
       const q = s * RING + k;
@@ -239,7 +265,7 @@ export function constrainBlueprint(cage: Cage, pos: Float64Array): void {
         // Cell orientation (what the fold test sees): the row also has to clear the line the row below climbs along towards the
         // next station, over the y distance between the two rows; the mirrored side of the same cell measures the upper row's
         // own slope instead. Bounded so a steep arch edge cannot ratchet the rows up.
-        if (OC > 0 && k > ROW.rocker && s + 1 < NS) {
+        if (k > ROW.rocker && s + 1 < NS) {
           const dyk = pos[b - 1] - pos[a - 1], dys = pos[p(s + 1, k - 1, 1)] - pos[a - 1], dysUp = pos[p(s + 1, k, 1)] - pos[b - 1];
           if (dyk > 0 && dys > 1e-6) {
             const slope = (pos[p(s + 1, k - 1, 2)] - pos[a]) / dys;
@@ -264,6 +290,7 @@ export function constrainBlueprint(cage: Cage, pos: Float64Array): void {
         }
       }
     }
+    if (pos.every((v, i) => v === before[i])) break; // a pass that changes nothing: the remaining passes would not either
   }
   // Finish the order projection exactly: reference widths give a topological ordering of the pair constraints.
   // This removes the tiny residual left by alternating mean-preserving projections, even for extreme old fits.
@@ -293,13 +320,18 @@ export function constrainOffsets(cage: Cage, offsets: number[], strength = 1, un
   if (unfold) projectBlueprintFolds(cage, offsets, strength);
 }
 
+/** The undeformed cage's level-1 surface per cage object (the fold test compares every cell against it). */
+const foldBase = new WeakMap<Cage, ReturnType<typeof subdivide>>();
 /** Local feasibility projection on the refined surface. Attenuate only offending cells and their support, never
  * weaken every target because of one nose/arch cell. The old global strength fallback is a final diagnostic only. */
 function projectBlueprintFolds(cage: Cage, offsets: number[], strength: number): void {
-  const base = subdivide({ ...cage, U: NS, V: RING }, 1);
-  const cross = (p: Float64Array, a: number, b: number, c: number) => {
-    const u = [0, 1, 2].map((d) => p[b + d] - p[a + d]), v = [0, 1, 2].map((d) => p[c + d] - p[a + d]);
-    return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  let base = foldBase.get(cage);
+  if (!base) { base = subdivide({ ...cage, U: NS, V: RING }, 1); foldBase.set(cage, base); }
+  // Normal of the cell (a, b, c) as three scalars in `n`: no per-cell arrays (this runs over every cell of the surface).
+  const n = [0, 0, 0], m = [0, 0, 0];
+  const cross = (p: Float64Array, a: number, b: number, c: number, out: number[]) => {
+    const u0 = p[b] - p[a], u1 = p[b + 1] - p[a + 1], u2 = p[b + 2] - p[a + 2], v0 = p[c] - p[a], v1 = p[c + 1] - p[a + 1], v2 = p[c + 2] - p[a + 2];
+    out[0] = u1 * v2 - u2 * v1; out[1] = u2 * v0 - u0 * v2; out[2] = u0 * v1 - u1 * v0;
   };
   for (let pass = 0; pass < 24; pass++) {
     const pos = new Float64Array(cage.pos);
@@ -310,8 +342,8 @@ function projectBlueprintFolds(cage: Cage, offsets: number[], strength: number):
     const g = subdivide({ ...cage, U: NS, V: RING, pos }, 1), affected = new Map<number, number>();
     for (let i = 0; i < g.U - 1; i++) for (let j = 0; j < g.V / 2; j++) {
       const a = (i * g.V + j) * 3, b = a + g.V * 3, c = a + 3;
-      const n = cross(base.pos, a, b, c), m = cross(g.pos, a, b, c);
-      if (n.reduce((sum, v, d) => sum + v * m[d], 0) >= -1e-10 || Math.hypot(...n) <= 1.5e-3 || Math.hypot(...m) <= 1.5e-3) continue;
+      cross(base.pos, a, b, c, n); cross(g.pos, a, b, c, m);
+      if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] >= -1e-10 || Math.hypot(n[0], n[1], n[2]) <= 1.5e-3 || Math.hypot(m[0], m[1], m[2]) <= 1.5e-3) continue;
       for (let s = Math.max(0, Math.floor(i / 2) - 1); s <= Math.min(NS - 1, Math.ceil((i + 1) / 2) + 1); s++)
         for (let k = Math.max(0, Math.floor(j / 2) - 1); k <= Math.min(KH - 1, Math.ceil((j + 1) / 2) + 1); k++) {
           const w = bandFalloff((s - (i + 0.5) / 2) / 2.5) * bandFalloff((k - (j + 0.5) / 2) / 2.5);
@@ -326,7 +358,7 @@ function projectBlueprintFolds(cage: Cage, offsets: number[], strength: number):
 
 /** Project packaging inequalities on the actual subdivision surface. Corrections use the subdivision support
  * rather than a wide heuristic lift: already-valid neighbouring profile targets must not be raised too. */
-export function constrainPackaging(cage: Cage, offsets: number[], floors: readonly { y0: number; y1: number; z: number }[]): void {
+export function constrainPackaging(cage: Cage, offsets: number[], floors: readonly { y0: number; y1: number; z: number }[], quick = false): void {
   if (!floors.length) return;
   for (let pass = 0; pass < 8; pass++) {
     const pos = new Float64Array(cage.pos);
@@ -344,8 +376,9 @@ export function constrainPackaging(cage: Cage, offsets: number[], floors: readon
       worst = Math.max(worst, lift);
     }
     if (worst < 0.0001) break;
-    constrainOffsets(cage, offsets);
+    constrainOffsets(cage, offsets, 1, !quick);
   }
+  if (quick) constrainOffsets(cage, offsets); // live dragging: the fold projection once, after the passes
 }
 
 /** Independent diagnostic: second-difference RMS/max of offsets across smooth, non-creased panels (metres). */
