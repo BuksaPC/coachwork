@@ -143,7 +143,10 @@ export const BLUEPRINT_TEMPLATES: { id: string; label: string }[] = [
 
 /** Start a car from scratch: the body preset's character curves, fitted and switched on. No reference image needed. */
 export function startFromTemplate(d: CarDesign, id: string): CarDesign {
-  const changed = changeBodyType(d, id);
+  let changed = changeBodyType(d, id);
+  // The van's 30 degree bonnet slope makes a ripple over the front fender in the slider cage itself (8 mm, no fit involved);
+  // the drawing seed starts from a gentler bonnet (the stored default van stays byte-identical).
+  if (id === 'van') changed = { ...changed, body: { ...changed.body, values: { ...changed.body.values, 'nose.hoodSlope': Math.min(18, Number(changed.body.values['nose.hoodSlope'])) } } };
   // Like choosing a body type; additionally a still-default title ("Untitled Coupe") follows the new body style.
   const base = d.meta.name === `Untitled ${d.meta.bodyStyle}` ? { ...changed, meta: { ...changed.meta, name: `Untitled ${changed.meta.bodyStyle}` } } : changed;
   const { blueprint: _drop, ...body } = base.body;
