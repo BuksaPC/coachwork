@@ -485,3 +485,10 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .bp-snap-mark { fill: none; stroke: #ff4dd2; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
 .bp-more > summary { cursor: pointer; color: var(--text-dim, #9aa3b2); font-size: 12px; padding: 4px 0; }
 .bp-more ul { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+
+/* catalogue drag-and-drop */
+.vcard.draggable { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.vcard.draggable img { -webkit-user-drag: none; pointer-events: none; }
+.drag-chip { position: fixed; z-index: 1000; pointer-events: none; background: rgba(20,24,29,0.92); border: 1px solid var(--line); border-radius: 14px; padding: 4px 10px; font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+.drag-chip strong { color: var(--text); font-weight: 600; }
+.drag-chip.ok { border-color: var(--ok); }

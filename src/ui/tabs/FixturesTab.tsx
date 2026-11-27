@@ -12,6 +12,20 @@ import { variantThumbnail } from '../viewport/thumbnails';
 import { duplicateFixture, removeFixture, removeFixturesWhere, withFixture } from '../state/design-ops';
 import { useStore } from '../state/store';
 import { OpeningsBar } from './OpeningsBar';
+import { baseForInstall, withInstalled } from '../state/fixture-install';
+import { beginCardDrag, dragStore } from '../state/fixture-drag';
+import { blendDefault } from '../../parts/fixture-blend';
+
+const DROP_HINT = { none: '', 'off-canvas': 'Drag onto the car', 'off-body': 'Not on body', body: 'Release to install' } as const;
+
+/** Follows the pointer while a catalogue card is dragged; says whether releasing here installs the part. */
+function DragChip() {
+  const d = useStore(dragStore);
+  if (!d.variantId) return null;
+  return <div class={`drag-chip ${d.target === 'body' ? 'ok' : ''}`} data-testid="drag-chip" data-target={d.target} style={{ left: `${d.x + 14}px`, top: `${d.y + 14}px` }}>
+    <strong>{d.label}</strong> <span>{DROP_HINT[d.target]}</span>
+  </div>;
+}
 
 function Slider({ label, value, min, max, step, unit, onChange, scale = 1, id }: { label: string; value: number; min: number; max: number; step: number; unit: string; onChange(v: number): void; scale?: number; id: string }) {
   return (
@@ -112,11 +126,10 @@ export function FixturesTab() {
   const install = async (v: FixtureVariant) => {
     setBusy(v.id);
     try {
-      let base = design;
-      if (exclusive) base = removeFixturesWhere(design, (f) => safeCat(f) === v.category);
+      const base = baseForInstall(design, v.id);
       const created = await service.install(v.id, base.fixtures);
       if (!created.length) return notify('That fixture could not be placed on this body.', 'error');
-      designStore.commit({ ...base, fixtures: [...base.fixtures, ...created] });
+      designStore.commit(withInstalled(design, v.id, created));
       ui.patch({ selection: { kind: 'fixture', id: created[0].id }, placeMode: true });
     } catch (e) {
       notify(`Install failed: ${e instanceof Error ? e.message : e}`, 'error');
@@ -136,6 +149,7 @@ export function FixturesTab() {
 
   return (
     <div class="stack" data-testid="fixtures-tab">
+      <DragChip />
       <OpeningsBar />
       <h3 class="sub">Install fixtures</h3>
       {cats.length === 0 ? (
@@ -167,7 +181,9 @@ export function FixturesTab() {
               const inst = design.fixtures.filter((f) => safeCat(f) === v.category && variantOf(f)?.id === v.id);
               const isOn = inst.length > 0;
               return (
-                <div key={v.id} class={`vcard ${isOn ? 'installed' : ''}`} data-variant={v.id}>
+                <div key={v.id} class={`vcard draggable ${isOn ? 'installed' : ''}`} data-variant={v.id} title="Drag onto the car to install it there"
+                  onPointerDown={(e) => { if (!(e.target as HTMLElement).closest('button')) beginCardDrag(v.id, v.label, e as unknown as PointerEvent); }}
+                  onDragStart={(e) => e.preventDefault()}>
                   <Thumb variantId={v.id} />
                   <div class="vlabel">{v.label} {isOn && <span class="badge ok">installed</span>}</div>
                   {v.description && <div class="vdesc">{v.description}</div>}
@@ -229,6 +245,8 @@ export function FixturesTab() {
           <Slider id="v" label="Position around body" value={selected.anchor.v} min={0} max={1} step={0.002} unit="%" scale={100} onChange={(v) => patch({ anchor: { ...selected.anchor, v } }, 'fx-v')} />
           </details>
           <Slider id="offset" label="Offset from surface" value={selected.offset} min={-0.1} max={0.3} step={0.002} unit="mm" scale={1000} onChange={(offset) => patch({ offset }, 'fx-o')} />
+          <Slider id="blend" label="Blend into body" value={selected.blend ?? blendDefault(selected.type, type?.conform ?? 0).blend} min={0} max={1} step={0.01} unit="%" scale={100}
+            onChange={(blend) => patch({ blend }, 'fx-blend')} />
           {(['X', 'Y', 'Z'] as const).map((axis, i) => <Slider key={`offset${axis}`} id={`offset${axis}`} label={`Local offset ${axis}`} value={selected.localOffset?.[i] ?? 0} min={-5} max={5} step={0.001} unit="mm" scale={1000}
             onChange={(v) => patch({ localOffset: [0, 1, 2].map((k) => k === i ? v : selected.localOffset?.[k] ?? 0) as [number, number, number] }, `fx-offset${i}`)} />)}
           {(['X', 'Y', 'Z'] as const).map((axis, i) => <Slider key={`rotation${axis}`} id={`rotation${axis}`} label={`Rotation ${axis}`} value={fixtureRotation(selected)[i]} min={-180} max={180} step={1} unit="°"

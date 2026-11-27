@@ -25,12 +25,18 @@ export class FixtureEditor {
   private frameRequest = 0;
   private pointer: { x: number; y: number; free: boolean } | null = null;
   private releasing = false;
+  private refineTimer: ReturnType<typeof setTimeout> | null = null;
+  private refineNext: { fixture: FixtureInstance; delta: THREE.Matrix4 } | null = null;
+  /** Minimum gap (ms) between blended-shape rebuild requests while dragging. */
+  static readonly REFINE_MS = 120;
 
   constructor(private scene: THREE.Scene, camera: THREE.PerspectiveCamera, el: HTMLElement, private orbit: OrbitControls,
     private dirty: () => void,
     private pickShell: (x: number, y: number) => { point: Vec3 } | null,
     private dragPoint: (x: number, y: number, through: Vec3) => Vec3 | null,
-    private preview: (id: string, delta: THREE.Matrix4 | null) => void) {
+    private preview: (id: string, delta: THREE.Matrix4 | null) => void,
+    /** Optional: asked (throttled, never per pointer move) for the blended shape of the dragged fixture. */
+    private refine?: (fixture: FixtureInstance, delta: THREE.Matrix4) => void) {
     this.gizmo = new TransformControls(camera, el);
     this.helper = this.gizmo.getHelper();
     this.gizmo.setSpace('local'); this.gizmo.setSize(0.75);
@@ -75,9 +81,26 @@ export class FixtureEditor {
     g.patch = patch; g.targetFrame = frame ?? g.frame;
     const next = { ...g.fixture, ...patch };
     const m = matrixOf(frame ?? g.frame, next);
-    this.preview(g.fixture.id, m.clone().multiply(g.matrix.clone().invert()));
+    const delta = m.clone().multiply(g.matrix.clone().invert());
+    this.preview(g.fixture.id, delta);
+    this.queueRefine(next, delta);
     if (g.kind === 'surface') { m.decompose(this.anchor.position, this.anchor.quaternion, this.anchor.scale); this.anchor.updateMatrixWorld(true); }
     this.dirty();
+  }
+  private queueRefine(fixture: FixtureInstance, delta: THREE.Matrix4) {
+    if (!this.refine) return;
+    this.refineNext = { fixture, delta };
+    if (this.refineTimer) return;
+    this.refineTimer = setTimeout(() => {
+      this.refineTimer = null;
+      const n = this.refineNext;
+      this.refineNext = null;
+      if (n && this.gesture) this.refine?.(n.fixture, n.delta);
+    }, FixtureEditor.REFINE_MS);
+  }
+  private stopRefine() {
+    if (this.refineTimer) clearTimeout(this.refineTimer);
+    this.refineTimer = null; this.refineNext = null;
   }
   private gizmoChange() {
     const g = this.gesture;
@@ -140,7 +163,7 @@ export class FixtureEditor {
     this.flushPointer();
     await this.pending;
     if (this.gesture !== g) { this.releasing = false; return; }
-    this.gesture = null; this.releasing = false;
+    this.gesture = null; this.releasing = false; this.stopRefine();
     // Keep the preview until the rebuilt geometry arrives, avoiding a flash back on release.
     const changed = commitFixtureGesture(designStore, g.design, g.fixture.id, g.patch);
     if (!changed) this.preview(g.fixture.id, null);
@@ -152,7 +175,7 @@ export class FixtureEditor {
     if (this.frameRequest) cancelAnimationFrame(this.frameRequest);
     this.frameRequest = 0; this.pointer = null; this.sequence++;
     const g = this.gesture;
-    this.gesture = null; this.releasing = false;
+    this.gesture = null; this.releasing = false; this.stopRefine();
     if (g) this.preview(g.fixture.id, null);
     this.gizmo.dragging = false; this.gizmo.axis = null;
     this.orbit.enabled = true; this.refresh();

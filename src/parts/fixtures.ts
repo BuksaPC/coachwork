@@ -13,6 +13,7 @@ import { EXTRA_TYPES } from './fixtures-extra';
 import { UTILITY_TYPES } from './fixtures-utility';
 import type { FixtureType } from './fixture-lib';
 import { resolveGrillePlacement, resolveGrilleConform } from './grille';
+import { blendDefault, resolveBlend } from './fixture-blend';
 import { fixtureFrame, fixturePose, type FixtureFrame } from './fixture-transform';
 export type { FixtureFrame } from './fixture-transform';
 import { RAD, add, clamp, dot, len, mScale, mul, norm, sub, applyMat, type V3 } from './geom';
@@ -29,8 +30,40 @@ export { fixtureFrame } from './fixture-transform';
 
 const mirrorLocal = (m: MeshData): MeshData => applyMat(m, mScale(-1, 1, 1));
 
-/** Heights of the surface above the tangent plane on a grid over the mesh footprint (for conforming bases). */
-function heightField(surface: BodySurface, f: FixtureFrame, meshes: MeshData[]) {
+/** Spacing (m) between conform samples, and the cap on samples per axis / in total (keeps long trims affordable). */
+const SAMPLE_STEP = 0.025;
+const MAX_AXIS = 64;
+const MAX_SAMPLES = 1400;
+/** Largest rise of the conform offset per metre of footprint (tan of the steepest panel slope a part will follow). */
+const MAX_SLOPE = 0.9;
+
+/** Number of grid cells along the footprint axes: density scales with the footprint instead of a fixed 7x7. */
+export function conformGrid(w: number, h: number): [number, number] {
+  let gx = clamp(Math.ceil(w / SAMPLE_STEP), 3, MAX_AXIS),
+    gy = clamp(Math.ceil(h / SAMPLE_STEP), 3, MAX_AXIS);
+  const k = Math.sqrt(MAX_SAMPLES / ((gx + 1) * (gy + 1)));
+  if (k < 1) {
+    gx = Math.max(3, Math.floor(gx * k));
+    gy = Math.max(3, Math.floor(gy * k));
+  }
+  return [gx, gy];
+}
+
+/** The surface under a footprint point: its offset above the tangent plane (m, along the frame's z) and unit normal. */
+interface Sample {
+  h: number;
+  nx: number;
+  ny: number;
+  nz: number;
+}
+
+/**
+ * The surface under the mesh footprint on a grid (for wrapping a part around curved panels). Each node is found by a
+ * ray along the frame's -z through the node, so the sample lies exactly under (x, y) and a base vertex there lands
+ * on the panel; nodes the ray misses fall back to the nearest surface point. The offset along the normal is limited
+ * to a footprint-dependent range (a long trim may follow a much bigger sweep than a badge can).
+ */
+function heightField(surface: BodySurface, f: FixtureFrame, meshes: MeshData[], reach: number) {
   let x0 = Infinity,
     x1 = -Infinity,
     y0 = Infinity,
@@ -42,34 +75,83 @@ function heightField(surface: BodySurface, f: FixtureFrame, meshes: MeshData[]) 
       y0 = Math.min(y0, m.positions[i + 1]);
       y1 = Math.max(y1, m.positions[i + 1]);
     }
-  const G = 7;
-  const grid: number[][] = [];
-  for (let i = 0; i <= G; i++) {
-    const row: number[] = [];
-    for (let j = 0; j <= G; j++) {
-      const x = x0 + ((x1 - x0) * i) / G,
-        y = y0 + ((y1 - y0) * j) / G;
-      const p = add(f.origin, add(mul(f.x, x), mul(f.y, y)));
-      const sp = surface.project(p);
-      row.push(clamp(dot(sub(sp.position, f.origin), f.z), -0.08, 0.08));
+  if (!(x1 >= x0)) return null;
+  const [GX, GY] = conformGrid(x1 - x0, y1 - y0);
+  const limit = clamp(0.08 + reach * Math.max(x1 - x0, y1 - y0), 0.08, 0.3);
+  const top = add(f.origin, mul(f.z, limit + 0.12)),
+    down = mul(f.z, -1);
+  const grid: Sample[][] = [];
+  for (let i = 0; i <= GX; i++) {
+    const row: Sample[] = [];
+    for (let j = 0; j <= GY; j++) {
+      const x = x0 + ((x1 - x0) * i) / GX,
+        y = y0 + ((y1 - y0) * j) / GY;
+      const lat = add(mul(f.x, x), mul(f.y, y));
+      const p = add(f.origin, lat);
+      let h: number,
+        n: V3 = f.z;
+      const hit = surface.raycast(add(top, lat), down);
+      const hh = hit ? dot(sub(hit.position, p), f.z) : NaN;
+      if (hit && Math.abs(hh) <= limit && dot(hit.normal, f.z) > 0.2) {
+        h = hh;
+        n = hit.normal;
+      } else {
+        const sp = surface.project(p);
+        h = dot(sub(sp.position, p), f.z);
+        if (dot(sp.normal, f.z) > 0.2) n = sp.normal;
+      }
+      row.push({ h: clamp(h, -limit, limit), nx: n[0], ny: n[1], nz: n[2] });
     }
     grid.push(row);
   }
-  return (x: number, y: number): number => {
-    const fx = clamp(((x - x0) / (x1 - x0 || 1)) * G, 0, G - 1e-6),
-      fy = clamp(((y - y0) / (y1 - y0 || 1)) * G, 0, G - 1e-6);
+  // Do not follow the panel round a crease or an edge: the offset may change by at most MAX_SLOPE per metre of
+  // footprint, walking outward from the node nearest the anchor (a lamp at a nose/hood fold stays on the nose face).
+  const cx = clamp(Math.round(((0 - x0) / (x1 - x0 || 1)) * GX), 0, GX),
+    cy = clamp(Math.round(((0 - y0) / (y1 - y0 || 1)) * GY), 0, GY);
+  const dx = (x1 - x0) / GX,
+    dy = (y1 - y0) / GY;
+  const order: [number, number][] = [];
+  for (let i = 0; i <= GX; i++) for (let j = 0; j <= GY; j++) order.push([i, j]);
+  order.sort((a, b) => Math.max(Math.abs(a[0] - cx), Math.abs(a[1] - cy)) - Math.max(Math.abs(b[0] - cx), Math.abs(b[1] - cy)));
+  for (const [i, j] of order) {
+    const di = Math.sign(i - cx),
+      dj = Math.sign(j - cy);
+    if (!di && !dj) continue;
+    const ref = grid[i - di][j - dj],
+      lim = MAX_SLOPE * Math.hypot(di * dx, dj * dy),
+      node = grid[i][j];
+    if (Math.abs(node.h - ref.h) > lim) node.h = ref.h + Math.sign(node.h - ref.h) * lim;
+  }
+  return (x: number, y: number): Sample => {
+    const fx = clamp(((x - x0) / (x1 - x0 || 1)) * GX, 0, GX - 1e-6),
+      fy = clamp(((y - y0) / (y1 - y0 || 1)) * GY, 0, GY - 1e-6);
     const i = Math.floor(fx),
       j = Math.floor(fy),
       tx = fx - i,
       ty = fy - j;
-    return (grid[i][j] * (1 - tx) + grid[i + 1][j] * tx) * (1 - ty) + (grid[i][j + 1] * (1 - tx) + grid[i + 1][j + 1] * tx) * ty;
+    const a = grid[i][j],
+      b = grid[i + 1][j],
+      c = grid[i][j + 1],
+      d = grid[i + 1][j + 1];
+    const w00 = (1 - tx) * (1 - ty),
+      w10 = tx * (1 - ty),
+      w01 = (1 - tx) * ty,
+      w11 = tx * ty;
+    const mix = (k: keyof Sample) => a[k] * w00 + b[k] * w10 + c[k] * w01 + d[k] * w11;
+    return { h: mix('h'), nx: mix('nx'), ny: mix('ny'), nz: mix('nz') };
   };
 }
 
-function place(meshes: MeshData[], surface: BodySurface, f: FixtureFrame, conform: number, names: (m: MeshData) => string, conformFrame = f): MeshData[] {
+/**
+ * Places meshes (local fixture frame) on the surface. With `conform` > 0 and `blend` > 0 each vertex is moved toward
+ * down onto the surface under it (its height above the tangent plane, along the frame's z), faded out over `conform`
+ * metres of height and scaled by `blend`; 0 leaves the part rigid. Exported for tests and previews.
+ */
+export function place(meshes: MeshData[], surface: BodySurface, f: FixtureFrame, conform: number, names: (m: MeshData) => string, conformFrame = f, blend = 1, reach = 0.12): MeshData[] {
   // Bend against the untransformed anchor frame, then apply explicit offsets/rotation. Otherwise projection
   // cancels normal/free displacement and the gizmo appears to spring back toward the body on release.
-  const h = conform > 0 ? heightField(surface, conformFrame, meshes) : null;
+  const amount = clamp(blend, 0, 1);
+  const h = conform > 0 && amount > 0 ? heightField(surface, conformFrame, meshes, reach) : null;
   return meshes.map((m) => {
     const p = m.positions;
     const out = new Float32Array(p.length);
@@ -77,10 +159,24 @@ function place(meshes: MeshData[], surface: BodySurface, f: FixtureFrame, confor
       const x = p[i],
         y = p[i + 1];
       let z = p[i + 2];
-      if (h) z += h(x, y) * clamp(1 - z / conform, 0, 1);
-      out[i] = f.origin[0] + f.x[0] * x + f.y[0] * y + f.z[0] * z;
-      out[i + 1] = f.origin[1] + f.x[1] * x + f.y[1] * y + f.z[1] * z;
-      out[i + 2] = f.origin[2] + f.x[2] * x + f.y[2] * y + f.z[2] * z;
+      let sx = 0,
+        sy = 0,
+        sz = 0;
+      if (h) {
+        const s = h(x, y),
+          w = amount * clamp(1 - z / conform, 0, 1);
+        // The part's seat follows the panel; the height above it stays along the frame's z so the bounds of a
+        // tall part do not swing sideways on a steep panel. Below the seat (embedding) the vertex follows the normal.
+        const emb = Math.min(0, z);
+        z += s.h * w;
+        sx = s.nx * emb * w;
+        sy = s.ny * emb * w;
+        sz = s.nz * emb * w;
+        z -= emb * w;
+      }
+      out[i] = f.origin[0] + f.x[0] * x + f.y[0] * y + f.z[0] * z + sx;
+      out[i + 1] = f.origin[1] + f.x[1] * x + f.y[1] * y + f.z[1] * z + sy;
+      out[i + 2] = f.origin[2] + f.x[2] * x + f.y[2] * y + f.z[2] * z + sz;
     }
     const res: MeshData = { ...m, name: names(m), positions: out, normals: undefined };
     res.normals = computeNormals(res);
@@ -202,14 +298,15 @@ export function buildFixtures(design: CarDesign, surface: BodySurface, panels?: 
       for (const m of local) for (let i = 2; i < m.positions.length; i += 3) m.positions[i] += 0.055;
     }
     const suffix = (m: MeshData) => m.name.startsWith(type.id + '_') ? m.name.slice(type.id.length + 1) : m.name;
-    const conform = ['grille', 'side_intake'].includes(inst.type) ? resolveGrilleConform(values) : type.conform ?? 0;
+    const conform = ['grille', 'side_intake'].includes(inst.type) ? resolveGrilleConform(values) : blendDefault(inst.type, type.conform ?? 0).conform;
+    const blend = resolveBlend(inst, type.conform ?? 0);
     const u = clamp(inst.anchor.u, 0, 1),
       v = inst.anchor.v;
     // The saved anchor owns the instance: if it is cut away the whole installed fixture is gone. A cut-out that
     // affects only the generated mirror, however, removes just that copy.
     if (fixtureIsCutAway(design, surface, { u, v }, panels)) continue;
     const base = fixtureFrame(surface, u, v);
-    const primary = integrated ? placeIntegrated(local, surface, fixturePose(base, inst), pocketDepth).map((m) => { const out = { ...m, name: `fx_${inst.id}_${suffix(m)}` }; out.normals = computeNormals(out); return out; }) : place(local, surface, fixturePose(base, inst), conform, (m) => `fx_${inst.id}_${suffix(m)}`, base);
+    const primary = integrated ? placeIntegrated(local, surface, fixturePose(base, inst), pocketDepth).map((m) => { const out = { ...m, name: `fx_${inst.id}_${suffix(m)}` }; out.normals = computeNormals(out); return out; }) : place(local, surface, fixturePose(base, inst), conform, (m) => `fx_${inst.id}_${suffix(m)}`, base, blend, blendDefault(inst.type, type.conform ?? 0).reach);
     out.push(...primary);
     const vm = (((1 - v) % 1) + 1) % 1;
     const vn = ((v % 1) + 1) % 1;

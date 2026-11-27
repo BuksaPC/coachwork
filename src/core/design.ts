@@ -184,6 +184,11 @@ export interface FixtureInstance {
   scale: Vec3;
   /** Also place a mirrored copy on the other side. */
   mirror: boolean;
+  /**
+   * How strongly the part wraps around the panel it sits on, 0 (rigid) to 1 (full). Undefined means the fixture
+   * type's default (see src/parts/fixture-blend.ts), so designs saved before this field existed load unchanged.
+   */
+  blend?: number;
   /** Blueprint opening role (blueprint-opening-defs.ts) whose outline sets this fixture's place and size. */
   link?: string;
 }

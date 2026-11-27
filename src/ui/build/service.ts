@@ -48,8 +48,14 @@ class MainBackend implements BuildBackend {
   async holeOutline(design: CarDesign, rev: number, hole: BodyHole) {
     return (await this.call({ id: ++this.id, type: 'hole-outline', design, rev, hole })).result as never;
   }
-  async install(variantId: string, existing: FixtureInstance[]) {
-    return (await this.call({ id: ++this.id, type: 'install', variantId, existing })).result as never;
+  async install(variantId: string, existing: FixtureInstance[], anchor?: { u: number; v: number }) {
+    return (await this.call({ id: ++this.id, type: 'install', variantId, existing, anchor })).result as never;
+  }
+  async fixturePreview(fixtures: FixtureInstance[]) {
+    return (await this.call({ id: ++this.id, type: 'fixture-preview', fixtures })).result as never;
+  }
+  async dropPreview(variantId: string, existing: FixtureInstance[], point: Vec3) {
+    return (await this.call({ id: ++this.id, type: 'drop-preview', variantId, existing, point })).result as never;
   }
   async project(p: Vec3, face?: FixtureFace) {
     return (await this.call({ id: ++this.id, type: 'project', p, face })).result as never;
@@ -112,8 +118,14 @@ class WorkerBackend implements BuildBackend {
   async holeOutline(design: CarDesign, rev: number, hole: BodyHole) {
     return (await this.call({ type: 'hole-outline', design, rev, hole })).result as never;
   }
-  async install(variantId: string, existing: FixtureInstance[]) {
-    return (await this.call({ type: 'install', variantId, existing })).result as never;
+  async install(variantId: string, existing: FixtureInstance[], anchor?: { u: number; v: number }) {
+    return (await this.call({ type: 'install', variantId, existing, anchor })).result as never;
+  }
+  async fixturePreview(fixtures: FixtureInstance[]) {
+    return (await this.call({ type: 'fixture-preview', fixtures })).result as never;
+  }
+  async dropPreview(variantId: string, existing: FixtureInstance[], point: Vec3) {
+    return (await this.call({ type: 'drop-preview', variantId, existing, point })).result as never;
   }
   async project(p: Vec3, face?: FixtureFace) {
     return (await this.call({ type: 'project', p, face })).result as never;
@@ -181,8 +193,14 @@ export class BuildService implements BuildBackend {
   holeOutline(d: CarDesign, rev: number, hole: BodyHole) {
     return this.retry((b) => b.holeOutline(d, rev, hole));
   }
-  install(variantId: string, existing: FixtureInstance[]) {
-    return this.retry((b) => b.install(variantId, existing));
+  install(variantId: string, existing: FixtureInstance[], anchor?: { u: number; v: number }) {
+    return this.retry((b) => b.install(variantId, existing, anchor));
+  }
+  fixturePreview(fixtures: FixtureInstance[]) {
+    return this.retry((b) => b.fixturePreview(fixtures));
+  }
+  dropPreview(variantId: string, existing: FixtureInstance[], point: Vec3) {
+    return this.retry((b) => b.dropPreview(variantId, existing, point));
   }
   project(p: Vec3, face?: FixtureFace) {
     return this.retry((b) => b.project(p, face));

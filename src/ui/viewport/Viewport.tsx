@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { editSelection } from '../../body/select-morph';
 import type { BrushStroke } from '../../body';
 import type { Vec3 } from '../../core/mesh';
+import { setDropHost } from '../state/fixture-drag';
 import { builder, buildStore, designStore, notify, projectPoint, requestView, service, ui } from '../state/app';
 import { instanceOfMesh } from '../../parts/light-meshes';
 import { addHole, withHole } from '../state/design-ops';
@@ -37,11 +38,28 @@ export function Viewport() {
       return;
     }
     sc.current = scene;
+    setDropHost({
+      overCanvas: (x, y) => { const r = scene.domElement.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; },
+      pickShell: (x, y) => scene.pickShell(x, y),
+      setGhost: (m) => scene.setGhost(m)
+    });
+    const dbg = window as unknown as { __coachwork?: Record<string, unknown> };
+    dbg.__coachwork = { ...dbg.__coachwork, viewport: { pickShell: (x: number, y: number) => scene.pickShell(x, y), hasGhost: () => scene.hasGhost, focusOn: (t: Vec3, e: Vec3) => scene.focusOn(t, e) } };
+    // Dragging an installed fixture: the rigid preview follows the pointer; the blended shape replaces it shortly after.
+    let refineSeq = 0;
+    scene.onRefine = (fixture, delta) => {
+      const seq = ++refineSeq;
+      service.fixturePreview([fixture]).then((r) => {
+        if (seq === refineSeq && scene.hasFixturePreview && r.meshes.length) scene.setFixtureBlended(fixture.id, r.meshes, delta);
+      }).catch(() => undefined);
+    };
     const cleanupPaint = attachPaintEditor(scene);
     const cleanup = attachInteractions(scene);
     const cur = buildStore.get().car;
     if (cur) scene.setCar(cur);
     return () => {
+      setDropHost(null);
+      scene.onRefine = null;
       cleanupPaint();
       cleanup();
       scene.dispose();
