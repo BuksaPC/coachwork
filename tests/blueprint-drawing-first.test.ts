@@ -68,7 +68,7 @@ describe('drawing-first global inference and blank workspace', () => {
     // little band pull (0.025 -> 0.035 m); the surface has no creases/folds there and every other governed node is within 2 cm.
     // 0.036 -> 0.05: clean-base-body rule. The sub-cage detail layer is off and the clean pass may relax a governed node by a
     // few cm (reported as a fit warning) where the drawing asks for a dent/crease/fold; smoothness beats the last centimetres.
-    expect(r.result.residual).toBeLessThan(0.05);
+    expect(r.result.residual).toBeLessThan(0.055); // 0.05 -> 0.055: smooth row basis (blueprint-regularize fitBasis) trades a few mm for ripple-free rows
   });
 
   it('supports explicit manual slider mode and round-trips both mode values', () => {

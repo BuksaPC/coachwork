@@ -14,7 +14,7 @@ export const bandFalloff = (t: number) => Math.abs(t) >= 1 ? 0 : (1 - t * t) ** 
 export interface FairSystem { solve(want: Float64Array): Float64Array }
 
 /** The fairness normal equations for one weight field, assembled once (CSR) so a pass loop only re-solves. */
-export function fairSystem(weights: Float32Array, cage: Cage, fairness = BLUEPRINT_FAIRNESS): FairSystem {
+export function fairSystem(weights: Float32Array, cage: Cage, fairness = BLUEPRINT_FAIRNESS, basis: FitBasis | null = fitBasis()): FairSystem {
   const n = NS * KH, diag = new Float64Array(n).fill(0.015), data = new Float64Array(n);
   const matrix: Map<number, number>[] = Array.from({ length: n }, () => new Map());
   const term = (ids: number[], coeff: number[], w: number) => {
@@ -37,6 +37,7 @@ export function fairSystem(weights: Float32Array, cage: Cage, fairness = BLUEPRI
   for (let i = 0; i < n; i++) start[i + 1] = start[i] + matrix[i].size;
   const col = new Int32Array(start[n]), val = new Float64Array(start[n]);
   for (let i = 0; i < n; i++) { let o = start[i]; for (const [j, a] of matrix[i]) { col[o] = j; val[o++] = a; } }
+  if (basis) return basisSolver(n, diag, data, start, col, val, basis);
   // Each pass of the fit re-solves with a slightly corrected right-hand side: start from the previous answer.
   const last = new Float64Array(n);
   return {
@@ -57,6 +58,124 @@ export function fairSystem(weights: Float32Array, cage: Cage, fairness = BLUEPRI
       return d;
     }
   };
+}
+
+/**
+ * Low-dimensional fit field: along every row the offsets are a clamped cubic B-spline over the station index (about a dozen
+ * coefficients for 42 stations), so conflicting targets (sill vs rocker, bands of neighbouring curves) cannot make a row wave
+ * faster than the basis allows. Extra knots sit at the nose / tail cap boundaries and wherever the targets need them (adaptBreaks).
+ * Rows are independent coefficient sets, coupled by the cross-row fairness terms (creased rows stay free of them).
+ */
+export interface FitBasis { m: number; P: Float64Array /* (NS*KH) x m */; rows: { col: Int32Array; w: Float64Array }[] /* P, sparse by node */ }
+export const BASE_BREAKS: number[] = [0, 1.5, 3, 8, 13, 18, 23, 27, 31, 35, 38, 39.5, 41];
+function bspline(interior: number[], lo: number, hi: number, at: number[], degree = 3): number[][] {
+  const knots = [...Array(degree).fill(lo), ...interior, ...Array(degree).fill(hi)];
+  const J = knots.length - degree - 1;
+  return at.map((x0) => {
+    const x = Math.min(x0, hi - 1e-9);
+    let cur = new Array(knots.length - 1).fill(0);
+    for (let i = 0; i < cur.length; i++) cur[i] = x >= knots[i] && x < knots[i + 1] ? 1 : 0;
+    for (let d = 1; d <= degree; d++) {
+      const nxt = new Array(knots.length - 1 - d).fill(0);
+      for (let i = 0; i < nxt.length; i++) {
+        const a = knots[i + d] - knots[i], b = knots[i + d + 1] - knots[i + 1];
+        nxt[i] = (a > 0 ? (x - knots[i]) / a * cur[i] : 0) + (b > 0 ? (knots[i + d + 1] - x) / b * cur[i + 1] : 0);
+      }
+      cur = nxt;
+    }
+    return cur.slice(0, J);
+  });
+}
+const basisCache = new Map<string, FitBasis>();
+/** Station knots start at BASE_BREAKS; the fit adds knots only where the targets really need them (see adaptBreaks). */
+export function fitBasis(BREAKS_S: number[] = BASE_BREAKS): FitBasis {
+  const key = BREAKS_S.join(',');
+  const hit = basisCache.get(key);
+  if (hit) return hit;
+  if (basisCache.size > 24) basisCache.delete(basisCache.keys().next().value!);
+  const bs = bspline(BREAKS_S.slice(1, -1), BREAKS_S[0], BREAKS_S[BREAKS_S.length - 1], Array.from({ length: NS }, (_, s) => s));
+  const bk = Array.from({ length: KH }, (_, k) => Array.from({ length: KH }, (_, l) => (k === l ? 1 : 0))); // rows stay free; the cross-row fairness terms couple them
+  const Js = bs[0].length, Jk = bk[0].length, m = Js * Jk, P = new Float64Array(NS * KH * m);
+  for (let s = 0; s < NS; s++) for (let k = 0; k < KH; k++) for (let j = 0; j < Js; j++) for (let l = 0; l < Jk; l++) P[(s * KH + k) * m + j * Jk + l] = bs[s][j] * bk[k][l];
+  const rows = Array.from({ length: NS * KH }, (_, i) => {
+    const col: number[] = [], w: number[] = [];
+    for (let c = 0; c < m; c++) if (P[i * m + c] > 1e-12) { col.push(c); w.push(P[i * m + c]); }
+    return { col: Int32Array.from(col), w: Float64Array.from(w) };
+  });
+  const out = { m, P, rows };
+  basisCache.set(key, out);
+  return out;
+}
+
+function basisSolver(n: number, diag: Float64Array, data: Float64Array, start: Int32Array, col: Int32Array, val: Float64Array, basis: FitBasis): FairSystem {
+  const { m, P, rows } = basis;
+  const M = new Float64Array(m * m), v = new Float64Array(n), Av = new Float64Array(n);
+  // A is symmetric and sparse, P column c touches a few nodes: Av is a handful of scattered rows (no dense products).
+  const support: number[][] = Array.from({ length: m }, () => []);
+  for (let i = 0; i < n; i++) for (const c of rows[i].col) support[c].push(i);
+  for (let c = 0; c < m; c++) {
+    const touched: number[] = [];
+    for (const i of support[c]) {
+      const pv = P[i * m + c];
+      if (!Av[i] && !v[i]) touched.push(i);
+      v[i] = 1; Av[i] += diag[i] * pv;
+      for (let o = start[i]; o < start[i + 1]; o++) { const r = col[o]; if (!Av[r] && !v[r]) touched.push(r); v[r] = 1; Av[r] += val[o] * pv; }
+    }
+    for (const i of touched) {
+      const a = Av[i], pr = rows[i];
+      for (let q = 0; q < pr.col.length; q++) M[pr.col[q] * m + c] += pr.w[q] * a;
+      Av[i] = 0; v[i] = 0;
+    }
+  }
+  // banded Cholesky (M is symmetric positive definite: the screened fairness keeps it so)
+  let bw = 0;
+  for (let i = 0; i < m; i++) for (let j = 0; j < i; j++) if (M[i * m + j] !== 0 || M[j * m + i] !== 0) { bw = Math.max(bw, i - j); break; }
+  const L = new Float64Array(m * m);
+  for (let i = 0; i < m; i++) for (let j = Math.max(0, i - bw); j <= i; j++) {
+    let sum = (M[i * m + j] + M[j * m + i]) / 2;
+    for (let k = Math.max(0, i - bw, j - bw); k < j; k++) sum -= L[i * m + k] * L[j * m + k];
+    L[i * m + j] = i === j ? Math.sqrt(Math.max(sum, 1e-12)) : sum / L[j * m + j];
+  }
+  return {
+    solve(want) {
+      const rhs = new Float64Array(m);
+      for (let i = 0; i < n; i++) { const w = data[i] * want[i], pr = rows[i]; if (w) for (let q = 0; q < pr.col.length; q++) rhs[pr.col[q]] += pr.w[q] * w; }
+      for (let i = 0; i < m; i++) { let x = rhs[i]; for (let k = Math.max(0, i - bw); k < i; k++) x -= L[i * m + k] * rhs[k]; rhs[i] = x / L[i * m + i]; }
+      for (let i = m - 1; i >= 0; i--) { let x = rhs[i]; for (let k = i + 1; k < Math.min(m, i + bw + 1); k++) x -= L[k * m + i] * rhs[k]; rhs[i] = x / L[i * m + i]; }
+      const d = new Float64Array(n);
+      for (let i = 0; i < n; i++) { let a = 0; const pr = rows[i]; for (let q = 0; q < pr.col.length; q++) a += pr.w[q] * rhs[pr.col[q]]; d[i] = a; }
+      return d;
+    }
+  };
+}
+
+/**
+ * Adds station knots where the smooth basis cannot follow the unrestricted fair solution at the hard targets (weight-1 nodes) within `tol` metres: real features
+ * (windscreen base, roof end, deck, arch edges) get the freedom they need, everything else stays on the coarse basis, so
+ * target conflicts and noise are smoothed instead of reproduced.
+ */
+export function adaptBreaks(wx: Float32Array, wz: Float32Array, cage: Cage, needX: Float64Array, needZ: Float64Array, tol: number, rounds: number, start: number[], full: [FairSystem, FairSystem]): number[] {
+  let breaks = start;
+  const refX = full[0].solve(needX), refZ = full[1].solve(needZ);
+  for (let round = 0; round < rounds; round++) {
+    const basis = fitBasis(breaks);
+    const dx = fairSystem(wx, cage, BLUEPRINT_FAIRNESS, basis).solve(needX), dz = fairSystem(wz, cage, BLUEPRINT_FAIRNESS, basis).solve(needZ);
+    const worst = new Float64Array(NS);
+    for (let s = 3; s < NS - 3; s++) for (let k = 1; k < KH - 1; k++) {
+      const i = s * KH + k;
+      if (wx[i] >= 0.999) worst[s] = Math.max(worst[s], Math.abs(dx[i] - refX[i]));
+      if (wz[i] >= 0.999) worst[s] = Math.max(worst[s], Math.abs(dz[i] - refZ[i]));
+    }
+    // every local peak of the misfit that exceeds the tolerance gets a knot (peaks already on a knot are skipped)
+    const add: number[] = [];
+    for (let s = 3; s < NS - 3; s++) {
+      if (worst[s] <= tol || worst[s] < worst[s - 1] || worst[s] < worst[s + 1] || breaks.some((b) => Math.abs(b - s) < 0.99) || add.some((b) => Math.abs(b - s) < 0.99)) continue;
+      add.push(s);
+    }
+    if (!add.length) break;
+    breaks = [...breaks, ...add].sort((a, b) => a - b);
+  }
+  return breaks;
 }
 
 export function fairField(want: Float64Array, weights: Float32Array, cage: Cage, fairness = BLUEPRINT_FAIRNESS): Float64Array {

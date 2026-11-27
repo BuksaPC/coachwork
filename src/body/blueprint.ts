@@ -13,7 +13,7 @@ import type { BlueprintCurve, BlueprintFit, BlueprintHandle, BodyBlueprint, CarD
 import { buildCage, KH, NS, RING, ROW, ST, type Cage } from './cage';
 import { subdivide } from './subdiv';
 import { blueprintCreases, blueprintDetail } from './blueprint-resolution';
-import { bandFalloff, constrainBlueprint, constrainOffsets, constrainPackaging, fairSystem } from './blueprint-regularize';
+import { bandFalloff, constrainBlueprint, constrainOffsets, constrainPackaging, fairSystem, adaptBreaks, fitBasis, BASE_BREAKS, type FairSystem } from './blueprint-regularize';
 import { FEATURE_CURVES } from './blueprint-feature-defs';
 import { LEGACY_DOOR_LINES, panelLineDef, type PanelLineDef } from './panel-line-defs';
 
@@ -511,6 +511,7 @@ export interface BlueprintFitResult {
 }
 
 /** Fits the slider cage of `design` to its blueprint curves (ignores any stored fit, sculpt, morphs and lines). */
+const KNOT_TOL = 0.003;
 export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], quick = false): BlueprintFitResult {
   const curves = (design.body.blueprint?.curves ?? []).filter((c) => c.visible !== false);
   const cage = buildCage(design.body.values, design.wheels);
@@ -555,10 +556,16 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], qui
     constrainOffsets(cage, offsets);
   };
   if (constrained) {
-    const fairX = fairSystem(wx, cage), fairZ = fairSystem(wz, cage);
+    // The smooth basis starts coarse; knots are added only where it cannot follow what the unrestricted fair solve wants.
+    const full: [FairSystem, FairSystem] = [fairSystem(wx, cage, undefined, null), fairSystem(wz, cage, undefined, null)];
+    let breaks = BASE_BREAKS, fairX = full[0], fairZ = full[1];
     // Subdivision pulls the surface in from the cage and the curves are functions of the surface's own y: iterate,
     // correcting the cage by the remaining surface error each pass.
     for (let pass = 0; pass < (quick ? 4 : 16); pass++) {
+      if (pass >= 1 && pass < (quick ? 2 : 3)) { // (pass 0 solves zero targets) the targets sharpen as the surface is corrected: let the knots follow
+        const next = adaptBreaks(wx, wz, cage, needX, needZ, KNOT_TOL, quick ? 3 : 8, breaks, full);
+        if (next !== breaks || pass === 1) { breaks = next; const basis = fitBasis(breaks); fairX = fairSystem(wx, cage, undefined, basis); fairZ = fairSystem(wz, cage, undefined, basis); }
+      }
       store(fairX.solve(needX), fairZ.solve(needZ), false);
       if (measure(fitted(1), true) < (quick ? 7e-4 : 2e-4)) break;
     }
