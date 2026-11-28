@@ -6,10 +6,10 @@ import { changeBodyType } from '../state/design-ops';
 import { designStore, ui } from '../state/app';
 import { bodyParamDefs, ERA_DEFS, applyEraStyle, eraOf } from '../../body';
 import { RealismBadge } from '../components/RealismBadge';
-import { chassisParamDefs } from '../../beamng';
 import type { BeamNGVehicle } from '../../core/contracts';
 import { interiorParamDefs, wheelParamDefs, WHEEL_ERA_PRESETS } from '../../parts';
 import { ValuesPanel } from '../components/ValuesPanel';
+import { SuspensionSection, nonSuspensionDefs } from '../components/SuspensionPanel';
 import { buildStore } from '../state/app';
 import { useStore } from '../state/store';
 
@@ -59,7 +59,8 @@ export function ChassisTab() {
         </div>
       </div>
       <HandlingPanel car={car} />
-      <ValuesPanel defs={chassisParamDefs} target={{ kind: 'chassis' }} id="chassis-params" empty="The BeamNG module does not define chassis parameters yet." />
+      <SuspensionSection car={car} />
+      <ValuesPanel defs={nonSuspensionDefs} target={{ kind: 'chassis' }} id="chassis-params" empty="The BeamNG module does not define chassis parameters yet." />
     </div>
   );
 }

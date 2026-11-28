@@ -1,4 +1,5 @@
 /** Inputs and outputs of the handling / performance analysis. Pure data, SI units unless named otherwise. */
+import type { AxleSuspension } from '../suspension/model';
 
 export interface AxleInput {
   /** Wheel rate of the springs (N/m), anti-roll bar rate (N/m, 0 when off), track (m). */
@@ -17,6 +18,16 @@ export interface AxleInput {
   rollCentre: number;
   /** Vertical tyre stiffness (N/m). */
   tyreVertical: number;
+  /** Extra roll stiffness of the axle itself (Nm/rad): leaf pack, twist beam. */
+  rollExtra?: number;
+  /** Static camber (deg, top outward positive) and the outer-wheel camber change per degree of body roll (deg/deg). */
+  camberStatic?: number;
+  camberRollRate?: number;
+  /** Share (0..1) of this axle's braking / drive load transfer carried through the arms. */
+  antiDive?: number;
+  antiSquat?: number;
+  /** Full kinematic and spring/damper model of the axle, for the Chassis tab charts. */
+  susp?: AxleSuspension;
 }
 
 export interface VehicleInput {
@@ -120,6 +131,8 @@ export interface Handling {
   /** Ride: sprung natural frequency (Hz), damping ratios and wheel-hop frequency per axle. */
   ride: Record<'front' | 'rear', { freq: number; zetaBump: number; zetaRebound: number; hopHz: number }>;
   flatRideRatio: number;
+  /** Pitch response: nose-dive per g of braking and tail-squat per g of acceleration (deg/g), plus pitch (deg, nose-down +) vs longitudinal g. */
+  pitch: { diveDegPerG: number; squatDegPerG: number; curve: Point[] };
   /** Steering-wheel angle (deg) vs lateral g at the reference speed, with the neutral (Ackermann) line. */
   steerCurve: { ay: number; steerWheel: number; neutral: number; understeerAngle: number }[];
   refSpeed: number;

@@ -16,7 +16,7 @@ Symbols: m mass, W weight, L wheelbase, a/b CoG to front/rear axle, h CoG height
 | tyre load sensitivity n | `0.15 x tires.loadSensitivity` |
 | vertical tyre rate | 200 kN/m x sqrt(psi/32) x sqrt(width/0.205) x sidewall |
 | unsprung mass per corner | 12 + 38 r kg (+25 kg for solid axles), an estimate |
-| roll-centre height | per suspension type: macpherson 0.09, double wishbone 0.06, multilink 0.10, torsion beam 0.25, coil solid axle 0.35, leaf 0.40, pushrod 0.04 m, + half the ride-height offset. A typical value, **not read from the generated geometry** |
+| roll-centre height | from the front-view linkage solve (`src/suspension/kinematics.ts`, see Suspension model below) at the design ride height; rigid axles use the lateral-link height (legacy table 0.25 / 0.35 / 0.40 m when on auto) |
 | torque curve, gears, final drive | active engine spec (hybrid motor on the crank added; electric uses its reduction) |
 | Cd | table by body type (0.29 sedan ... 0.55 cab-over), A = 0.8 w h |
 | downforce | from installed fixtures: wings, splitters, diffusers (below) |
@@ -96,3 +96,49 @@ from the wing angle, so BeamNG will not match.
 `tests/analysis.test.ts` (sane numbers on presets; more rear roll stiffness, wider rear tyres, rearward weight bias, lower CoG,
 power, drag, brakes, mass all move the right way), `tests/handling-charts.test.ts`, `tests/suspension-settings.test.ts` (new
 suspension parameters reach the jbeam, lint-clean, settle stable).
+
+
+## Suspension model (`src/suspension`)
+
+Everything below is shared by the Chassis tab charts, the handling analysis and the build warnings. Angles are degrees,
+camber is top-outward positive, toe is toe-in positive.
+
+### Kinematics (front view, per corner)
+
+The knuckle is a rigid body with pose (wheel-centre y, z, rotation a). Constraints are solved by damped Newton iteration
+for each wheel travel (a real planar linkage solve, not a fitted curve):
+
+- double wishbone, multi-link (front-view SLA equivalent) and pushrod: two circle constraints, `|LO - LI| = L_lower`, `|UO - UI| = L_upper` (four-bar);
+- MacPherson: one circle constraint (lower arm) plus the strut axis through the fixed top mount (slider);
+- torsion beam, solid axles: rigid, camber change relative to the body in heave is zero.
+
+Hardpoints scale from the track, tyre and rim sizes exactly as `chassis.ts` builds them; every option left on auto reproduces
+that geometry. Options: lower arm angle, upper arm angle, upper/lower length ratio, strut inclination, roll-centre target
+(bisects the upper arm angle) and, for rigid axles, the lateral-link height.
+
+- **Camber vs travel**: `camber = static - (a - a0)`. **Track change**: lateral movement of the contact patch.
+- **Roll centre**: instantaneous centre IC = intersection of the two constraint force lines (arm axes, or for the strut the arm axis and the perpendicular to the strut through its top mount). RC = height where the line contact patch to IC crosses the centreline. Migration with roll intersects the two wheels' lines with the outer wheel at +T sin(roll) and the inner at -T sin(roll).
+- **Camber in roll**: outer wheel `static + camber(+T sin phi) + phi`, inner `static + camber(-T sin phi) - phi` (the body's own roll adds to the wheel camber to the ground). Equal parallel arms therefore give camber = body roll; a solid axle gives 0 to the ground (and -phi to the body). `camberRollRate` = d(outer camber)/d(roll).
+- **Bump steer**: the tie rod is a circle about its inner pivot in front view; toe change = (y the rod forces - y the knuckle carries) / steering-arm length (0.13 m). The inner pivot is placed to minimise toe over the travel; the "tie-rod height offset" option moves it so the effect of a wrong pivot is visible (analysis only). First-order, plan-view compliance is not modelled.
+- **Motion ratio** `MR = d(spring length)/d(wheel travel)` from the solved poses (pushrod: fixed 0.9 estimate); installation ratio `MR^2`; spring at the spring = wheel rate / MR^2.
+
+### Wheel rate and dampers
+
+`rate(z) = (k_w0 / MR0^2) MR(z)^2 (f_spring(z) + stop(z) + prog(z))` with the bump stop (`bumpStop x spring`, from `bumpStopStart x travelBump`, also at full droop) and the rising rate (`progressive x spring` from half the bump-stop distance), both smoothed over the BeamNG bound zone. `f_spring`: coil/torsion bar 1; leaf `1 + 0.25 z/z_bump`; gas springs `(1 - z/L)^-(gamma+1)` (air L = 0.30 m, gamma 1.3; hydropneumatic L = 0.16 m, gamma 1.4). The export approximates gas springs by adding 0.9 (air) or 1.6 (hydropneumatic) to the rising-rate bound; the chart shows both.
+
+Damper force-velocity: bilinear in wheel velocity, `F = c v` below the split speed (`dampers.splitSpeed / MR`), `c v_s + c k_fast (v - v_s)` above, with seal friction by damper type (twin-tube 40 N, monotube 90 N, coilover 60 N, analysis only).
+
+### Ride, roll and pitch
+
+- Ride frequency and damping ratio per axle: `k = k_w k_t / (k_w + k_t)`, `m_c = W/2g - m_u`, `f = sqrt(k/m_c)/2pi`, `zeta = c / (2 sqrt(k m_c))`, wheel hop `sqrt((k_w + k_t)/m_u)/2pi`.
+- Roll stiffness per axle `K = (k_wc k_t/(k_wc + k_t)) t^2/2 + K_intrinsic` where `K_intrinsic` is the leaf pack (9000 x 0.75^2 Nm/rad) or twist beam (18000 x 0.45^2) the exporter builds. Roll centre heights come from the kinematics, so they enter the roll axis, the geometric load transfer and the roll gradient.
+- **Camber and grip**: each tyre's grip is scaled by `1 - 0.006 (camber - (-2))^2` (floor 0.6), with the camber of the outside/inside tyre `static +/- rate x roll`. This reduces axle capacity and cornering stiffness, so roll-camber rate and static camber move the understeer balance.
+- **Pitch**: longitudinal load transfer `dW = m a h / L`; the part `AD x brake share` (front, braking), `AD_rear x (1 - bias)` (rear anti-lift), `AS x drive share` (squat) goes through the arms; the rest acts on the axle ride rates; pitch = (front + rear deflection) / L. Reported as dive deg/g and squat deg/g with a pitch curve.
+
+### Export mapping and analysis-only items
+
+Exported to BeamNG: arm lengths and angles, upper/lower ratio and roll-centre target (as arm mount positions), strut angle (upper knuckle joint), anti-dive on the front and anti-squat on the rear (tilt of the arm pivot axis, `tan = AD h / L`, h estimated as 0.33 x body height; solid-axle trailing links and torsion-beam pivots are tilted likewise), Panhard rod height of solid axles, spring/damper/bump-stop/rising rates, gas springs as extra rising rate. Analysis only: damper type, tie-rod offset and bump steer, kingpin readouts, rear anti-dive, front anti-squat, the torsion-beam roll-centre target, the gas-law curve, and the handling effects above. Note BeamNG's MacPherson uses a body-fixed slide rail, whereas the analysis pivots the strut about its top mount (the physical behaviour), so in-game camber change differs.
+
+### Warnings
+
+Ride frequency outside 0.8-3.5 Hz, damping ratio below 0.2 or above 1.0, rear frequency below 0.8 x front, bump travel under half the static deflection, static deflection above three times droop, roll centre above 0.45 m, anti-dive/squat above 80 %, outside tyre above +3 deg camber at 1 g.

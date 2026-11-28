@@ -34,7 +34,7 @@ describe('beamng params', () => {
       const ids = defs.map((d) => d.id);
       expect(new Set(ids).size).toBe(ids.length);
       const values = resolveParams(defs, {});
-      for (const d of defs) if (d.kind === 'number') expect(values[d.id]).toBe(d.default);
+      for (const d of defs) if (d.kind === 'number') expect(values[d.id]).toBe(d.auto ? 'auto' : d.default);
     }
   });
 });

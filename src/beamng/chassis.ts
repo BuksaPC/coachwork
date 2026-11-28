@@ -22,6 +22,8 @@ import type { Vec3 } from '../core/mesh';
 import { addNode, anchors, sfx, sideSign, v3, type BuildCtx, type NodeInfo } from './ctx';
 import { FLT_MAX, Part, type JBeam, type Props } from './jbeam';
 import { axleValues, type AxleValues, type SuspensionType } from './params';
+import { axleDims, hardpoints } from '../suspension/kinematics';
+import { effectiveProgressive, geoOptionsOf, pivotTilt } from '../suspension/model';
 
 export interface SpringInfo {
   beam: JBeam;
@@ -76,6 +78,10 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
   const zlow = zc - 0.62 * rimR;
   const zup = zc + 0.75 * rimR;
   const solid = av.type === 'solid_axle_coil' || av.type === 'solid_axle_leaf';
+  // Suspension geometry options (arm angles and ratio, strut angle, roll-centre target, anti-pitch tilt). With every option on
+  // auto and 0 % anti-pitch the hardpoints are the geometry this builder always produced.
+  const hp = hardpoints(av.type, axleDims(axle === 'F' ? layout.trackFront : layout.trackRear, zc, tire), geoOptionsOf(av), Math.max(0.32, av.travelBump * 1.5 + 0.14));
+  const tilt = pivotTilt(av, axle === 'F' ? 'front' : 'rear', 0.33 * layout.height, layout.wheelbase);
   const torsion = av.type === 'torsion_beam';
   const macp = av.type === 'macpherson';
   const rails: Record<string, Props> = {};
@@ -118,7 +124,7 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       n1: [s * (T + hw), y, zc],
       n2: [s * (T - hw), y, zc],
       low: [s * kx, y, zlow],
-      up: [s * (kx - 0.02), y, zup],
+      up: [s * hp.UO[0], y, hp.UO[1]],
       tie: [s * (kx - 0.01), y + 0.13, zc - 0.03],
       arm: [s * kx, y - 0.11, zc + 0.04]
     };
@@ -182,20 +188,20 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       const s = c.s,
         x = sfx(c.side),
         k = c.k;
-      const xiL = Math.max(0.16, kx - 0.4);
-      const xiU = Math.max(0.18, kx - 0.32);
-      const lf = mount(`${P}x1${x}`, [s * xiL, y - 0.17, zlow + 0.02]);
-      const lr = mount(`${P}x2${x}`, [s * xiL, y + 0.17, zlow + 0.02]);
+      const xiL = hp.LI[0];
+      const xiU = hp.UI[0];
+      const lf = mount(`${P}x1${x}`, [s * xiL, y - 0.17, hp.LI[1] - 0.17 * tilt]);
+      const lr = mount(`${P}x2${x}`, [s * xiL, y + 0.17, hp.LI[1] + 0.17 * tilt]);
       let uf: string, ur: string;
       if (macp) {
         uf = '';
         ur = '';
       } else if (av.type === 'multilink') {
-        uf = mount(`${P}x3${x}`, [s * xiU, y - 0.2, zup]);
-        ur = mount(`${P}x4${x}`, [s * xiU, y + 0.2, zup + 0.02]);
+        uf = mount(`${P}x3${x}`, [s * xiU, y - 0.2, hp.UI[1] - 0.2 * tilt]);
+        ur = mount(`${P}x4${x}`, [s * xiU, y + 0.2, hp.UI[1] + 0.02 + 0.2 * tilt]);
       } else {
-        uf = mount(`${P}x3${x}`, [s * xiU, y - 0.12, zup]);
-        ur = mount(`${P}x4${x}`, [s * xiU, y + 0.12, zup]);
+        uf = mount(`${P}x3${x}`, [s * xiU, y - 0.12, hp.UI[1] - 0.12 * tilt]);
+        ur = mount(`${P}x4${x}`, [s * xiU, y + 0.12, hp.UI[1] + 0.12 * tilt]);
       }
       // lower links (caster adjust on the rear lower link, like vanilla)
       const lfBeam = linkBeam(k.low, lf);
@@ -252,8 +258,8 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
         x = sfx(c.side),
         k = c.k;
       const py = y - dir * 0.45;
-      const pa = mount(`${P}p1${x}`, [s * Math.max(0.12, kx - 0.3), py, zc + 0.02], 3.5);
-      const pb = mount(`${P}p2${x}`, [s * Math.max(0.2, kx - 0.12), py, zc + 0.02], 3.5);
+      const pa = mount(`${P}p1${x}`, [s * Math.max(0.12, kx - 0.3), py, zc + 0.02 + tilt * (-dir * 0.45)], 3.5);
+      const pb = mount(`${P}p2${x}`, [s * Math.max(0.2, kx - 0.12), py, zc + 0.02 + tilt * (-dir * 0.45)], 3.5);
       for (const kn of [k.low, k.up, k.arm, k.tie]) {
         linkBeam(kn, pa);
         linkBeam(kn, pb);
@@ -277,7 +283,7 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
     for (const c of corners) {
       const s = c.s,
         x = sfx(c.side);
-      const m1 = mount(`${P}x1${x}`, [s * Math.max(0.2, kx - (leaf ? 0.06 : 0.2)), y - dir * reach, zlow + (leaf ? 0.1 : 0.04)]);
+      const m1 = mount(`${P}x1${x}`, [s * Math.max(0.2, kx - (leaf ? 0.06 : 0.2)), y - dir * reach, zlow + (leaf ? 0.1 : 0.04) + tilt * (-dir * reach)]);
       linkBeam(c.k.low, m1);
       springTargets[c.name] = { from: c.k.low, top: [s * Math.max(0.2, kx - 0.08), y, zc + 0.36] };
       if (!steered) {
@@ -288,7 +294,7 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
     }
     const um = mount(`${P}x3`, [0, y - dir * (leaf ? 0.55 : 0.45), zc + 0.2]);
     linkBeam(top, um);
-    const ph = mount(`${P}x5r`, [-Math.max(0.2, kx - 0.25), y + dir * 0.06, zlow + 0.06]);
+    const ph = mount(`${P}x5r`, [-Math.max(0.2, kx - 0.25), y + dir * 0.06, av.geoRollCentre !== undefined ? Math.max(0.05, 2 * av.geoRollCentre - zlow) : zlow + 0.06]);
     linkBeam(L.k.low, ph, { name: `panhard_${A}` });
     if (leaf) {
       // leaf pack roll stiffness and inter-leaf friction
@@ -471,13 +477,13 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
       dampCutoffHz: 500
     });
     ctx.protectedBeams.add(bs);
-    if (av.progressive > 0) {
+    if (effectiveProgressive(av) > 0) {
       // rising rate: a second, softer bound engaging at half the bump stop's distance; never limits on extension
       const pb = beam(from, topId, {
         beamType: '|BOUNDED',
         beamSpring: 0,
         beamDamp: 0,
-        beamLimitSpring: Math.round(kBeam * av.progressive),
+        beamLimitSpring: Math.round(kBeam * effectiveProgressive(av)),
         beamLimitDamp: 0,
         shortBoundRange: round6(av.travelBump * av.bumpStopStart * 0.5 * mr),
         longBoundRange: round6((av.travelDroop + 1) * mr),
