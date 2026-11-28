@@ -104,6 +104,7 @@ export function SummaryTab() {
               <tr><th scope="row">Track F / R</th><td>{mm(L.trackFront)} / {mm(L.trackRear)}</td></tr>
               <tr><th scope="row">Tyres F / R</th><td>{mm(car.wheels.front.width)} / {mm(car.wheels.rear.width)} wide, {mm(car.wheels.front.radius * 2)} / {mm(car.wheels.rear.radius * 2)} dia.</td></tr>
               <tr><th scope="row">Power to weight</th><td>{a.performance.powerToWeight.toFixed(0)} kW/t at the wheels</td></tr>
+              <tr><th scope="row">0-100 km/h / top speed</th><td>{a.performance.t0to100 ? a.performance.t0to100.toFixed(1) + ' s' : 'n/a'} / {Math.round(a.performance.topSpeed * 3.6)} km/h (drivetrain simulation)</td></tr>
             </tbody>
           </table>
         </div>

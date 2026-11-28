@@ -474,6 +474,10 @@ export function topSpeedOf(v: VehicleInput, dl: DrivelineSpec): { speed: number;
   return { speed: top, gear: topGear + 1, rpm, limit };
 }
 
+/** Share of peak traction lost to wheelspin / clutch judder at a standing start (fades to zero by LAUNCH_SPIN_SPEED, m/s). */
+const LAUNCH_SPIN: Record<DrivelineSpec['type'], number> = { manual: 0.07, sequential: 0.05, dct: 0.04, automatic: 0.04, cvt: 0.03, ev: 0.02 };
+const LAUNCH_SPIN_SPEED = 12;
+
 export function simulateDrivetrain(v: VehicleInput, driveline?: DrivelineSpec, opts: { dt?: number; maxTime?: number } = {}): DrivetrainResult {
   const dl = driveline ?? v.driveline ?? plainDriveline(v);
   const n = v.gearRatios.length;
@@ -551,8 +555,11 @@ export function simulateDrivetrain(v: VehicleInput, driveline?: DrivelineSpec, o
       for (let i = 0; i < 5; i++) {
         const alloc = allocateTraction(v, dl, force, a, sp);
         rearShare = alloc.rear;
-        if (alloc.total < force - 1e-6) {
-          ax = Math.min(axEng, (alloc.total - res) / mTrac);
+        // wheelspin overshoot at a standing start: grip delivered sits a little under the peak until the car is rolling
+        const spin = LAUNCH_SPIN[dl.type] * Math.max(0, 1 - sp / LAUNCH_SPIN_SPEED);
+        const delivered = alloc.total < force - 1e-6 ? alloc.total * (1 - spin) : alloc.total;
+        if (delivered < force - 1e-6) {
+          ax = Math.min(axEng, (delivered - res) / mTrac);
           limited = true;
         } else {
           ax = axEng;

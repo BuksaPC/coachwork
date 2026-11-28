@@ -142,3 +142,5 @@ Exported to BeamNG: arm lengths and angles, upper/lower ratio and roll-centre ta
 ### Warnings
 
 Ride frequency outside 0.8-3.5 Hz, damping ratio below 0.2 or above 1.0, rear frequency below 0.8 x front, bump travel under half the static deflection, static deflection above three times droop, roll centre above 0.45 m, anti-dive/squat above 80 %, outside tyre above +3 deg camber at 1 g.
+
+Drive traction uses the tyre grip times LONG_MU_RATIO (1.18, mu_x/mu_y), and a standing start loses 2-7 % of peak traction to wheelspin (fading out by 43 km/h). 0-100, top speed and the acceleration curve come from simulateDrivetrain on every tab.
