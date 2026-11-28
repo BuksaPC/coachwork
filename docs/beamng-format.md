@@ -461,8 +461,11 @@ Assumptions that could not be confirmed without BeamNG:
 32. **Tyre pressure offset** is added to the wheel-tab pressure before it is written to `$tirepressure_F/R`; the tyre beams scale with it
     (`wheelSideBeamSpring`). Verify very low pressures (<8 psi) do not make the tyre collapse.
 33. **Not generated (analysis only)**: Ackermann, anti-dive/anti-squat, roll-centre height, motion-ratio tuning and wing angle to downforce. BeamNG's
-    own aero comes from triangle `dragCoef` / `liftCoef`, which the generator does not tie to the wing angle. The handling model in docs/handling.md
-    estimates them from the design, so it can disagree with the game.
+    own aero comes from triangle `dragCoef` / `liftCoef`; the generator now calibrates both against the analysis Cd*A and downforce
+    (docs/beamng.md "Aerodynamics"), but only under an assumed force law, so it can still disagree with the game.
+34. **Aerodynamics**: check in game that drag matches the analysis (coast-down or top speed vs `analyseCar`), and that a spoiler / splitter / diffuser
+    gives downforce (not lift) with the right axle: use the physics debug aero view or compare front/rear ride height at 200 km/h. Confirm 100% is
+    q·A and the lift shape (sin 2a), and that inline `liftCoef`/`stallAngle` row options apply only to their own triangle.
 
 ### Pure EV conventions and driver aids (gap items 4 and 3)
 

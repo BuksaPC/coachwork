@@ -7,14 +7,10 @@ import { analyseAxleSuspension } from '../suspension/model';
 import type { DriveType } from '../beamng/params';
 import { electricDrive } from '../beamng/electric';
 import { interp } from './model';
+import { AIR_DENSITY, aeroOfFixtures, bodyCdA } from './aero';
 import { drivelineFromValues } from './drivetrain';
 import type { AxleInput, VehicleInput } from './types';
 
-const CD_BY_BODY: Record<string, number> = {
-  sedan: 0.29, coupe: 0.30, hatchback: 0.32, hot_hatch: 0.33, wagon: 0.31, convertible: 0.33, roadster: 0.35, supercar: 0.34, prototype: 0.40,
-  pickup: 0.42, van: 0.37, suv: 0.36, offroader: 0.45, minibus: 0.38, cabover_truck: 0.55, kei: 0.35, microcar: 0.36, muscle: 0.36,
-  shooting_brake: 0.31, limousine: 0.31, coupe_utility: 0.40, formula: 0.9, buggy: 0.6, hotrod: 0.6, roadster_cycle: 0.5
-};
 /** Static roll-centre height (m) typical of each suspension type at design ride height. An estimate, not read from geometry. */
 export const ROLL_CENTRE: Record<string, number> = { macpherson: 0.09, double_wishbone: 0.06, multilink: 0.1, torsion_beam: 0.25, solid_axle_coil: 0.35, solid_axle_leaf: 0.4, pushrod: 0.04 };
 const CRR: Record<string, number> = { eco: 0.009, standard: 0.012, sport: 0.013, semislick: 0.015, slick: 0.017 };
@@ -32,45 +28,9 @@ const layoutOf = (car: CarLike): CarLayout => (car.body.layout ?? car.body.surfa
 
 const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
-/** Drag and lift areas from the installed spoilers, splitters and diffusers (estimates, documented in docs/handling.md). */
+/** Drag and lift areas from the installed spoilers, splitters, diffusers and canards (estimates, docs/handling.md). */
 export function aeroFromFixtures(car: CarLike): { dCdA: number; clAFront: number; clARear: number } {
-  const w = layoutOf(car).width;
-  let dCdA = 0,
-    clF = 0,
-    clR = 0;
-  for (const f of car.design.fixtures) {
-    const v = f.values;
-    if (f.type === 'spoiler') {
-      const style = String(v.style ?? 'pedestal');
-      const span = num(v.span, w * 0.75),
-        chord = num(v.chord, 0.24),
-        ang = num(v.angle, 8);
-      const area = span * chord;
-      if (style === 'lip' || style === 'ducktail') {
-        const cl = 0.25 + 0.03 * Math.max(0, ang);
-        clR += cl * area * 0.6;
-        dCdA += 0.02 * area;
-      } else {
-        // finite wing: CL = 2π (α+2°) AR/(AR+2), capped at stall; biplane ~1.7x
-        const ar = (span * span) / Math.max(0.01, area);
-        const cl = Math.min(1.6, ((2 * Math.PI * ((ang + 2) * Math.PI)) / 180) * (ar / (ar + 2)));
-        const k = style === 'biplane' ? 1.7 : 1;
-        const clA = Math.max(0, cl) * area * k * 0.8; // 0.8: wake of the car
-        clR += clA;
-        dCdA += (0.02 * area + (clA * clA) / (Math.PI * ar * 0.8 * Math.max(area, 0.01))) * k;
-      }
-    } else if (f.type === 'splitter') {
-      const depth = num(v.depth, 0.1);
-      clF += 1.0 * depth * w * 0.8 * (v.upturn ? 1.2 : 1);
-      dCdA += 0.05 * depth;
-    } else if (f.type === 'diffuser') {
-      const len = num(v.length, 0.3),
-        ang = num(v.angle, 10);
-      clR += 0.9 * len * w * 0.6 * Math.min(1.5, ang / 12);
-      dCdA += 0.02 * len;
-    }
-  }
-  return { dCdA, clAFront: clF, clARear: clR };
+  return aeroOfFixtures(car.design.fixtures, layoutOf(car).width);
 }
 
 export function inputFromCar(car: CarLike): VehicleInput {
@@ -150,8 +110,6 @@ export function inputFromCar(car: CarLike): VehicleInput {
   if (h && h.placement === 'crank' && h.motorTorqueCurve?.length) torque = torque.map(([r, t]) => [r, t + interp(h.motorTorqueCurve, r)] as [number, number]);
   const peakRpm = spec.peakTorque.rpm;
   const aero = aeroFromFixtures(car);
-  const cd = CD_BY_BODY[d.body.template] ?? 0.33;
-  const frontal = 0.8 * L.width * L.height;
   const compound = String(d.wheels['tire.compound'] ?? 'standard');
 
   return {
@@ -162,10 +120,10 @@ export function inputFromCar(car: CarLike): VehicleInput {
     front: axle('front'),
     rear: axle('rear'),
     steeringRatio: num(ch['steering.ratio'], 14.5),
-    cdA: cd * frontal + aero.dCdA,
+    cdA: bodyCdA(d.body.template, L.width, L.height) + aero.dCdA,
     clAFront: aero.clAFront,
     clARear: aero.clARear,
-    airDensity: 1.2,
+    airDensity: AIR_DENSITY,
     rollingResistance: CRR[compound] ?? 0.012,
     drive,
     torqueCurve: torque,

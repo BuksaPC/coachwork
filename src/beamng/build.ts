@@ -11,6 +11,9 @@ import { buildAxle, type AxleBuild, type SpringInfo } from './chassis';
 import { FLT_MAX, Part, loadVehicle, writeJbeam, stringifyCompactRows, type Props } from './jbeam';
 import { simulateLoaded } from './sim';
 import { buildPanels, isPanelPart, type PanelBuild } from './panels';
+import { calibrateAero } from './aero';
+import { aeroOfFixtures, bodyCdA } from '../analysis/aero';
+import type { JTri } from './jbeam';
 import { buildFixtures, groupOfFixtureMesh } from './fixtures';
 import { buildEngine, buildNitrous, energyType, type EngineBuild } from './powertrain';
 import { buildBodyStructure } from './structure';
@@ -328,6 +331,28 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
     ctx.nodes.clear();
     for (const [id, n] of saved) ctx.nodes.set(id, n);
   });
+
+  // ---- aero: tie the per-triangle dragCoef / liftCoef to the analysis Cd*A and downforce ----
+  {
+    const pos = new Map<string, Vec3>();
+    const boxTris = new Set<JTri>();
+    for (const f of fixtureParts) for (const b of f.aeroBoxes) for (const t of b.tris) boxTris.add(t);
+    const bodyTris: JTri[] = [];
+    for (const p of ctx.parts) {
+      for (const n of p.nodes) pos.set(n.id, n.pos);
+      for (const t of p.triangles) if (!boxTris.has(t)) bodyTris.push(t);
+    }
+    const fx = aeroOfFixtures(design.fixtures ?? [], layout.width);
+    const cal = calibrateAero({
+      bodyTris,
+      boxes: fixtureParts.flatMap((f) => f.aeroBoxes),
+      nodes: pos,
+      targetCdA: bodyCdA(design.body.template, layout.width, layout.height) + fx.dCdA,
+      frontY: layout.frontAxleY,
+      rearY: layout.rearAxleY
+    });
+    for (const w of cal.warnings) ctx.issues.push({ level: 'warning', where: 'aero', message: w });
+  }
 
   // ---- files ----
   const files: Record<string, string> = {};

@@ -14,7 +14,21 @@ import { fixtureCategoryOf } from '../parts/catalog';
 import { MATERIALS, addNode, anchors, v3, type BuildCtx, type MaterialKey, type NodeInfo } from './ctx';
 import type { PanelBuild } from './panels';
 import { activeModeOf, addActiveWing } from './activeaero';
-import { FLT_MAX, Part, type Props } from './jbeam';
+import { FLT_MAX, Part, type JTri, type Props } from './jbeam';
+import { fixtureAero, type FixtureAero } from '../analysis/aero';
+
+export interface AeroBox {
+  type: string;
+  tris: JTri[];
+  /** Part of the fixture's analysis drag/lift area carried by this box. */
+  target: FixtureAero;
+}
+/** Incidence (deg) of the box top face; the trailing edge is raised, which gives downforce. Only a model of the effect, see docs. */
+function incidenceDeg(type: string, v: Record<string, unknown>): number {
+  const a = type === 'spoiler' ? v.angle : type === 'diffuser' ? v.angle : undefined;
+  const d = typeof a === 'number' && Number.isFinite(a) ? a : type === 'spoiler' ? 8 : type === 'diffuser' ? 10 : type === 'splitter' ? 8 : 10;
+  return Math.min(25, Math.max(6, d));
+}
 
 export interface FixtureBuild {
   part: Part;
@@ -27,6 +41,8 @@ export interface FixtureBuild {
   groupOf: Map<string, string>;
   /** Meshes that get their own breakable node box (aero). */
   aeroMeshes: Set<string>;
+  /** Aero boxes (one per attached half) with the analysis share they must reproduce; calibrated in aero.ts. */
+  aeroBoxes: AeroBox[];
 }
 
 const BREAKABLE = /spoiler|wing|splitter|canard|diffuser|skirt|flare|bull_bar|roof_rack|light_bar|lip/;
@@ -73,7 +89,7 @@ export function buildFixtures(ctx: BuildCtx, meshes: MeshData[], panels: PanelBu
   for (const [cat, list] of byCat) {
     const slot = `${ctx.vid}_fx_${cat}`;
     const part = new Part(slot, slot, { name: `${cat.replace(/_/g, ' ')} (installed)`, authors: ctx.design.meta.author || 'Coachwork', value: 200 });
-    const fb: FixtureBuild = { part, slot, category: cat, group: null, meshes: new Set(), aeroMeshes: new Set(), groupOf: new Map() };
+    const fb: FixtureBuild = { part, slot, category: cat, group: null, meshes: new Set(), aeroMeshes: new Set(), aeroBoxes: [], groupOf: new Map() };
     for (const { inst, meshes: ms } of list) {
       for (const m of ms) fb.meshes.add(m.name);
       const breakable = inst.type === 'bumper' || ms.some((m) => m.part === 'aero') || BREAKABLE.test(inst.type) || BREAKABLE.test(cat);
@@ -88,7 +104,12 @@ export function buildFixtures(ctx: BuildCtx, meshes: MeshData[], panels: PanelBu
           return;
         }
         const group = `${slot}_${safeId(inst.id)}${hi ? '_m' : ''}`;
-        const boxIds = aeroBox(ctx, part, group, h, mount.nodes, mat.strength * crash, mat.panel);
+        const shared = fixtureAero(inst, ctx.layout.width);
+        const nHalves = halves.filter((x) => x.length).length;
+        const target = { dCdA: shared.dCdA / nHalves, clAFront: shared.clAFront / nHalves, clARear: shared.clARear / nHalves };
+        const tris: JTri[] = [];
+        const boxIds = aeroBox(ctx, part, group, h, mount.nodes, mat.strength * crash, mat.panel, tris, target.clAFront + target.clARear > 0 ? incidenceDeg(inst.type, inst.values) : 0);
+        if (shared.dCdA + shared.clAFront + shared.clARear > 0) fb.aeroBoxes.push({ type: inst.type, tris, target });
         addFixtureLights({ ...ctx, bodyNodes: boxIds.map((id) => ctx.nodes.get(id)!) }, part, h);
         if (/spoiler|wing/.test(inst.type)) addActiveWing(ctx, part, safeId(inst.id), activeModeOf(inst.values.active), group, boxIds);
         for (const m of h) fb.aeroMeshes.add(m.name);
@@ -106,7 +127,7 @@ export function groupOfFixtureMesh(fb: FixtureBuild, mesh: string): string | nul
 }
 
 /** Eight nodes on the (slightly shrunk) bounds of the piece, braced into a rigid box, mounted with breakable beams. */
-function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], mountNodes: NodeInfo[], strength: number, density: number): string[] {
+function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], mountNodes: NodeInfo[], strength: number, density: number, triOut: JTri[], tiltDeg: number): string[] {
   const b = meshBounds(ms);
   const min: Vec3 = [...b.min],
     max: Vec3 = [...b.max];
@@ -125,7 +146,9 @@ function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], mount
     for (const y of [min[1], max[1]])
       for (const z of [min[2], max[2]]) {
         const id = `fx${hash(group)}_${i++}`;
-        addNode(ctx, part, id, [x, y, z], Math.max(1, massKg / 8), { group, collision: true, selfCollision: true, frictionCoef: 0.5, nodeMaterial: '|NM_PLASTIC' });
+        // tilt the top face: trailing edge (+y, rearward) up, leading edge down, about the box centre
+        const tilt = z === max[2] && tiltDeg > 0 ? (y === max[1] ? 0.5 : -0.5) * (max[1] - min[1]) * Math.tan((tiltDeg * Math.PI) / 180) : 0;
+        addNode(ctx, part, id, [x, y, z + tilt], Math.max(1, massKg / 8), { group, collision: true, selfCollision: true, frictionCoef: 0.5, nodeMaterial: '|NM_PLASTIC' });
         ids.push(id);
       }
   const rigid: Props = { beamSpring: 801000, beamDamp: 200, beamDeform: Math.round(8000 * strength), beamStrength: FLT_MAX };
@@ -140,6 +163,7 @@ function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], mount
   const [p0, p1, p2, p3] = [top[0], top[1], top[3], top[2]];
   part.tri(p0, p2, p1, { group, dragCoef: 10, groundModel: 'metal' });
   part.tri(p0, p3, p2, { group, dragCoef: 10, groundModel: 'metal' });
+  triOut.push(...part.triangles.slice(-2));
   return ids;
 }
 
