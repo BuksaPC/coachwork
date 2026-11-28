@@ -2,6 +2,7 @@
  * Steady-state handling and straight-line performance model. Pure functions of VehicleInput; formulas are documented
  * in docs/handling.md. All of it is an estimate: BeamNG simulates the real tyre and beam model.
  */
+import { simulateDrivetrain } from './drivetrain';
 import type { AxleInput, BalanceAtSpeed, Handling, Performance, Point, VehicleInput } from './types';
 
 export const G = 9.80665;
@@ -24,6 +25,13 @@ export function interp(pts: [number, number][], x: number): number {
   }
   return pts[pts.length - 1][1];
 }
+
+/**
+ * Peak longitudinal friction of a road tyre relative to its lateral peak (mu_x / mu_y ~ 1.1-1.2 on dry asphalt: the contact
+ * patch gives more in a straight line than sideways, and a launch uses warm, rubbered tarmac). The tyre "grip" input is
+ * calibrated on cornering, so drive traction scales it; braking keeps the lateral figure (ABS never sits on the peak).
+ */
+export const LONG_MU_RATIO = 1.18;
 
 /** Peak force (N) of one tyre at vertical load Fz: grip · Fz0 · (Fz/Fz0)^(1-n). n > 0 = load sensitivity. */
 export function tyrePeak(a: AxleInput, fz: number, gripScale = 1): number {
@@ -321,7 +329,7 @@ function tractionLimit(v: VehicleInput, ax: number, speed: number): number {
   const dyn = (v.massKg * ax * v.cogHeight) / L; // longitudinal weight transfer to the rear
   const wf = v.frontFrac * v.massKg * G + d.f - dyn;
   const wr = (1 - v.frontFrac) * v.massKg * G + d.r + dyn;
-  const axle = (a: AxleInput, w: number) => 2 * tyrePeak(a, Math.max(0, w) / 2);
+  const axle = (a: AxleInput, w: number) => 2 * LONG_MU_RATIO * tyrePeak(a, Math.max(0, w) / 2);
   if (v.drive === 'RWD') return axle(v.rear, wr);
   if (v.drive === 'FWD') return axle(v.front, wf);
   return 0.97 * (axle(v.front, wf) + axle(v.rear, wr));
@@ -333,7 +341,7 @@ export function axleLimits(v: VehicleInput, ax: number, speed: number): { front:
   const dyn = (v.massKg * ax * v.cogHeight) / v.wheelbase;
   const wf = v.frontFrac * v.massKg * G + d.f - dyn;
   const wr = (1 - v.frontFrac) * v.massKg * G + d.r + dyn;
-  return { front: 2 * tyrePeak(v.front, Math.max(0, wf) / 2), rear: 2 * tyrePeak(v.rear, Math.max(0, wr) / 2) };
+  return { front: 2 * LONG_MU_RATIO * tyrePeak(v.front, Math.max(0, wf) / 2), rear: 2 * LONG_MU_RATIO * tyrePeak(v.rear, Math.max(0, wr) / 2) };
 }
 
 const drivenRadius = (v: VehicleInput) => (v.drive === 'FWD' ? v.front.tyreRadius : v.rear.tyreRadius);
@@ -348,81 +356,27 @@ function engineForce(v: VehicleInput, speed: number, gear: number): number {
   return (t * ratio * v.driveEfficiency) / drivenRadius(v);
 }
 
-const inertiaFactor = (v: VehicleInput, gear: number) => Math.min(1.7, (v.electric ? 1.03 : 1.04) + 0.0025 * v.gearRatios[gear] ** 2 * (v.electric ? 0.6 : 1));
 
 export function analysePerformance(v: VehicleInput): Performance {
   const n = v.gearRatios.length;
-  // ---- top speed
-  let top = 0;
-  let topGear = n - 1;
-  for (let s = 2; s < 130; s += 0.25) {
-    let best = 0,
-      bg = n - 1;
-    for (let g = 0; g < n; g++) {
-      const f = engineForce(v, s, g);
-      if (f > best) (best = f), (bg = g);
-    }
-    if (best < resistance(v, s)) break;
-    top = s;
-    topGear = bg;
-  }
-  const topLimit: Performance['topSpeedLimit'] = rpmAt(v, top + 0.5, v.gearRatios[n - 1]) > v.maxRpm ? 'gearing' : 'power';
-  void topGear;
-
-  // ---- acceleration
-  const dt = 0.01;
-  let t = 0,
-    s = 0,
-    sp = 0,
-    gear = 0,
-    shiftLeft = 0;
-  let t100: number | undefined, t200: number | undefined;
-  let quarter: Performance['quarterMile'];
+  // acceleration and top speed come from the drivetrain simulation, so every tab shows the same numbers
+  const sim = simulateDrivetrain(v);
+  const top = sim.topSpeed;
+  const topLimit: Performance['topSpeedLimit'] = sim.topLimit === 'rev' ? 'gearing' : 'power';
+  const t100 = sim.t0to100,
+    t200 = sim.t0to200,
+    quarter = sim.quarterMile;
+  const peakAccel = sim.peakAccelG * G;
   const curve: Point[] = [{ x: 0, y: 0 }];
   let nextSample = 0.5;
-  let peakAccel = 0;
-  while (t < 60 && sp * 3.6 < 260) {
-    const res = resistance(v, sp);
-    let f = 0;
-    let shifting = false;
-    if (shiftLeft > 0) {
-      shiftLeft -= dt;
-      shifting = true;
-    } else {
-      f = engineForce(v, sp, gear);
-      // power-optimal upshift: shift as soon as the next gear pulls harder (or the limiter is reached)
-      if (gear < n - 1) {
-        const nf = engineForce(v, sp, gear + 1);
-        const rpmNext = rpmAt(v, sp, v.gearRatios[gear + 1]);
-        if ((nf > f || f === 0) && (v.electric || rpmNext > v.idleRpm * 1.1)) {
-          gear++;
-          shiftLeft = v.shiftTime;
-          shifting = shiftLeft > 0;
-          f = 0;
-        }
-      }
-    }
-    // engine-limited: the driveline inertia (kr) soaks up part of the force; traction-limited: only the wheels spin up
-    const axEngine = (f - res) / (v.massKg * inertiaFactor(v, gear));
-    let ax = axEngine;
-    for (let i = 0; i < 5 && f > 0; i++) ax = Math.min(axEngine, (tractionLimit(v, Math.max(0, ax), sp) - res) / (v.massKg * 1.03));
-    if (shifting) ax = -res / v.massKg;
-    else if (ax <= 0.002 && sp > 5) break;
-    peakAccel = Math.max(peakAccel, ax);
-    const sp2 = Math.max(0, sp + ax * dt);
-    if (t100 === undefined && sp2 >= 100 / 3.6) t100 = t + (dt * (100 / 3.6 - sp)) / Math.max(1e-6, sp2 - sp);
-    if (t200 === undefined && sp2 >= 200 / 3.6) t200 = t + (dt * (200 / 3.6 - sp)) / Math.max(1e-6, sp2 - sp);
-    const s2 = s + 0.5 * (sp + sp2) * dt;
-    if (!quarter && s2 >= 402.336) quarter = { time: t + (dt * (402.336 - s)) / Math.max(1e-6, s2 - s), trapSpeed: sp2 * 3.6 };
-    sp = sp2;
-    s = s2;
-    t += dt;
-    if (t >= nextSample) {
-      curve.push({ x: t, y: sp * 3.6 });
-      nextSample += 0.5;
+  for (const p of sim.trace) {
+    if (p.t >= nextSample) {
+      curve.push({ x: p.t, y: p.kmh });
+      nextSample = Math.ceil((p.t + 1e-6) / 0.5) * 0.5;
     }
   }
-  curve.push({ x: t, y: sp * 3.6 });
+  const last = sim.trace[sim.trace.length - 1];
+  if (last) curve.push({ x: last.t, y: last.kmh });
 
   // ---- tractive force chart
   const gears = [];
