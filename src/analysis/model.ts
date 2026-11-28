@@ -245,7 +245,7 @@ export function analyseHandling(v: VehicleInput, topSpeed: number, peakAccelG: n
 // ---------------------------------------------------------------------------------------------------------------
 // Straight-line performance
 
-const resistance = (v: VehicleInput, speed: number) => 0.5 * v.airDensity * v.cdA * speed * speed + v.rollingResistance * v.massKg * G;
+export const resistance = (v: VehicleInput, speed: number) => 0.5 * v.airDensity * v.cdA * speed * speed + v.rollingResistance * v.massKg * G;
 
 /** Maximum driving force (N) the driven tyres can transmit at longitudinal acceleration ax (m/s²) and speed. */
 function tractionLimit(v: VehicleInput, ax: number, speed: number): number {
@@ -258,6 +258,15 @@ function tractionLimit(v: VehicleInput, ax: number, speed: number): number {
   if (v.drive === 'RWD') return axle(v.rear, wr);
   if (v.drive === 'FWD') return axle(v.front, wf);
   return 0.97 * (axle(v.front, wf) + axle(v.rear, wr));
+}
+
+/** Peak tyre force (N) each axle can transmit at longitudinal acceleration ax (m/s²) and speed, after weight transfer and downforce. */
+export function axleLimits(v: VehicleInput, ax: number, speed: number): { front: number; rear: number } {
+  const d = downforce(v, speed);
+  const dyn = (v.massKg * ax * v.cogHeight) / v.wheelbase;
+  const wf = v.frontFrac * v.massKg * G + d.f - dyn;
+  const wr = (1 - v.frontFrac) * v.massKg * G + d.r + dyn;
+  return { front: 2 * tyrePeak(v.front, Math.max(0, wf) / 2), rear: 2 * tyrePeak(v.rear, Math.max(0, wr) / 2) };
 }
 
 const drivenRadius = (v: VehicleInput) => (v.drive === 'FWD' ? v.front.tyreRadius : v.rear.tyreRadius);
@@ -436,7 +445,7 @@ function brakeState(v: VehicleInput, speed: number) {
   return { a: (fb + drag) / v.massKg, limit, frontFraction: fb > 0 ? ff / fb : bias };
 }
 
-function analyseBraking(v: VehicleInput) {
+export function analyseBraking(v: VehicleInput) {
   const v0 = 100 / 3.6;
   let s = 0,
     t = 0;

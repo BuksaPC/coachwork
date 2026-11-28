@@ -47,9 +47,40 @@ export interface VehicleInput {
   electric: boolean;
   /** Clutch-slip launch engine speed for combustion cars. */
   launchRpm: number;
+  /** Detailed driveline (efficiency per gear, inertia, converter, diffs). Absent = a plain locked driveline from driveEfficiency/shiftTime. */
+  driveline?: DrivelineSpec;
   brakeBias: number; // front fraction
   brakeTorqueTotal: number; // Nm at all four wheels
   abs: boolean;
+}
+
+/** How a differential or coupling holds torque between its two outputs; see analysis/drivetrain.ts lockTorque. */
+export interface LockSpec {
+  kind: 'open' | 'lsd' | 'torsen' | 'viscous' | 'locked' | 'ediff' | 'tvec';
+  preload: number; // Nm
+  power: number; // lock ratio under drive
+  coast: number; // lock ratio under engine braking
+  bias: number; // Torsen torque bias ratio
+  viscousTorque: number; // Nm the coupling saturates at
+  activeTorque: number; // Nm of cross torque the brakes/clutches can move
+}
+
+export interface DrivelineSpec {
+  type: 'manual' | 'sequential' | 'dct' | 'automatic' | 'cvt' | 'ev';
+  /** Overall efficiency per forward gear (gearbox, final drive, diffs, joints), parallel to VehicleInput.gearRatios. */
+  gearEff: number[];
+  shiftTime: number; // s
+  /** Share of engine torque still reaching the wheels during a shift (0 = full interrupt, 1 = none). */
+  shiftTorque: number;
+  converter?: { stall: number; torqueRatio: number; lockup: boolean };
+  clutchCapacity?: number; // Nm
+  finalDrive: number;
+  /** Rotating inertia (kg·m²): engine side (crank, flywheel, clutch or converter, gearbox input), after the gearbox, one wheel with its tyre. */
+  engineInertia: number;
+  outputInertia: number;
+  wheelInertia: number;
+  /** AWD only: how torque is shared between the axles. */
+  awd?: { system: 'permanent' | 'ondemand' | 'parttime'; rearSplit: number; primary: 'front' | 'rear'; coupling: number; centre: LockSpec };
 }
 
 export interface Point {

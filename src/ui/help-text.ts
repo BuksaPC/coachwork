@@ -464,9 +464,26 @@ for (const d of ['front', 'rear', 'centre']) {
     [`diff.${d}.preload`]: h(`Base locking torque of the ${n} limited-slip diff, in Nm.`, '30 to 150 Nm.', 'Higher locks more at all times.'),
     [`diff.${d}.powerLock`]: h(`How much the ${n} limited-slip diff locks under acceleration.`, '0.1 to 0.5.', 'Higher gives more traction out of corners.'),
     [`diff.${d}.coastLock`]: h(`How much the ${n} limited-slip diff locks when off the throttle.`, '0 to 0.3.', 'Higher gives stability on lift-off.'),
+    [`diff.${d}.bias`]: h(`Torque bias ratio of the ${n} Torsen: how many times more torque the wheel with grip can get.`, '2 to 4.', 'Higher gives more traction on low grip; the lock is exported as an LSD.'),
+    [`diff.${d}.activeTorque`]: h(`Most cross-torque the ${n} electronic diff or torque vectoring can move between the wheels, in Nm.`, '300 to 1000 Nm.', 'The control logic is analysis-only; BeamNG gets an approximate LSD.'),
     [`diff.${d}.viscous`]: h(`Stiffness of the ${n} viscous coupling, in Nm·s.`, '5 to 30.', 'Higher locks more quickly when the wheels differ in speed.')
   });
 }
+
+add({
+  'awd.system': h('How torque reaches the second axle: a permanent centre differential, an on-demand clutch, or a locked part-time transfer case.', 'Permanent for road cars, on-demand for light crossovers, part-time for off-roaders.', 'Changes front/rear torque split, traction and driveline loss.'),
+  'awd.primary': h('The axle an on-demand system drives all the time.', 'Front for transverse hatches, rear for rear-biased performance cars.'),
+  'awd.coupling': h('Largest torque the on-demand clutch can send to the secondary axle, in Nm.', '400 to 1500 Nm.', 'Higher gives more all-wheel-drive traction when the primary axle slips.'),
+  'clutch.type': h('Single or twin plate clutch.', 'Single for road cars; twin for high torque.', 'Twin holds more torque with less inertia but weighs more and grabs harder.'),
+  'clutch.capacity': h('Largest torque the clutch can hold before it slips, in Nm. 0 sizes it automatically.', '1.3 times peak engine torque.', 'Below peak torque the clutch slips at full power and acceleration suffers.'),
+  'converter.stall': h('Engine speed a torque converter allows against a stopped car at full throttle, in rpm.', '1800 to 3000 rpm.', 'Higher launches harder but slips more and runs hotter.'),
+  'converter.torqueRatio': h('Torque multiplication of the converter at stall.', '1.6 to 2.4.', 'Boosts launch torque; falls to 1 at the coupling point.'),
+  'converter.lockup': h('Whether the converter locks solid at cruise.', 'On.', 'Removes slip losses; off keeps about 3 percent slip.'),
+  'gearbox.shiftTime': h('Time a gear change takes, in seconds. 0 uses the type default.', 'Manual 0.3, dual-clutch 0.08.', 'Torque is cut (manual) or handed over (dual-clutch) during the shift.'),
+  'gearbox.friction': h('Constant drag torque of the gearbox in Nm.', '2 to 8 Nm.', 'More friction wastes power.'),
+  'gearbox.lossCoef': h('Share of torque lost in the gearbox.', '0.01 to 0.03.', 'Lowers driveline efficiency one for one.'),
+  'driveline.flywheel': h('Scales the engine flywheel inertia.', '0.7 to 1.5.', 'A light flywheel revs faster and helps acceleration, but idles roughly and stalls more easily.')
+});
 
 /* ----------------------------------------------------- Wheels and interior */
 for (const ax of ['front', 'rear']) {

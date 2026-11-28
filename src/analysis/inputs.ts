@@ -6,6 +6,7 @@ import { axleValues } from '../beamng/params';
 import type { DriveType } from '../beamng/params';
 import { electricDrive } from '../beamng/electric';
 import { interp } from './model';
+import { drivelineFromValues } from './drivetrain';
 import type { AxleInput, VehicleInput } from './types';
 
 const CD_BY_BODY: Record<string, number> = {
@@ -16,8 +17,6 @@ const CD_BY_BODY: Record<string, number> = {
 /** Static roll-centre height (m) typical of each suspension type at design ride height. An estimate, not read from geometry. */
 export const ROLL_CENTRE: Record<string, number> = { macpherson: 0.09, double_wishbone: 0.06, multilink: 0.1, torsion_beam: 0.25, solid_axle_coil: 0.35, solid_axle_leaf: 0.4, pushrod: 0.04 };
 const CRR: Record<string, number> = { eco: 0.009, standard: 0.012, sport: 0.013, semislick: 0.015, slick: 0.017 };
-const EFFICIENCY: Record<string, number> = { manual: 0.92, sequential: 0.93, dct: 0.93, automatic: 0.87, cvt: 0.86 };
-const SHIFT_TIME: Record<string, number> = { manual: 0.3, sequential: 0.08, dct: 0.06, automatic: 0.25, cvt: 0.02 };
 
 /** The parts of a BuiltCar (or the UI's BuiltLite) the analysis reads. */
 export interface CarLike {
@@ -112,17 +111,20 @@ export function inputFromCar(car: CarLike): VehicleInput {
   const drive = electricDrive(spec, driveCfg);
   const gbType = String(dt['gearbox.type']);
   const fd = num(dt['gearbox.finalDrive'], 3.7);
-  let ratios: number[];
-  if (spec.electric) ratios = [spec.electric.reductionRatio];
+  let boxRatios: number[];
+  if (spec.electric) boxRatios = [spec.electric.reductionRatio];
   else if (gbType === 'cvt') {
-    const lo = num(dt['gearbox.cvtLow'], 2.6) * fd,
-      hi = num(dt['gearbox.cvtHigh'], 0.5) * fd;
-    ratios = Array.from({ length: 8 }, (_, i) => lo * Math.pow(hi / lo, i / 7));
+    const lo = num(dt['gearbox.cvtLow'], 2.6),
+      hi = num(dt['gearbox.cvtHigh'], 0.5);
+    boxRatios = Array.from({ length: 8 }, (_, i) => lo * Math.pow(hi / lo, i / 7));
   } else {
     const n = Math.round(num(dt['gearbox.gears'], 6));
-    ratios = Array.from({ length: n }, (_, i) => num(dt[`gearbox.gear${i + 1}`], 1) * fd);
-    ratios.sort((a, b) => b - a);
+    boxRatios = Array.from({ length: n }, (_, i) => num(dt[`gearbox.gear${i + 1}`], 1));
+    boxRatios.sort((a, b) => b - a);
   }
+  const ratios = boxRatios.map((r) => r * (spec.electric ? 1 : fd));
+  const tyreRadius = drive === 'FWD' ? car.wheels.front.radius : car.wheels.rear.radius;
+  const driveline = drivelineFromValues(dt, { boxRatios, engineInertia: spec.inertia, peakTorque: spec.peakTorque.nm, tyreRadius, electric: !!spec.electric });
   // hybrid motor on the crank adds to the torque curve
   let torque = spec.torqueCurve;
   const h = spec.hybrid;
@@ -152,8 +154,9 @@ export function inputFromCar(car: CarLike): VehicleInput {
     redlineRpm: spec.redlineRPM,
     maxRpm: spec.maxRPM,
     gearRatios: ratios,
-    driveEfficiency: spec.electric ? 0.9 : EFFICIENCY[gbType] ?? 0.9,
-    shiftTime: spec.electric ? 0 : SHIFT_TIME[gbType] ?? 0.3,
+    driveEfficiency: driveline.gearEff.reduce((a, b) => a + b, 0) / Math.max(1, driveline.gearEff.length),
+    shiftTime: driveline.shiftTime,
+    driveline,
     electric: !!spec.electric,
     launchRpm: Math.min(spec.redlineRPM * 0.8, Math.max(spec.idleRPM * 1.5, peakRpm * 1.05)),
     brakeBias: num(ch['brakes.bias'], 0.66),

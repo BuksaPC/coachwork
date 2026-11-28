@@ -12,8 +12,12 @@ export const DRIVE_TYPES = ['FWD', 'RWD', 'AWD'] as const;
 export type DriveType = (typeof DRIVE_TYPES)[number];
 export const GEARBOX_TYPES = ['manual', 'sequential', 'dct', 'automatic', 'cvt'] as const;
 export type GearboxType = (typeof GEARBOX_TYPES)[number];
-export const DIFF_TYPES = ['open', 'lsd', 'viscous', 'locked'] as const;
+export const DIFF_TYPES = ['open', 'lsd', 'torsen', 'viscous', 'locked', 'ediff', 'tvec'] as const;
 export type DiffType = (typeof DIFF_TYPES)[number];
+export const AWD_SYSTEMS = ['permanent', 'ondemand', 'parttime'] as const;
+export type AwdSystem = (typeof AWD_SYSTEMS)[number];
+export const CLUTCH_TYPES = ['single', 'twin'] as const;
+export type ClutchType = (typeof CLUTCH_TYPES)[number];
 export const MAX_GEARS = 10;
 
 const SUSP_LABELS: Record<SuspensionType, string> = {
@@ -174,6 +178,7 @@ export const drivetrainParamDefs: ParamDef[] = [
     const vis = (v: Record<string, unknown>) =>
       d === 'centre' ? v.drive === 'AWD' : d === 'front' ? v.drive !== 'RWD' : v.drive !== 'FWD';
     const isLsd = (v: Record<string, unknown>) => vis(v) && v[`diff.${d}.type`] === 'lsd';
+    const dvis = (types: string[]) => (v: Record<string, unknown>) => vis(v) && types.includes(String(v[`diff.${d}.type`] ?? ''));
     return [
       {
         kind: 'choice',
@@ -183,26 +188,57 @@ export const drivetrainParamDefs: ParamDef[] = [
         options: [
           { value: 'open', label: 'Open' },
           { value: 'lsd', label: 'Clutch LSD' },
+          { value: 'torsen', label: 'Torsen (torque-sensing)' },
           { value: 'viscous', label: 'Viscous' },
-          { value: 'locked', label: 'Locked / spool' }
+          { value: 'locked', label: 'Locked / spool' },
+          { value: 'ediff', label: 'Electronic LSD (brake-based)' },
+          { value: 'tvec', label: 'Torque vectoring' }
         ],
         default: d === 'centre' ? 'viscous' : d === 'rear' ? 'lsd' : 'open',
-        visible: vis
+        visible: d === 'centre' ? (v) => vis(v) && (v['awd.system'] ?? 'permanent') === 'permanent' : vis,
+        help: 'Exported to BeamNG: open, clutch LSD (preload and power/coast lock), viscous and locked are native diff types. Torsen maps to an LSD with the lock ratio set by the torque bias. The electronic LSD and torque vectoring are approximated as LSDs; the active (brake-based) behaviour itself is analysis-only.'
       },
       { kind: 'number', id: `diff.${d}.preload`, label: 'LSD preload', group: 'Differentials', min: 0, max: 1000, step: 5, default: 60, unit: 'Nm', visible: isLsd },
       { kind: 'number', id: `diff.${d}.powerLock`, label: 'LSD power ramp (lock)', group: 'Differentials', min: 0, max: 1, step: 0.01, default: 0.15, unit: '', visible: isLsd },
       { kind: 'number', id: `diff.${d}.coastLock`, label: 'LSD coast ramp (lock)', group: 'Differentials', min: 0, max: 1, step: 0.01, default: 0.05, unit: '', visible: isLsd },
-      { kind: 'number', id: `diff.${d}.viscous`, label: 'Viscous coupling', group: 'Differentials', min: 1, max: 100, step: 1, default: 10, unit: 'Nm·s', visible: (v) => vis(v) && v[`diff.${d}.type`] === 'viscous' }
+      { kind: 'number', id: `diff.${d}.viscous`, label: 'Viscous coupling', group: 'Differentials', min: 1, max: 100, step: 1, default: 10, unit: 'Nm·s', visible: (v) => vis(v) && v[`diff.${d}.type`] === 'viscous' },
+      { kind: 'number', id: `diff.${d}.bias`, label: 'Torsen torque bias ratio', group: 'Differentials', min: 1, max: 8, step: 0.1, default: 3, unit: ':1', visible: dvis(['torsen']), help: 'Most torque the grippy wheel can get relative to the slipping one. Exported as an LSD lock ratio of (bias-1)/(bias+1) both on power and coast.' },
+      { kind: 'number', id: `diff.${d}.activeTorque`, label: 'Active lock torque', group: 'Differentials', min: 100, max: 3000, step: 50, default: 600, unit: 'Nm', visible: dvis(['ediff', 'tvec']), help: 'Largest cross-torque the brakes or clutches can move between the wheels. Exported as an LSD preload plus lock ratio (an approximation); the control logic is analysis-only.' }
     ];
   }),
+  {
+    kind: 'choice',
+    id: 'awd.system',
+    label: 'AWD system',
+    group: 'Differentials',
+    options: [
+      { value: 'permanent', label: 'Permanent (centre diff)' },
+      { value: 'ondemand', label: 'On-demand clutch (Haldex-like)' },
+      { value: 'parttime', label: 'Part-time 4x4 (locked)' }
+    ],
+    default: 'permanent',
+    visible: (v) => v.drive === 'AWD',
+    help: 'Permanent uses the centre differential below. On-demand drives one axle and a clutch sends torque to the other when it slips (exported as a centre LSD with a small base split). Part-time locks the centre like a transfer case in 4H (exported as a locked centre diff).'
+  },
+  { kind: 'choice', id: 'awd.primary', label: 'On-demand primary axle', group: 'Differentials', options: [{ value: 'front', label: 'Front' }, { value: 'rear', label: 'Rear' }], default: 'front', visible: (v) => v.drive === 'AWD' && v['awd.system'] === 'ondemand' },
+  { kind: 'number', id: 'awd.coupling', label: 'Coupling capacity', group: 'Differentials', min: 100, max: 3000, step: 50, default: 700, unit: 'Nm', visible: (v) => v.drive === 'AWD' && v['awd.system'] === 'ondemand', help: 'Most torque the clutch can send to the secondary axle.' },
+  { kind: 'choice', id: 'clutch.type', label: 'Clutch', group: 'Gearbox', options: [{ value: 'single', label: 'Single plate' }, { value: 'twin', label: 'Twin plate' }], default: 'single', visible: (v) => v['gearbox.type'] === 'manual' || v['gearbox.type'] === 'sequential', help: 'A twin plate holds more torque in a smaller, lower-inertia package, but is heavier, grabbier and dearer.' },
+  { kind: 'number', id: 'clutch.capacity', label: 'Clutch torque capacity', group: 'Gearbox', min: 0, max: 2500, step: 10, default: 0, unit: 'Nm', visible: (v) => v['gearbox.type'] === 'manual' || v['gearbox.type'] === 'sequential', help: '0 = sized automatically (1.3 x peak engine torque, doubled for a twin plate when needed). Below peak torque the clutch slips under full power. Exported as maxClutchTorque when set.' },
+  { kind: 'number', id: 'converter.stall', label: 'Converter stall speed', group: 'Gearbox', min: 1200, max: 4500, step: 50, default: 2200, unit: 'rpm', visible: (v) => v['gearbox.type'] === 'automatic' || v['gearbox.type'] === 'cvt', help: 'Engine speed the converter lets the engine reach against a stopped car at full throttle. Higher = looser converter, stronger launch, more slip and heat. Exported through converterStiffness (approximate).' },
+  { kind: 'number', id: 'converter.torqueRatio', label: 'Converter torque ratio', group: 'Gearbox', min: 1.1, max: 3, step: 0.05, default: 1.9, unit: ':1', visible: (v) => v['gearbox.type'] === 'automatic' || v['gearbox.type'] === 'cvt', help: 'Torque multiplication at stall; falls to 1:1 at the coupling point. Exported as stallTorqueRatio.' },
+  { kind: 'boolean', id: 'converter.lockup', label: 'Converter lock-up clutch', group: 'Gearbox', default: true, visible: (v) => v['gearbox.type'] === 'automatic' || v['gearbox.type'] === 'cvt', help: 'Locks the converter at cruise to remove slip losses. Without it the converter keeps about 3 % slip.' },
+  { kind: 'number', id: 'gearbox.shiftTime', label: 'Shift time', group: 'Gearbox', min: 0, max: 1.5, step: 0.01, default: 0, unit: 's', visible: (v) => v['gearbox.type'] !== 'cvt', help: '0 = the type default (manual 0.30, sequential 0.08, dual-clutch 0.08, automatic 0.25). Exported as gearChangeTime on automatic and dual-clutch boxes; manual and sequential shift times are analysis-only.' },
+  { kind: 'number', id: 'gearbox.friction', label: 'Gearbox friction', group: 'Gearbox', min: 0, max: 20, step: 0.5, default: 4, unit: 'Nm', advanced: true, help: 'Constant drag torque of the gearbox (BeamNG friction).' },
+  { kind: 'number', id: 'gearbox.lossCoef', label: 'Gearbox torque loss', group: 'Gearbox', min: 0, max: 0.08, step: 0.002, default: 0.01, unit: '', advanced: true, help: 'Fraction of torque lost in the gearbox (BeamNG torqueLossCoef). Also lowers analysed efficiency one-for-one.' },
+  { kind: 'number', id: 'driveline.flywheel', label: 'Flywheel inertia', group: 'Gearbox', min: 0.4, max: 3, step: 0.05, default: 1, unit: '×', help: 'Scales the engine rotating inertia. A light flywheel revs faster and accelerates harder in the lower gears but idles roughly. Exported as the engine inertia.' },
   { kind: 'boolean', id: 'transfer.lowRange', label: 'Low-range transfer case', group: 'Differentials', default: false, visible: (v) => v.drive === 'AWD' || v['front.suspension'] === 'solid_axle_coil' || v['rear.suspension'] === 'solid_axle_coil' || v['front.suspension'] === 'solid_axle_leaf' || v['rear.suspension'] === 'solid_axle_leaf', help: 'Adds a vanilla rangeBox (high/low range) between gearbox and transfer case / propshaft. AWD and solid-axle (off-road) cars only.' },
   { kind: 'number', id: 'transfer.lowRatio', label: 'Low range ratio', group: 'Differentials', min: 2, max: 4, step: 0.05, default: 2.7, unit: ':1', visible: (v) => v['transfer.lowRange'] === true },
-  { kind: 'number', id: 'awd.rearSplit', label: 'AWD torque to rear', group: 'Differentials', min: 0, max: 1, step: 0.01, default: 0.6, unit: '', visible: (v) => v.drive === 'AWD', displayScale: 100 }
+  { kind: 'number', id: 'awd.rearSplit', label: 'AWD torque to rear', group: 'Differentials', min: 0, max: 1, step: 0.01, default: 0.6, unit: '', visible: (v) => v.drive === 'AWD' && (v['awd.system'] ?? 'permanent') === 'permanent', displayScale: 100 }
 ];
 
 // Panels supply the active engine type in their visibility context (not persisted in drivetrain values).
 for (const def of drivetrainParamDefs) {
-  if (!def.id.startsWith('gearbox.') && def.id !== 'drive' && def.id !== 'engine.orientation' && !def.id.startsWith('diff.centre.') && def.id !== 'awd.rearSplit') continue;
+  if (!/^(gearbox|clutch|converter|awd|driveline)\./.test(def.id) && def.id !== 'drive' && def.id !== 'engine.orientation' && !def.id.startsWith('diff.centre.') && def.id !== 'awd.rearSplit') continue;
   const visible = def.visible;
   def.visible = v => v['engine.type'] !== 'electric' && (!visible || visible(v));
 }

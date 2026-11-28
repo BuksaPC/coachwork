@@ -12,6 +12,7 @@ import { meshBounds, type MeshData, type Vec3 } from '../core/mesh';
 import { addNode, anchors, v3, type BuildCtx } from './ctx';
 import { FLT_MAX, Part, type Props } from './jbeam';
 import type { DiffType, DriveType, GearboxType } from './params';
+import { CLUTCH_INFO, gearboxMassKg, lockSpecFromValues } from '../analysis/drivetrain';
 import { buildElectricEngine } from './electric';
 import { engineDamageFields, turboDamageTemperature } from './engine-damage';
 
@@ -133,7 +134,7 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
     maxRPM: Math.round(spec.maxRPM + 500),
     revLimiterRPM: Math.round(spec.maxRPM),
     revLimiterType: 'soft',
-    inertia: spec.inertia,
+    inertia: spec.inertia * (typeof ctx.drivetrain['driveline.flywheel'] === 'number' ? (ctx.drivetrain['driveline.flywheel'] as number) : 1),
     friction: spec.friction,
     dynamicFriction: spec.dynamicFriction,
     engineBrakeTorque: spec.engineBrakeTorque,
@@ -378,7 +379,8 @@ export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: 
   const gpos: Vec3 = transverse
     ? [pl.centre[0] - pl.size[0] / 2 - 0.15, pl.centre[1], pl.centre[2] + 0.12]
     : [pl.centre[0], pl.centre[1] + (front ? 1 : -1) * (pl.size[1] / 2 + 0.25), pl.centre[2] + 0.1];
-  const gbMass = { manual: 42, sequential: 38, dct: 75, automatic: 80, cvt: 70 }[gb] + (drive === 'AWD' ? 28 : 0);
+  const clutchType = d['clutch.type'] === 'twin' ? 'twin' : 'single';
+  const gbMass = gearboxMassKg(gb, drive, clutchType);
   addNode(ctx, part, 'tra1', gpos, gbMass, { group: `${vid}_transmission`, collision: true, selfCollision: false, frictionCoef: 0.5, nodeMaterial: '|NM_METAL' });
   for (const e of ['e1l', 'e1r', 'e3l', 'e3r', 'e2l', 'e2r'])
     part.beam('tra1', e, { beamSpring: 2001000, beamDamp: 250, beamDeform: 175000, beamStrength: FLT_MAX, optional: true });
@@ -390,15 +392,20 @@ export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: 
   if (gb === 'manual' || gb === 'sequential') {
     rows.push(['frictionClutch', 'clutch', 'mainEngine', 1]);
     gbInput = 'clutch';
-    part.data.clutch = { uiName: 'Clutch', additionalEngineInertia: 0.06, clutchMass: 5, ...(gb === 'sequential' ? { clutchFreePlay: 0.75, lockSpringCoef: 0.25 } : {}) };
+    const ci = CLUTCH_INFO[clutchType];
+    const cap = typeof d['clutch.capacity'] === 'number' ? (d['clutch.capacity'] as number) : 0;
+    part.data.clutch = { uiName: 'Clutch', additionalEngineInertia: ci.inertia, clutchMass: ci.massKg, ...(cap > 0 ? { maxClutchTorque: Math.round(cap) } : {}), ...(gb === 'sequential' ? { clutchFreePlay: 0.75, lockSpringCoef: 0.25 } : {}) };
   } else if (gb === 'automatic' || gb === 'cvt') {
     rows.push(['torqueConverter', 'torqueConverter', 'mainEngine', 1]);
     gbInput = 'torqueConverter';
-    part.data.torqueConverter = { uiName: 'Torque Converter', converterDiameter: 0.25, converterStiffness: 10, couplingAVRatio: 0.95, stallTorqueRatio: 1.9, lockupClutchTorque: Math.round(active.peakTorque.nm * 1.6) };
+    const stall = typeof d['converter.stall'] === 'number' ? (d['converter.stall'] as number) : 2200;
+    const trq = typeof d['converter.torqueRatio'] === 'number' ? (d['converter.torqueRatio'] as number) : 1.9;
+    // converterStiffness scales the torque the pump absorbs, so it falls with the square of the stall speed (10 at 2200 rpm)
+    part.data.torqueConverter = { uiName: 'Torque Converter', converterDiameter: 0.25, converterStiffness: r3(10 * (2200 / stall) ** 2), couplingAVRatio: 0.95, stallTorqueRatio: trq, lockupClutchTorque: d['converter.lockup'] === false ? 0 : Math.round(active.peakTorque.nm * 1.6) };
   }
   const devType = { manual: 'manualGearbox', sequential: 'sequentialGearbox', dct: 'dctGearbox', automatic: 'automaticGearbox', cvt: 'cvtGearbox' }[gb];
   rows.push([devType, 'gearbox', gbInput, 1]);
-  const gearbox: Props = { uiName: 'Gearbox', friction: 4, dynamicFriction: 0.0005, torqueLossCoef: 0.01, 'gearboxNode:': ['tra1'] };
+  const gearbox: Props = { uiName: 'Gearbox', friction: typeof d['gearbox.friction'] === 'number' ? (d['gearbox.friction'] as number) : 4, dynamicFriction: 0.0005, torqueLossCoef: typeof d['gearbox.lossCoef'] === 'number' ? (d['gearbox.lossCoef'] as number) : 0.01, 'gearboxNode:': ['tra1'] };
   if (gb === 'cvt') {
     vr('$cvt_low', ':1', d['gearbox.cvtLow'] as number, 1, 6, 'CVT Lowest Ratio', 'Ratio at standstill', { stepDis: 0.01 });
     vr('$cvt_high', ':1', d['gearbox.cvtHigh'] as number, 0.2, 2, 'CVT Highest Ratio', 'Overdrive ratio', { stepDis: 0.01 });
@@ -418,7 +425,7 @@ export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: 
       gearbox.parkLockTorque = 2500;
       gearbox.oneWayViscousCoef = 50;
       gearbox.shiftEfficiency = 1;
-      gearbox.gearChangeTime = gb === 'dct' ? 0.08 : 0.25;
+      gearbox.gearChangeTime = typeof d['gearbox.shiftTime'] === 'number' && (d['gearbox.shiftTime'] as number) > 0 ? (d['gearbox.shiftTime'] as number) : gb === 'dct' ? 0.08 : 0.25;
     }
     if (gb === 'dct') gearbox.additionalEngineInertia = 0.05;
   }
@@ -435,10 +442,25 @@ export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: 
     const sub = where === 'centre' ? 'Center' : where === 'front' ? 'Front' : 'Rear';
     const suf = where === 'centre' ? 'C' : where === 'front' ? 'F' : 'R';
     const props: Props = { diffType: t, gearRatio, friction: 4, uiName: `${sub} Differential`, defaultVirtualInertia: where === 'centre' ? 0.1 : 0.25 };
-    if (t === 'lsd') {
-      vr(`$lsdpreload_${suf}`, 'N/m', d[`diff.${where}.preload`] as number, 0, 1000, 'Pre-load Torque', 'Initial cross torque between wheels', { category: 'Differentials', subCategory: sub });
-      vr(`$lsdlockcoef_${suf}`, '', d[`diff.${where}.powerLock`] as number, 0, 1, 'Power Lock Rate', 'Additional locking torque proportional to engine torque', { category: 'Differentials', subCategory: sub, minDis: 0, maxDis: 100 });
-      vr(`$lsdlockcoefrev_${suf}`, '', d[`diff.${where}.coastLock`] as number, 0, 1, 'Coast Lock Rate', 'Additional locking torque proportional to engine braking', { category: 'Differentials', subCategory: sub, minDis: 0, maxDis: 100 });
+    const lock = lockSpecFromValues(d, where);
+    // BeamNG only knows open / lsd / viscous / locked: Torsen and the active diffs are exported as an LSD with matching numbers
+    const lsd = t === 'lsd' ? { pre: lock.preload, pow: lock.power, coast: lock.coast } : t === 'torsen' ? { pre: 10, pow: (lock.bias - 1) / (lock.bias + 1), coast: (lock.bias - 1) / (lock.bias + 1) } : t === 'ediff' ? { pre: lock.activeTorque * 0.5, pow: 0.08, coast: 0.08 } : t === 'tvec' ? { pre: lock.activeTorque * 0.3, pow: 0.35, coast: 0.2 } : undefined;
+    const awd = ctx.drivetrain['awd.system'];
+    if (where === 'centre' && awd === 'parttime') {
+      props.diffType = 'locked';
+      props.lockTorque = 10000;
+    } else if (where === 'centre' && awd === 'ondemand') {
+      const cap = (d['awd.coupling'] as number | undefined) ?? 700;
+      props.diffType = 'lsd';
+      vr('$lsdpreload_C', 'N/m', Math.round(cap * 0.5), 0, 1000, 'Pre-load Torque', 'Clutch pre-charge of the on-demand coupling', { category: 'Differentials', subCategory: sub });
+      vr('$lsdlockcoef_C', '', 0.25, 0, 1, 'Power Lock Rate', 'How hard the coupling clamps under drive', { category: 'Differentials', subCategory: sub, minDis: 0, maxDis: 100 });
+      vr('$lsdlockcoefrev_C', '', 0.05, 0, 1, 'Coast Lock Rate', 'How hard the coupling clamps on the overrun', { category: 'Differentials', subCategory: sub, minDis: 0, maxDis: 100 });
+      Object.assign(props, { lsdPreload: '$lsdpreload_C', lsdLockCoef: '$lsdlockcoef_C', lsdRevLockCoef: '$lsdlockcoefrev_C' });
+    } else if (lsd) {
+      props.diffType = 'lsd';
+      vr(`$lsdpreload_${suf}`, 'N/m', lsd.pre, 0, 1000, 'Pre-load Torque', 'Initial cross torque between wheels', { category: 'Differentials', subCategory: sub });
+      vr(`$lsdlockcoef_${suf}`, '', lsd.pow, 0, 1, 'Power Lock Rate', 'Additional locking torque proportional to engine torque', { category: 'Differentials', subCategory: sub, minDis: 0, maxDis: 100 });
+      vr(`$lsdlockcoefrev_${suf}`, '', lsd.coast, 0, 1, 'Coast Lock Rate', 'Additional locking torque proportional to engine braking', { category: 'Differentials', subCategory: sub, minDis: 0, maxDis: 100 });
       Object.assign(props, { lsdPreload: `$lsdpreload_${suf}`, lsdLockCoef: `$lsdlockcoef_${suf}`, lsdRevLockCoef: `$lsdlockcoefrev_${suf}` });
     } else if (t === 'viscous') {
       const vc2 = d[`diff.${where}.viscous`] as number;
@@ -447,7 +469,8 @@ export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: 
       props.lockTorque = 10000;
     }
     if (where === 'centre') {
-      vr('$difftorquesplit_C', '', d['awd.rearSplit'] as number, 0, 1, 'Base Torque Split', 'Fraction of torque to the rear wheels', { category: 'Differentials', subCategory: 'Center', minDis: 0, maxDis: 100 });
+      const split = awd === 'ondemand' ? (d['awd.primary'] === 'rear' ? 0.95 : 0.05) : (d['awd.rearSplit'] as number);
+      vr('$difftorquesplit_C', '', split, 0, 1, 'Base Torque Split', 'Fraction of torque to the rear wheels', { category: 'Differentials', subCategory: 'Center', minDis: 0, maxDis: 100 });
       props.diffTorqueSplit = '$difftorquesplit_C';
     }
     rows.push(['differential', name, input, index, props]);
