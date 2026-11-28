@@ -5,11 +5,12 @@ import { ValuesPanel } from '../components/ValuesPanel';
 import { buildStore, designStore } from '../state/app';
 import { useStore } from '../state/store';
 import { simulateEngine } from '../../engine';
-import { useMemo } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import { GearboxTiles, setGearboxType } from '../components/GearboxTiles';
 import { resolveParams } from '../../core/params';
 import { analyseBraking, inputFromCar, simulateDrivetrain, drivetrainWarnings, type CarLike } from '../../analysis';
-import { AWD_KINDS, CLUTCH_KINDS, DIFF_KINDS, DiffPanel, DriveCharts, GearTable, GearboxFacts, OptionTiles, RatioHelper, ResultCards, setDrivetrainValue } from '../components/drivetrain-ui';
+import { AWD_KINDS, CLUTCH_KINDS, DIFF_KINDS, DRIVE_CHARTS, DiffPanel, DriveCharts, GearTable, GearboxFacts, OptionTiles, RatioHelper, ResultCards, setDrivetrainValue, type DriveChart } from '../components/drivetrain-ui';
+import { ChartPicker } from '../components/ChartPicker';
 
 /** Finds gear ratios among numeric drivetrain params by id/label (ids belong to the beamng module, so match loosely). */
 export function findGears(values: Values): { gears: { label: string; ratio: number }[]; finalDrive: number } {
@@ -34,9 +35,15 @@ const OPTION_IDS = ['clutch.type', 'clutch.capacity', 'converter.stall', 'conver
 const LAYOUT_IDS = ['drive', 'engine.orientation', 'gearbox.finalDrive'];
 const DIFF_PARAM = /^(diff\.|awd\.|transfer\.)/;
 
+type Section = 'gearbox' | 'ratios' | 'diffs' | 'graphs';
+const SECTION_LABELS: Record<Section, string> = { gearbox: 'Gearbox', ratios: 'Ratios', diffs: 'Diffs & AWD', graphs: 'Graphs' };
+type Graph = DriveChart | 'gear';
+
 export function DrivetrainTab() {
   const design = useStore(designStore.state, (s) => s.design);
   const car = useStore(buildStore, (s) => s.car);
+  const [section, setSection] = useState<Section>('gearbox');
+  const [graph, setGraph] = useState<Graph>('tractive');
   const variant = design.engines.find(e => e.id === design.activeEngine) ?? design.engines[0];
   // Simulated here (sub-millisecond) so the chart follows the engine settings live, not after the debounced car build.
   const liveSpec = useMemo(() => { try { return simulateEngine(variant.values); } catch { return undefined; } }, [variant.values]);
@@ -60,6 +67,14 @@ export function DrivetrainTab() {
   const drive = sim?.input.drive ?? String(values.drive ?? 'RWD');
   const type = String(values['gearbox.type'] ?? 'manual');
   const optionDefs = drivetrainParamDefs.filter((d) => OPTION_IDS.includes(d.id));
+  const sections: Section[] = electric ? ['ratios', 'graphs'] : ['gearbox', 'ratios', 'diffs', 'graphs'];
+  const current = sections.includes(section) ? section : sections[0];
+  const hasGearChart = gears.length > 0 && !!spec && !!radius;
+  const graphs: { id: Graph; label: string; title: string }[] = [
+    ...(sim ? DRIVE_CHARTS.map((c) => ({ id: c.id as Graph, label: c.label, title: c.title })) : []),
+    ...(hasGearChart ? [{ id: 'gear' as Graph, label: 'Speed per gear', title: electric ? 'Single-speed electric drive: speed against motor speed per gear' : 'Speed against engine speed for each gear' }] : [])
+  ];
+  const graphId = graphs.some((g) => g.id === graph) ? graph : graphs[0]?.id;
   return (
     <div class="stack" data-testid="drivetrain-tab">
       {sim && (
@@ -72,40 +87,43 @@ export function DrivetrainTab() {
           )}
         </>
       )}
-      {!electric && <h3 class="sub">Gearbox</h3>}
-      {!electric && <GearboxTiles value={String(design.drivetrain['gearbox.type'] ?? 'manual')} onPick={setGearboxType} />}
-      {!electric && sim && <GearboxFacts input={sim.input} r={sim.result} values={values} />}
-      {!electric && (type === 'manual' || type === 'sequential') && (
-        <OptionTiles label="Clutch" testId="clutch-tiles" value={String(values['clutch.type'])} kinds={CLUTCH_KINDS} onPick={(id) => setDrivetrainValue('clutch.type', id)} />
+      <div class="seg dt-sections" role="group" aria-label="Drivetrain section" data-testid="drivetrain-sections">
+        {sections.map((id) => (
+          <button key={id} type="button" class={current === id ? 'on' : ''} aria-pressed={current === id} data-section={id} onClick={() => setSection(id)}>
+            {SECTION_LABELS[id]}
+          </button>
+        ))}
+      </div>
+      {current === 'gearbox' && !electric && (
+        <section class="stack" data-section="gearbox">
+          <GearboxTiles value={String(design.drivetrain['gearbox.type'] ?? 'manual')} onPick={setGearboxType} />
+          {sim && <GearboxFacts input={sim.input} r={sim.result} values={values} />}
+          {(type === 'manual' || type === 'sequential') && (
+            <OptionTiles label="Clutch" testId="clutch-tiles" value={String(values['clutch.type'])} kinds={CLUTCH_KINDS} onPick={(id) => setDrivetrainValue('clutch.type', id)} />
+          )}
+          <ValuesPanel defs={optionDefs.filter((d) => d.id !== 'clutch.type')} target={{ kind: 'drivetrain' }} id="drivetrain-options" openFirst={1} />
+        </section>
       )}
-      {!electric && <ValuesPanel defs={optionDefs.filter((d) => d.id !== 'clutch.type')} target={{ kind: 'drivetrain' }} id="drivetrain-options" openFirst={1} />}
-      {!electric && sim && spec && (
-        <>
-          <h3 class="sub">Ratios</h3>
-          <div class="chart-wrap">
-            <RatioHelper key={`${type}-${values['gearbox.gears']}`} input={sim.input} values={values} redline={spec.redlineRPM} peakPowerRpm={peakPowerRpm} />
-          </div>
-          <ValuesPanel defs={drivetrainParamDefs} target={{ kind: 'drivetrain' }} id="drivetrain-layout" filter={(d) => LAYOUT_IDS.includes(d.id)} />
-        </>
+      {current === 'ratios' && (
+        <section class="stack" data-section="ratios">
+          {!electric && sim && spec && (
+            <>
+              <div class="chart-wrap">
+                <RatioHelper key={`${type}-${values['gearbox.gears']}`} input={sim.input} values={values} redline={spec.redlineRPM} peakPowerRpm={peakPowerRpm} />
+              </div>
+              <ValuesPanel defs={drivetrainParamDefs} target={{ kind: 'drivetrain' }} id="drivetrain-layout" filter={(d) => LAYOUT_IDS.includes(d.id)} />
+            </>
+          )}
+          {sim && spec && (
+            <div class="chart-wrap">
+              <h3 class="sub">{electric ? 'Single-speed reduction' : 'Gear table'}</h3>
+              <GearTable r={sim.result} input={sim.input} redline={spec.redlineRPM} />
+            </div>
+          )}
+        </section>
       )}
-      {sim && spec && (
-        <div class="chart-wrap">
-          <h3 class="sub">{electric ? 'Single-speed reduction' : 'Gear table'}</h3>
-          <GearTable r={sim.result} input={sim.input} redline={spec.redlineRPM} />
-        </div>
-      )}
-      {gears.length > 0 && spec && radius ? (
-        <div class="chart-wrap">
-          <h3 class="sub">{electric ? 'Single-speed electric drive' : 'Speed per gear'}</h3>
-          <GearChart gears={gears} maxRpm={spec.maxRPM} idle={spec.idleRPM} redline={spec.redlineRPM} tyreRadius={radius} finalDrive={finalDrive} />
-          <p class="muted">Shaded band: idle to redline. Final drive {finalDrive.toFixed(2)}:1, tyre radius {(radius * 1000).toFixed(0)} mm.</p>
-        </div>
-      ) : (
-        <div class="empty">Gear chart appears when the drivetrain defines gear ratios.</div>
-      )}
-      {!electric && (
-        <>
-          <h3 class="sub">Differentials and all-wheel drive</h3>
+      {current === 'diffs' && !electric && (
+        <section class="stack" data-section="diffs">
           {drive === 'AWD' && <OptionTiles label="AWD system" testId="awd-tiles" value={String(values['awd.system'])} kinds={AWD_KINDS} onPick={(id) => setDrivetrainValue('awd.system', id)} />}
           {(drive === 'AWD' ? (['front', 'rear', ...(values['awd.system'] === 'permanent' ? ['centre'] : [])] as const) : drive === 'FWD' ? (['front'] as const) : (['rear'] as const)).map((w) => (
             <div key={w} class="chart-wrap">
@@ -115,13 +133,20 @@ export function DrivetrainTab() {
           ))}
           <ValuesPanel defs={drivetrainParamDefs} target={{ kind: 'drivetrain' }} id="drivetrain-diffs" filter={(d) => DIFF_PARAM.test(d.id) && !/\.type$|awd\.system$/.test(d.id)} />
           {sim && spec && <DiffPanel values={values} input={sim.input} peakTorque={spec.peakTorque.nm} firstBox={sim.input.gearRatios[0] / (sim.input.driveline?.finalDrive ?? 1)} drive={drive} r={sim.result} />}
-        </>
+        </section>
       )}
-      {sim && (
-        <>
-          <h3 class="sub">Performance graphs</h3>
-          <DriveCharts r={sim.result} input={sim.input} electric={!!electric} />
-        </>
+      {current === 'graphs' && (
+        <section class="stack" data-section="graphs">
+          {graphs.length > 0 && <ChartPicker label="Performance graph" testId="drive-chart-picker" options={graphs} value={graphId as Graph} onPick={(id) => setGraph(id)} />}
+          {graphId === 'gear' && spec && radius && (
+            <div class="chart-wrap" data-testid="gear-chart">
+              <GearChart gears={gears} maxRpm={spec.maxRPM} idle={spec.idleRPM} redline={spec.redlineRPM} tyreRadius={radius} finalDrive={finalDrive} />
+              <p class="muted">Shaded band: idle to redline. Final drive {finalDrive.toFixed(2)}:1, tyre radius {(radius * 1000).toFixed(0)} mm.</p>
+            </div>
+          )}
+          {graphId && graphId !== 'gear' && sim && <DriveCharts r={sim.result} input={sim.input} electric={!!electric} chart={graphId} />}
+          {!hasGearChart && !sim && <div class="empty">Gear chart appears when the drivetrain defines gear ratios.</div>}
+        </section>
       )}
       <details class="chart-wrap" data-testid="drivetrain-advanced">
         <summary class="sub">All drivetrain settings (advanced)</summary>

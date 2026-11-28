@@ -543,3 +543,14 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .susp-tiles .tile > span:not(.t-name) { display: none; }
 .susp-tiles .tile.on > span:not(.t-name) { display: block; }
 .susp-tiles .tile { padding: 6px 8px; }
+/* Compact suspension and drivetrain: one axle and one graph at a time, sub-section strip */
+.susp-axle[hidden] { display: none; }
+.susp-axle-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.susp-axle-bar > .sub { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.susp-axle-bar > .sub .muted { text-transform: none; letter-spacing: 0; }
+.susp-axle-switch { align-self: stretch; }
+.susp-axle-switch button.on { font-weight: 600; }
+.chart-picker { padding: 2px 0 0; }
+.chart .marker-label { stroke: var(--surface-1); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; }
+.dt-sections { align-self: stretch; }
+.dt-sections button { white-space: nowrap; }

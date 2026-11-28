@@ -37,6 +37,8 @@ export interface Marker {
   x: number;
   y: number;
   label: string;
+  /** Which side of the point the label goes; 'end' puts it up and to the left. Default 'start' (up and right). */
+  anchor?: 'start' | 'end';
 }
 
 export function LineChart({
@@ -111,7 +113,7 @@ export function LineChart({
         {markers.map((m) => (
           <g key={m.label}>
             <circle class="peak torque" cx={sx(m.x)} cy={sy(m.y)} r="3.5" />
-            <text class="tick" x={sx(m.x) + 6} y={sy(m.y) - 5}>{m.label}</text>
+            <text class="tick marker-label" x={m.anchor === 'end' ? sx(m.x) - 7 : sx(m.x) + 6} y={sy(m.y) - 6} text-anchor={m.anchor === 'end' ? 'end' : 'start'}>{m.label}</text>
           </g>
         ))}
         <text class="axis-title" x={(L + W - R) / 2} y={H - 6} text-anchor="middle">{xLabel}</text>

@@ -16,6 +16,7 @@ import { withValue } from '../state/design-ops';
 import { useStore } from '../state/store';
 import type { BuiltLite } from '../build/types';
 import { Stat } from './HandlingPanel';
+import { ChartPicker } from './ChartPicker';
 import { CamberToeChart, DamperChart, PitchChart, RateChart, RollCamberChart, RollCentreChart, TrackChart } from './suspension-charts';
 import { SuspensionSchematic } from './suspension-schematic';
 import { ValuesPanel } from './ValuesPanel';
@@ -56,6 +57,31 @@ export const nonSuspensionDefs = chassisParamDefs.filter((d) => !suspensionIds.h
 
 const setSusp = (axle: string, id: string, v: string) => designStore.update((d) => withValue(d, { kind: 'chassis' }, `${axle}.${id}`, v));
 
+type Axle = 'front' | 'rear';
+/** Charts behind the picker: one shown at a time, for the selected axle. */
+export const SUSP_CHARTS = [
+  { id: 'camber', label: 'Camber / toe', title: 'Camber and toe vs travel' },
+  { id: 'rate', label: 'Wheel rate', title: 'Wheel rate vs travel' },
+  { id: 'damper', label: 'Damper', title: 'Damper force vs velocity' },
+  { id: 'rc', label: 'Roll centre', title: 'Roll-centre migration' },
+  { id: 'rollcamber', label: 'Camber in roll', title: 'Camber in roll' },
+  { id: 'track', label: 'Track', title: 'Track change vs travel' }
+] as const;
+export type SuspChart = (typeof SUSP_CHARTS)[number]['id'];
+/** Every per-axle suspension param (type included) that "copy to other axle" carries over. */
+const COPY_IDS = ['suspension', ...SUSP_IDS];
+
+/** Copies one axle's suspension setup onto the other axle, in one undo step. */
+function copyAxle(from: Axle, to: Axle) {
+  designStore.update((d) => {
+    const v = resolveParams(chassisParamDefs, d.chassis);
+    return COPY_IDS.reduce((acc, k) => {
+      const value = v[`${from}.${k}`];
+      return value === undefined ? acc : withValue(acc, { kind: 'chassis' }, `${to}.${k}`, value);
+    }, d);
+  });
+}
+
 export function useLiveAnalysis(car: BuiltLite | null): Analysis | null {
   const design = useStore(designStore.state, (s) => s.design);
   return useMemo(() => {
@@ -84,7 +110,7 @@ function Tiles({ axle, value }: { axle: 'front' | 'rear'; value: string }) {
   );
 }
 
-function AxleSection({ axle, a }: { axle: 'front' | 'rear'; a: Analysis }) {
+function AxleSection({ axle, a, hidden, chart, onChart }: { axle: Axle; a: Analysis; hidden: boolean; chart: SuspChart; onChart(c: SuspChart): void }) {
   const design = useStore(designStore.state, (s) => s.design);
   const input = axle === 'front' ? a.input.front : a.input.rear;
   const s = input.susp as AxleSuspension;
@@ -110,9 +136,26 @@ function AxleSection({ axle, a }: { axle: 'front' | 'rear'; a: Analysis }) {
   const kp = s.kingpin;
   const linkage = isLinkage(av.type);
   const flags = [`ride ${r.freq.toFixed(2)} Hz`, `ζ ${r.zetaBump.toFixed(2)} / ${r.zetaRebound.toFixed(2)}`, `RC ${(s.rollCentre * 1000).toFixed(0)} mm`];
+  const other: Axle = axle === 'front' ? 'rear' : 'front';
+  const chartNode = (() => {
+    switch (chart) {
+      case 'camber': return <CamberToeChart s={s} travel={z} axle={axle} />;
+      case 'rate': return <RateChart s={s} travel={z} axle={axle} />;
+      case 'damper': return <DamperChart s={s} axle={axle} />;
+      case 'rc': return <RollCentreChart s={s} axle={axle} />;
+      case 'rollcamber': return <RollCamberChart s={s} axle={axle} />;
+      case 'track': return <TrackChart s={s} travel={z} axle={axle} />;
+    }
+  })();
+  const chartTitle = SUSP_CHARTS.find((c) => c.id === chart)?.title ?? '';
   return (
-    <section class="susp-axle" data-testid={`susp-${axle}`} data-axle={axle}>
-      <h3 class="sub">{label} suspension <span class="muted">{flags.join('  ·  ')}</span></h3>
+    <section class="susp-axle" data-testid={`susp-${axle}`} data-axle={axle} hidden={hidden}>
+      <div class="susp-axle-bar">
+        <h3 class="sub">{label} suspension <span class="muted">{flags.join('  ·  ')}</span></h3>
+        <button type="button" class="chip" data-testid={`susp-copy-${axle}`} title={`Copy every ${label.toLowerCase()} suspension setting to the ${other} axle`} onClick={() => copyAxle(axle, other)}>
+          Copy to {other}
+        </button>
+      </div>
       <Tiles axle={axle} value={av.type} />
       <div class="susp-grid">
         <div class="chart-wrap susp-sketch-wrap">
@@ -146,15 +189,14 @@ function AxleSection({ axle, a }: { axle: 'front' | 'rear'; a: Analysis }) {
         </div>
       </div>
       <div class="susp-options">
-        <ValuesPanel defs={defs} target={{ kind: 'chassis' }} derived={derived} id={`susp-${axle}-params`} />
+        <ValuesPanel defs={defs} target={{ kind: 'chassis' }} derived={derived} id={`susp-${axle}-params`} openFirst={1} />
       </div>
       <div class="susp-charts">
-        <div class="chart-wrap"><h4 class="sub">Camber and toe vs travel</h4><CamberToeChart s={s} travel={z} axle={axle} /></div>
-        <div class="chart-wrap"><h4 class="sub">Wheel rate vs travel</h4><RateChart s={s} travel={z} axle={axle} /></div>
-        <div class="chart-wrap"><h4 class="sub">Damper force vs velocity</h4><DamperChart s={s} axle={axle} /></div>
-        <div class="chart-wrap"><h4 class="sub">Roll-centre migration</h4><RollCentreChart s={s} axle={axle} /></div>
-        <div class="chart-wrap"><h4 class="sub">Camber in roll</h4><RollCamberChart s={s} axle={axle} /></div>
-        <div class="chart-wrap"><h4 class="sub">Track change vs travel</h4><TrackChart s={s} travel={z} axle={axle} /></div>
+        <ChartPicker label={`${label} chart`} testId={`susp-chart-picker-${axle}`} options={SUSP_CHARTS} value={chart} onPick={onChart} />
+        <div class="chart-wrap" data-chart-title={chartTitle}>
+          <h4 class="sub">{chartTitle}</h4>
+          {chartNode}
+        </div>
       </div>
     </section>
   );
@@ -162,6 +204,8 @@ function AxleSection({ axle, a }: { axle: 'front' | 'rear'; a: Analysis }) {
 
 export function SuspensionSection({ car }: { car: BuiltLite | null }) {
   const a = useLiveAnalysis(car);
+  const [axle, setAxle] = useState<Axle>('front');
+  const [chart, setChart] = useState<SuspChart>('camber');
   if (!a || !a.input.front.susp || !a.input.rear.susp) return <div class="empty">The suspension section appears once the car has built.</div>;
   const h = a.handling;
   return (
@@ -172,10 +216,17 @@ export function SuspensionSection({ car }: { car: BuiltLite | null }) {
         <Stat k="Braking dive" v={h.pitch.diveDegPerG.toFixed(2)} unit="deg/g" sub={`power squat ${h.pitch.squatDegPerG.toFixed(2)} deg/g`} />
         <Stat k="Understeer gradient" v={h.kLow.toFixed(2)} unit="deg/g" sub="updates with roll stiffness, roll centre and camber" />
       </div>
-      <AxleSection axle="front" a={a} />
-      <AxleSection axle="rear" a={a} />
+      <div class="seg susp-axle-switch" role="group" aria-label="Axle" data-testid="susp-axle-switch">
+        {(['front', 'rear'] as const).map((x) => (
+          <button key={x} type="button" class={axle === x ? 'on' : ''} aria-pressed={axle === x} data-axle={x} onClick={() => setAxle(x)}>
+            {x === 'front' ? 'Front' : 'Rear'} axle
+          </button>
+        ))}
+      </div>
+      <AxleSection axle="front" a={a} hidden={axle !== 'front'} chart={chart} onChart={setChart} />
+      <AxleSection axle="rear" a={a} hidden={axle !== 'rear'} chart={chart} onChart={setChart} />
       <div class="chart-wrap susp-pitch"><h4 class="sub">Pitch under braking and power</h4><PitchChart pitch={h.pitch} /></div>
-      <ValuesPanel defs={sharedDefs} target={{ kind: 'chassis' }} id="susp-shared-params" />
+      <ValuesPanel defs={sharedDefs} target={{ kind: 'chassis' }} id="susp-shared-params" openFirst={1} />
       <p class="muted susp-export" data-testid="susp-export-note">
         <b>Exported to BeamNG:</b> arm lengths and angles, the upper/lower arm ratio and the roll-centre target (as arm mount positions), strut angle, anti-dive on the front and anti-squat on the rear (arm pivot tilt), the Panhard rod height of solid axles, spring, damper, bump-stop and rising rates, and air or hydropneumatic springs as an extra rising-rate bound.
         <b> Analysis only:</b> damper type (seal friction), tie-rod height offset and the bump-steer curve, kingpin readouts, the gas-law wheel-rate curve (the export is a two-stage approximation), rear anti-dive, front anti-squat, the torsion-beam roll-centre target, and every handling consequence (roll stiffness, camber in roll, pitch).
