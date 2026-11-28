@@ -233,7 +233,16 @@ export function GearTable({ r, input, redline }: { r: DrivetrainResult; input: V
 
 // ---------------------------------------------------------------------------------------------------------------
 
-export function DriveCharts({ r, input, electric }: { r: DrivetrainResult; input: VehicleInput; electric: boolean }) {
+export const DRIVE_CHARTS = [
+  { id: 'tractive', label: 'Tractive force', title: 'Tractive force per gear against speed, with road load and the traction limit' },
+  { id: 'torque', label: 'Wheel torque', title: 'Best-gear wheel torque against speed, with the traction limit' },
+  { id: 'speed', label: 'Speed-time', title: 'Speed against time during a full-throttle run' },
+  { id: 'rpm', label: 'Engine rpm', title: 'Engine speed against time, with the gear changes' }
+] as const;
+export type DriveChart = (typeof DRIVE_CHARTS)[number]['id'];
+
+/** One performance graph at a time (picked by the tab): tractive force, wheel torque, speed-time or rpm-time. */
+export function DriveCharts({ r, input, electric, chart }: { r: DrivetrainResult; input: VehicleInput; electric: boolean; chart: DriveChart }) {
   const n = r.tractive.gears.length;
   const gearSeries: Series[] = r.tractive.gears.map((g, i) => ({ label: electric ? 'Motor' : `Gear ${g.label}`, points: g.points, color: hue(i, n) }));
   const kN = (p: { x: number; y: number }[]) => p.map((q) => ({ x: q.x, y: q.y / 1000 }));
@@ -242,19 +251,19 @@ export function DriveCharts({ r, input, electric }: { r: DrivetrainResult; input
   const shown = r.trace.filter((p) => p.t <= tMax);
   const traceT = shown.map((p) => ({ x: p.t, y: p.kmh }));
   const rpmT = shown.map((p) => ({ x: p.t, y: p.rpm }));
+  // the label sits up and to the left of its point: the speed curve is below and to the left there, so it stays clear of the line
   const mark = (target: number, label: string) => {
     const p = r.trace.find((q) => q.kmh >= target);
-    return p ? [{ x: p.t, y: p.kmh, label }] : [];
+    return p ? [{ x: p.t, y: p.kmh, label, anchor: 'end' as const }] : [];
   };
   const shiftMarks = r.shifts.slice(0, 9).map((s) => {
     const p = shown.find((q) => q.kmh >= s.speed);
     return p ? { x: p.t, y: p.rpm, label: `${s.from}-${s.to}` } : undefined;
   }).filter((m): m is { x: number; y: number; label: string } => !!m);
   const xMax = Math.max(...r.tractive.envelope.map((p) => p.x));
-  return (
-    <div class="stack" data-testid="drive-charts">
-      <div class="chart-wrap">
-        <h3 class="sub">Tractive force and road load</h3>
+  if (chart === 'tractive') {
+    return (
+      <div class="chart-wrap" data-testid="drive-charts">
         <LineChart
           testId="tractive-force-chart"
           aria="Tractive force per gear against speed with the road-load curve and the traction limit"
@@ -269,8 +278,11 @@ export function DriveCharts({ r, input, electric }: { r: DrivetrainResult; input
         />
         <p class="muted">Where a gear line crosses the road load the car cannot accelerate any more in that gear: that crossing is the top speed.</p>
       </div>
-      <div class="chart-wrap">
-        <h3 class="sub">Wheel torque envelope</h3>
+    );
+  }
+  if (chart === 'torque') {
+    return (
+      <div class="chart-wrap" data-testid="drive-charts">
         <LineChart
           testId="wheel-torque-chart"
           aria="Best-gear wheel torque against speed with the traction limit"
@@ -284,12 +296,19 @@ export function DriveCharts({ r, input, electric }: { r: DrivetrainResult; input
         />
         <p class="muted">Torque at both driven wheels together, taking the best gear at every speed. Above the dashed line the tyres spin.</p>
       </div>
-      <div class="chart-wrap">
-        <h3 class="sub">Launch and acceleration</h3>
+    );
+  }
+  if (chart === 'speed') {
+    return (
+      <div class="chart-wrap" data-testid="drive-charts">
         <LineChart testId="speed-time-chart" aria="Speed against time during a full-throttle run" xLabel="Time (s)" yLabel="Speed (km/h)" series={[{ label: 'Speed', points: traceT }]} markers={[...mark(100, `100 km/h ${f1(r.t0to100)} s`)]} />
-        <LineChart testId="rpm-time-chart" aria="Engine speed against time with the gear changes" xLabel="Time (s)" yLabel="Engine speed (rpm)" series={[{ label: 'Engine rpm', points: rpmT, cls: 'hs1' }]} markers={shiftMarks} />
-        <p class="muted">Each dip in the rpm trace is a shift; the labels show which gears. Slip and torque cut during the shift are included.</p>
       </div>
+    );
+  }
+  return (
+    <div class="chart-wrap" data-testid="drive-charts">
+      <LineChart testId="rpm-time-chart" aria="Engine speed against time with the gear changes" xLabel="Time (s)" yLabel="Engine speed (rpm)" series={[{ label: 'Engine rpm', points: rpmT, cls: 'hs1' }]} markers={shiftMarks} />
+      <p class="muted">Each dip in the rpm trace is a shift; the labels show which gears. Slip and torque cut during the shift are included.</p>
     </div>
   );
 }
