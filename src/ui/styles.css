@@ -492,3 +492,45 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .drag-chip { position: fixed; z-index: 1000; pointer-events: none; background: rgba(20,24,29,0.92); border: 1px solid var(--line); border-radius: 14px; padding: 4px 10px; font-size: 12px; color: var(--text-dim); white-space: nowrap; }
 .drag-chip strong { color: var(--text); font-weight: 600; }
 .drag-chip.ok { border-color: var(--ok); }
+
+/* Suspension section (Chassis tab) */
+.susp-section { display: flex; flex-direction: column; gap: 12px; margin: 10px 0; }
+.susp-top { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.susp-axle { display: flex; flex-direction: column; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.susp-axle > .sub { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.susp-axle > .sub .muted { text-transform: none; letter-spacing: 0; }
+.susp-tiles { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+.susp-tiles .tile { align-items: stretch; text-align: left; color: var(--text); }
+.susp-tiles .tile svg { height: 30px; color: var(--text-dim); }
+.susp-tiles .tile.on svg { color: var(--accent); }
+.susp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 10px; align-items: start; }
+.susp-grid > * { min-width: 0; }
+.susp-sketch { width: 100%; max-width: 420px; margin: 0 auto; height: auto; display: block; }
+.sch-ground { stroke: var(--text-faint); stroke-width: 1.5; }
+.sch-body { fill: var(--surface-2, rgba(128, 128, 128, 0.12)); stroke: var(--line-strong); stroke-width: 1; }
+.sch-cl { stroke: var(--text-faint); stroke-dasharray: 3 4; }
+.sch-ic { stroke: var(--warn); stroke-dasharray: 4 3; stroke-width: 1; opacity: 0.8; }
+.sch-tyre { fill: rgba(128, 128, 128, 0.16); stroke: var(--text-dim); stroke-width: 1.5; }
+.sch-hub { stroke: var(--text-faint); stroke-width: 1; }
+.sch-arm { stroke: var(--text); stroke-width: 2.6; stroke-linecap: round; }
+.sch-axle { stroke: var(--text); stroke-width: 6; stroke-linecap: round; }
+.sch-knuckle { stroke: var(--accent); stroke-width: 3.4; stroke-linecap: round; }
+.sch-spring { stroke: #7ab6ff; stroke-width: 4; stroke-dasharray: 5 2; }
+.sch-joint { fill: var(--surface-1); stroke: var(--text); stroke-width: 1.5; }
+.sch-rc { fill: var(--accent); stroke: var(--surface-1); stroke-width: 1.5; }
+.sch-cp { fill: var(--text); }
+.sch-label { fill: var(--text-faint); font: 11px var(--font-ui); }
+.sch-label.strong { fill: var(--accent); font-family: var(--font-mono); }
+.susp-scrub { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 12px; color: var(--text-dim); margin-top: 4px; }
+.susp-read { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--text-dim); margin-top: 4px; }
+.susp-read b { color: var(--text); font-weight: 600; }
+.susp-summary .cards { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
+.susp-note { margin: 6px 0 0; }
+.susp-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+.susp-charts .chart-wrap .sub, .susp-pitch .sub { margin: 0 0 4px; }
+.susp-export { line-height: 1.5; margin: 0; }
+.susp-raw > summary { cursor: pointer; color: var(--text-dim); padding: 4px 0; }
+.chart .vline { stroke: var(--accent); stroke-dasharray: 3 3; opacity: 0.7; }
+.susp-tiles .tile > span:not(.t-name) { display: none; }
+.susp-tiles .tile.on > span:not(.t-name) { display: block; }
+.susp-tiles .tile { padding: 6px 8px; }

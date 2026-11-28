@@ -26,18 +26,37 @@ export function interp(pts: [number, number][], x: number): number {
 }
 
 /** Peak force (N) of one tyre at vertical load Fz: grip · Fz0 · (Fz/Fz0)^(1-n). n > 0 = load sensitivity. */
-export function tyrePeak(a: AxleInput, fz: number): number {
+export function tyrePeak(a: AxleInput, fz: number, gripScale = 1): number {
   if (fz <= 0) return 0;
   const fz0 = Math.max(500, TYRE_NOMINAL_PER_WIDTH * a.tyreWidth);
-  return a.grip * fz0 * Math.pow(fz / fz0, 1 - a.loadSens);
+  return a.grip * gripScale * fz0 * Math.pow(fz / fz0, 1 - a.loadSens);
 }
 
+/** Camber (deg, top outward +) at which a road tyre gives its best lateral grip, and the grip lost per degree² away from it. */
+export const CAMBER_OPT = -2;
+const CAMBER_LOSS = 0.006;
+/** Grip multiplier of a tyre running at camber `deg`. */
+export const camberGrip = (deg: number) => Math.max(0.6, 1 - CAMBER_LOSS * (deg - CAMBER_OPT) ** 2);
+/** Tyre camber (deg) of the outside and inside wheel of an axle at body roll `phi` (rad), static setting plus the kinematic roll rate. */
+export function rollCamber(a: AxleInput, phi: number): [number, number] {
+  const sc = a.camberStatic ?? 0,
+    d = (a.camberRollRate ?? 0) * phi * RAD;
+  return [sc + d, sc - d];
+}
+/** Outer / inner tyre grip scale at body roll phi; 1 for axles without camber data. */
+function camberScales(a: AxleInput, phi: number): [number, number] {
+  if (a.camberStatic === undefined) return [1, 1];
+  const [o, i] = rollCamber(a, phi);
+  return [camberGrip(o), camberGrip(i)];
+}
+type Loads = [number, number] & { g?: [number, number] };
+
 /** Cornering stiffness (N/rad) of one tyre: KC · Fy,max · (Fz/Fz0)^(n - nC), so Cα ∝ Fz^(1-nC) with nC = 0.5 · load sensitivity scale. */
-export function tyreCornering(a: AxleInput, fz: number): number {
+export function tyreCornering(a: AxleInput, fz: number, gripScale = 1): number {
   if (fz <= 0) return 0;
   const fz0 = Math.max(500, TYRE_NOMINAL_PER_WIDTH * a.tyreWidth);
   const nC = Math.min(0.9, (a.loadSens / 0.15) * 0.5);
-  return KC * a.grip * fz0 * Math.pow(fz / fz0, 1 - nC);
+  return KC * a.grip * gripScale * fz0 * Math.pow(fz / fz0, 1 - nC);
 }
 
 const downforce = (v: VehicleInput, speed: number) => {
@@ -57,13 +76,19 @@ function rollModel(v: VehicleInput) {
   const kphi = (a: AxleInput) => {
     const kwc = a.springNm + 2 * a.arbNm;
     const k = (kwc * a.tyreVertical) / (kwc + a.tyreVertical);
-    return (k * a.track * a.track) / 2;
+    return (k * a.track * a.track) / 2 + (a.rollExtra ?? 0);
   };
   const kF = kphi(f),
     kR = kphi(r);
   const gTerm = ms * G * hh;
   const denom = Math.max(0.15 * (kF + kR), kF + kR - gTerm);
   return { ms, hs, hRA, hh, kF, kR, denom, msF: ms * v.frontFrac, msR: ms * (1 - v.frontFrac) };
+}
+
+/** Roll gradient (deg/g) of the roll model alone. */
+export function rollGradientOf(v: VehicleInput): number {
+  const roll = rollModel(v);
+  return ((roll.ms * roll.hh * G) / roll.denom) * RAD;
 }
 
 /** Lateral load transfer (N) of each axle at lateral acceleration ay (m/s²). */
@@ -81,14 +106,16 @@ function axleState(v: VehicleInput, ay: number, speed: number) {
   const d = downforce(v, speed);
   const wf = v.frontFrac * v.massKg * G + d.f;
   const wr = (1 - v.frontFrac) * v.massKg * G + d.r;
-  const loads = (w: number, dfz: number): [number, number] => {
+  const loads = (a: AxleInput, w: number, dfz: number): Loads => {
     const half = w / 2;
     const t = Math.min(Math.abs(dfz), half);
-    return [half + t, half - t];
+    const l: Loads = [half + t, half - t];
+    l.g = camberScales(a, lt.phi);
+    return l;
   };
-  const lf = loads(wf, lt.front),
-    lr = loads(wr, lt.rear);
-  const cap = (a: AxleInput, l: [number, number]) => tyrePeak(a, l[0]) + tyrePeak(a, l[1]);
+  const lf = loads(v.front, wf, lt.front),
+    lr = loads(v.rear, wr, lt.rear);
+  const cap = (a: AxleInput, l: Loads) => tyrePeak(a, l[0], l.g?.[0]) + tyrePeak(a, l[1], l.g?.[1]);
   return {
     capF: cap(v.front, lf),
     capR: cap(v.rear, lr),
@@ -101,17 +128,18 @@ function axleState(v: VehicleInput, ay: number, speed: number) {
 }
 
 /** Axle lateral force at slip angle alpha (rad): sum over its two tyres of Fy,max · tanh(Cα α / Fy,max). */
-function axleForce(a: AxleInput, l: [number, number], alpha: number): number {
+function axleForce(a: AxleInput, l: Loads, alpha: number): number {
   let f = 0;
-  for (const fz of l) {
-    const pk = tyrePeak(a, fz);
-    if (pk > 0) f += pk * Math.tanh((tyreCornering(a, fz) * alpha) / pk);
+  for (let i = 0; i < 2; i++) {
+    const g = l.g?.[i] ?? 1;
+    const pk = tyrePeak(a, l[i], g);
+    if (pk > 0) f += pk * Math.tanh((tyreCornering(a, l[i], g) * alpha) / pk);
   }
   return f;
 }
 
 /** Slip angle (rad) at which the axle produces `need` N; saturates near the limit. */
-function slipFor(a: AxleInput, l: [number, number], need: number, cap: number): number {
+function slipFor(a: AxleInput, l: Loads, need: number, cap: number): number {
   const target = Math.min(need, cap * 0.995);
   let lo = 0,
     hi = 0.6;
@@ -163,6 +191,54 @@ export function bicycleGradient(v: VehicleInput): number {
   return (wf / ca(v.front, wf) - wr / ca(v.rear, wr)) * RAD;
 }
 
+/** Sprung natural frequency (Hz), damping ratios and wheel-hop frequency of one axle carrying `w` N (both wheels). */
+export function rideAxle(a: AxleInput, w: number) {
+  const mc = Math.max(10, w / 2 / G - a.unsprungKg);
+  const k = (a.springNm * a.tyreVertical) / (a.springNm + a.tyreVertical);
+  const crit = 2 * Math.sqrt(k * mc);
+  return {
+    freq: Math.sqrt(k / mc) / (2 * Math.PI),
+    zetaBump: a.bumpDamp / crit,
+    zetaRebound: a.reboundDamp / crit,
+    hopHz: Math.sqrt((a.springNm + a.tyreVertical) / a.unsprungKg) / (2 * Math.PI)
+  };
+}
+
+/**
+ * Pitch under braking and drive. Total longitudinal load transfer dW = m a h / L. The share `AD x brake fraction` of it
+ * passes through the suspension arms (anti-dive / anti-squat geometry) and does not compress the springs; the rest
+ * acts on the axle ride rates (spring in series with the tyre). Pitch = (front deflection + rear deflection) / L.
+ */
+export function analysePitch(v: VehicleInput): Handling['pitch'] {
+  const h = v.cogHeight,
+    L = v.wheelbase,
+    m = v.massKg;
+  const kRide = (a: AxleInput) => (2 * a.springNm * a.tyreVertical) / (a.springNm + a.tyreVertical);
+  const kf = kRide(v.front),
+    kr = kRide(v.rear);
+  const driveRear = v.drive === 'RWD' ? 1 : v.drive === 'AWD' ? 0.6 : 0;
+  const adF = v.front.antiDive ?? 0,
+    adR = v.rear.antiDive ?? 0,
+    asF = v.front.antiSquat ?? 0,
+    asR = v.rear.antiSquat ?? 0;
+  const bf = v.brakeBias;
+  const pitchAt = (aG: number) => {
+    // aG > 0 accelerating, < 0 braking; result in radians, nose-down positive
+    const dW = (m * Math.abs(aG) * G * h) / L;
+    if (aG < 0) {
+      const front = dW * (1 - adF * bf); // front springs compress
+      const rear = dW * (1 - adR * (1 - bf)); // rear springs extend
+      return (front / kf + rear / kr) / L;
+    }
+    const rear = dW * (1 - asR * driveRear); // rear compresses
+    const front = dW * (1 - asF * (1 - driveRear)); // front extends
+    return -(rear / kr + front / kf) / L;
+  };
+  const curve: Point[] = [];
+  for (let a = -1.2; a <= 0.8001; a += 0.1) curve.push({ x: Math.round(a * 100) / 100, y: pitchAt(a) * RAD });
+  return { diveDegPerG: pitchAt(-1) * RAD, squatDegPerG: -pitchAt(1) * RAD, curve };
+}
+
 export function analyseHandling(v: VehicleInput, topSpeed: number, peakAccelG: number, peakDecelG: number): Handling {
   peakAccelG = Math.max(0.1, peakAccelG);
   const refSpeed = 100 / 3.6;
@@ -205,18 +281,8 @@ export function analyseHandling(v: VehicleInput, topSpeed: number, peakAccelG: n
   const mid = mx.front - mx.rear;
   const static_ = { staticFront: staticF, staticRear: staticR };
   // ride
-  const rideAxle = (a: AxleInput, w: number) => {
-    const mc = Math.max(10, w / 2 / G - a.unsprungKg);
-    const k = (a.springNm * a.tyreVertical) / (a.springNm + a.tyreVertical);
-    const crit = 2 * Math.sqrt(k * mc);
-    return {
-      freq: Math.sqrt(k / mc) / (2 * Math.PI),
-      zetaBump: a.bumpDamp / crit,
-      zetaRebound: a.reboundDamp / crit,
-      hopHz: Math.sqrt((a.springNm + a.tyreVertical) / a.unsprungKg) / (2 * Math.PI)
-    };
-  };
   const ride = { front: rideAxle(v.front, staticF), rear: rideAxle(v.rear, staticR) };
+  const pitch = analysePitch(v);
   return {
     ...static_,
     kBicycle: bicycleGradient(v),
@@ -234,6 +300,7 @@ export function analyseHandling(v: VehicleInput, topSpeed: number, peakAccelG: n
     loadTransferRear: lt1.rear,
     ride,
     flatRideRatio: ride.rear.freq / ride.front.freq,
+    pitch,
     steerCurve,
     refSpeed,
     balanceBySpeed,

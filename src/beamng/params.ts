@@ -8,6 +8,16 @@ import { driverAidParamDefs } from './driver-aids';
 
 export const SUSPENSION_TYPES = ['macpherson', 'double_wishbone', 'multilink', 'torsion_beam', 'solid_axle_coil', 'solid_axle_leaf', 'pushrod'] as const;
 export type SuspensionType = (typeof SUSPENSION_TYPES)[number];
+/** Spring kinds. 'auto' follows the suspension type (leaf for solid_axle_leaf, coil otherwise). */
+export const SPRING_TYPES = ['auto', 'coil', 'leaf', 'torsion_bar', 'air', 'hydropneumatic'] as const;
+export type SpringType = (typeof SPRING_TYPES)[number];
+/** Damper construction. Analysis-only (seal friction in the force-velocity chart); the exported damper is the same beam. */
+export const DAMPER_TYPES = ['twin_tube', 'monotube', 'coilover'] as const;
+export type DamperType = (typeof DAMPER_TYPES)[number];
+const SPRING_LABELS: Record<SpringType, string> = { auto: 'Automatic (from suspension type)', coil: 'Coil spring', leaf: 'Leaf spring', torsion_bar: 'Torsion bar', air: 'Air spring (progressive)', hydropneumatic: 'Hydropneumatic (very progressive)' };
+const DAMPER_LABELS: Record<DamperType, string> = { twin_tube: 'Twin-tube', monotube: 'Monotube (gas pressure)', coilover: 'Adjustable coilover' };
+const rigidOrTorsion = (t: unknown) => t === 'solid_axle_coil' || t === 'solid_axle_leaf' || t === 'torsion_beam';
+const linkage = (t: unknown) => t === 'double_wishbone' || t === 'multilink' || t === 'pushrod';
 export const DRIVE_TYPES = ['FWD', 'RWD', 'AWD'] as const;
 export type DriveType = (typeof DRIVE_TYPES)[number];
 export const GEARBOX_TYPES = ['manual', 'sequential', 'dct', 'automatic', 'cvt'] as const;
@@ -39,6 +49,16 @@ function axleDefs(axle: 'front' | 'rear'): ParamDef[] {
       default: axle === 'front' ? 'macpherson' : 'multilink'
     },
     { kind: 'number', id: `${p}springRate`, label: 'Spring rate (wheel)', group: A, min: 5, max: 400, step: 1, default: axle === 'front' ? 32 : 28, unit: 'N/mm', softMin: 12, softMax: 150, help: 'Wheel rate; converted to the spring beam rate through the motion ratio.' },
+    { kind: 'choice', id: `${p}springType`, label: 'Spring type', group: A, options: SPRING_TYPES.map((v) => ({ value: v, label: SPRING_LABELS[v] })), default: 'auto', help: 'Air and hydropneumatic springs rise steeply with travel (gas law). BeamNG exports this as the rising-rate second bound (approximate); the wheel-rate chart shows the gas-law curve.' },
+    { kind: 'choice', id: `${p}damperType`, label: 'Damper type', group: A, options: DAMPER_TYPES.map((v) => ({ value: v, label: DAMPER_LABELS[v] })), default: 'twin_tube', help: 'Analysis only: sets seal friction in the force-velocity chart. The exported damper is the same BeamNG beam. Adaptive dampers are the "Adaptive dampers" switch.' },
+    { kind: 'number', id: `${p}geoLowerAngle`, label: 'Lower arm angle (inboard end up +)', group: A, min: -20, max: 25, step: 0.1, default: 3, unit: '°', auto: true, softMin: -4, softMax: 10, help: 'Front-view inclination of the lower arm. Auto = the built geometry. Exported to the arm mounts.' },
+    { kind: 'number', id: `${p}geoUpperAngle`, label: 'Upper arm angle (inboard end up +)', group: A, min: -20, max: 40, step: 0.1, default: 8, unit: '°', auto: true, softMin: -2, softMax: 20, visible: (v) => linkage(v[`${p}suspension`]) && v[`${p}geoRollCentre`] === 'auto', help: 'Front-view inclination of the upper arm; a tilt that slopes down toward the wheel raises the instant centre and lowers the roll centre. Exported to the arm mounts.' },
+    { kind: 'number', id: `${p}geoUpperRatio`, label: 'Upper / lower arm length', group: A, min: 0.3, max: 1.5, step: 0.01, default: 0.8, unit: '×', auto: true, softMin: 0.5, softMax: 1.1, visible: (v) => linkage(v[`${p}suspension`]), help: 'A shorter upper arm gives negative camber gain in bump. Exported to the upper arm mounts.' },
+    { kind: 'number', id: `${p}geoStrutAngle`, label: 'Strut inclination (top inboard +)', group: A, min: -5, max: 25, step: 0.1, default: 4, unit: '°', auto: true, softMin: 0, softMax: 15, visible: (v) => v[`${p}suspension`] === 'macpherson', help: 'Angle of the strut axis from vertical. Exported to the knuckle upper joint.' },
+    { kind: 'number', id: `${p}geoRollCentre`, label: 'Roll-centre height target', group: A, min: -0.05, max: 0.7, step: 0.005, default: 0.08, unit: 'mm', displayScale: 1000, auto: true, softMin: 0, softMax: 0.3, help: 'Wishbone/multi-link/pushrod: solves the upper-arm angle that gives this static roll-centre height. Axles and torsion beam: the height of the lateral locating link (Panhard rod). Auto = from the geometry above.' },
+    { kind: 'number', id: `${p}geoAntiDive`, label: 'Anti-dive (braking)', group: A, min: 0, max: 1, step: 0.01, default: 0, unit: '%', displayScale: 100, softMax: 0.5, help: 'Share of this axle\'s braking load transfer carried through the arms instead of the springs. Front: exported by tilting the arm pivot axis (rising toward the rear). Rear: analysis-only (anti-lift).' },
+    { kind: 'number', id: `${p}geoAntiSquat`, label: 'Anti-squat (acceleration)', group: A, min: 0, max: 1, step: 0.01, default: 0, unit: '%', displayScale: 100, softMax: 0.5, help: 'Share of this axle\'s drive load transfer carried through the arms. Rear: exported by tilting the arm pivot axis (rising toward the front). Front: analysis-only.' },
+    { kind: 'number', id: `${p}geoTieOffset`, label: 'Tie-rod inner height offset', group: A, min: -0.06, max: 0.06, step: 0.001, default: 0, unit: 'mm', displayScale: 1000, advanced: true, visible: (v) => !rigidOrTorsion(v[`${p}suspension`]), help: 'Analysis only: moves the tie-rod inner pivot from the zero-bump-steer position to show how toe changes in travel.' },
     { kind: 'number', id: `${p}damperBump`, label: 'Bump damping (wheel)', group: A, min: 200, max: 20000, step: 50, default: 2600, unit: 'N·s/m', softMin: 800, softMax: 9000 },
     { kind: 'number', id: `${p}damperRebound`, label: 'Rebound damping (wheel)', group: A, min: 200, max: 30000, step: 50, default: 4200, unit: 'N·s/m', softMin: 1200, softMax: 14000 },
     { kind: 'boolean', id: `${p}antiRollBarOn`, label: 'Anti-roll bar fitted', group: A, default: true, help: 'Off removes the bar (same as 0 N/mm) without losing the rate you tuned.' },
@@ -208,6 +228,8 @@ for (const def of drivetrainParamDefs) {
 }
 chassisParamDefs.find(d => d.id === 'fuel.tankLitres')!.visible = v => v['engine.type'] !== 'electric';
 
+const autoNum = (x: unknown): number | undefined => (typeof x === 'number' && Number.isFinite(x) ? x : undefined);
+
 /** Typed view of the chassis/drivetrain values (after resolveParams). */
 export function axleValues(v: Values, axle: 'front' | 'rear') {
   const g = (k: string) => v[`${axle}.${k}`];
@@ -229,7 +251,17 @@ export function axleValues(v: Values, axle: 'front' | 'rear') {
     bumpStopStart: (g('bumpStopStart') as number | undefined) ?? 1,
     progressive: (g('progressive') as number | undefined) ?? 0,
     pressureDelta: (g('tirePressureDelta') as number | undefined) ?? 0,
-    rideHeight: g('rideHeight') as number
+    rideHeight: g('rideHeight') as number,
+    springType: ((g('springType') as SpringType | undefined) ?? 'auto'),
+    damperType: ((g('damperType') as DamperType | undefined) ?? 'twin_tube'),
+    geoLowerAngle: autoNum(g('geoLowerAngle')),
+    geoUpperAngle: autoNum(g('geoUpperAngle')),
+    geoUpperRatio: autoNum(g('geoUpperRatio')),
+    geoStrutAngle: autoNum(g('geoStrutAngle')),
+    geoRollCentre: autoNum(g('geoRollCentre')),
+    antiDive: (g('geoAntiDive') as number | undefined) ?? 0,
+    antiSquat: (g('geoAntiSquat') as number | undefined) ?? 0,
+    tieOffset: (g('geoTieOffset') as number | undefined) ?? 0
   };
 }
 export type AxleValues = ReturnType<typeof axleValues>;

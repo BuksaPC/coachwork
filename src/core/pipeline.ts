@@ -21,6 +21,7 @@ import type { BodySurface, BuiltCar, CarLayout, EngineSpec } from './contracts';
 import { DESIGN_FORMAT, DESIGN_VERSION, type CarDesign, type ReferenceImage } from './design';
 import { transformMesh, type MeshData, type Vec3 } from './mesh';
 import { defaultsOf, resolveParams } from './params';
+import { suspensionWarnings } from '../analysis/suspension-warnings';
 import { installElectricMotors } from '../engine/electric-installation';
 
 /**
@@ -412,5 +413,6 @@ export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
     trimRideHeight: quality === 'export'
   });
   warnings.push(...vehicle.issues.filter((i) => i.level === 'warning').map((i) => `${i.where}: ${i.message}`));
+  warnings.push(...suspensionWarnings({ design, body, engine: active.spec, wheels, vehicle }));
   return { design, body, engine: active.spec, engineVariants, wheels, meshes, accessoryMeshes, vehicle, warnings };
 }

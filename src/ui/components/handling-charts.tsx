@@ -50,7 +50,8 @@ export function LineChart({
   zeroLine,
   markers = [],
   regions,
-  closed
+  closed,
+  vline
 }: {
   series: Series[];
   xLabel: string;
@@ -64,6 +65,8 @@ export function LineChart({
   /** Text drawn in the upper / lower part of the plot, e.g. understeer / oversteer. */
   regions?: { top: string; bottom: string };
   closed?: boolean;
+  /** A dashed vertical marker at this x (e.g. the travel scrubber). */
+  vline?: number;
 }) {
   const pts = series.flatMap((s) => s.points).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
   const xs = pts.map((p) => p.x),
@@ -94,6 +97,7 @@ export function LineChart({
         {xt.map((v) => (
           <text key={`x${v}`} class="tick" x={sx(v)} y={H - B + 14} text-anchor="middle">{fmt(v)}</text>
         ))}
+        {vline !== undefined && vline >= x0 && vline <= x1 && <line class="vline" x1={sx(vline)} x2={sx(vline)} y1={T} y2={H - B} />}
         {zeroLine && y0 < 0 && y1 > 0 && <line class="zero" x1={L} x2={W - R} y1={sy(0)} y2={sy(0)} />}
         {regions && (
           <>

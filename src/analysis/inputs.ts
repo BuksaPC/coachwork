@@ -3,6 +3,7 @@ import { resolveParams } from '../core/params';
 import type { BeamNGVehicle, CarDesign, CarLayout, EngineSpec, TireSpec } from '../core/contracts';
 import { chassisParamDefs, drivetrainParamDefs } from '../beamng';
 import { axleValues } from '../beamng/params';
+import { analyseAxleSuspension } from '../suspension/model';
 import type { DriveType } from '../beamng/params';
 import { electricDrive } from '../beamng/electric';
 import { interp } from './model';
@@ -91,6 +92,18 @@ export function inputFromCar(car: CarLike): VehicleInput {
     const tire = car.wheels[a];
     const track = a === 'front' ? L.trackFront : L.trackRear;
     const solid = av.type === 'solid_axle_coil' || av.type === 'solid_axle_leaf';
+    const susp = analyseAxleSuspension({
+      av,
+      axle: a,
+      track,
+      hubZ: a === 'front' ? L.hubZFront : L.hubZRear,
+      tire,
+      cogHeight: cogZ,
+      wheelbase: L.wheelbase,
+      splitSpeed: num(ch['dampers.splitSpeed'], 0.1),
+      adaptive: ch['dampers.adaptive'] === true,
+      sportScale: num(ch['dampers.sportScale'], 1.6)
+    });
     const psi = Math.max(5, tire.pressurePsi + av.pressureDelta);
     return {
       springNm: av.springNmm * 1000,
@@ -103,7 +116,13 @@ export function inputFromCar(car: CarLike): VehicleInput {
       grip: tire.grip * (1 + 0.25 * (soft - 0.6)),
       loadSens: Math.min(0.5, 0.15 * sensitivity),
       unsprungKg: 12 + 38 * tire.radius + (solid ? 25 : 0),
-      rollCentre: Math.max(0, (ROLL_CENTRE[av.type] ?? 0.1) + av.rideHeight * 0.5),
+      rollCentre: susp.rollCentre,
+      rollExtra: susp.rollExtra,
+      camberStatic: av.camber,
+      camberRollRate: susp.camberRollRate,
+      antiDive: av.antiDive,
+      antiSquat: av.antiSquat,
+      susp,
       tyreVertical: 200000 * Math.sqrt(psi / 32) * Math.sqrt(tire.width / 0.205) * side
     };
   };
