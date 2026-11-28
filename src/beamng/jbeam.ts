@@ -307,6 +307,10 @@ export interface LTriangle {
   c: string;
   part: string;
   collidable: boolean;
+  /** Aero properties as exported (percent of a flat plate, rad); liftCoef/stallAngle are undefined when not written. */
+  dragCoef: number;
+  liftCoef?: number;
+  stallAngle?: number;
 }
 
 export interface LTorsionbar {
@@ -603,7 +607,10 @@ export function loadVehicle(files: Record<string, string>, configPath?: string):
     b: String(r.cols.id2),
     c: String(r.cols.id3),
     part: r.part,
-    collidable: r.props.triangleType !== 'NONCOLLIDABLE'
+    collidable: r.props.triangleType !== 'NONCOLLIDABLE',
+    dragCoef: typeof r.props.dragCoef === 'number' ? r.props.dragCoef : 100,
+    ...(typeof r.props.liftCoef === 'number' ? { liftCoef: r.props.liftCoef } : {}),
+    ...(typeof r.props.stallAngle === 'number' ? { stallAngle: r.props.stallAngle } : {})
   }));
 
   const torsionbars: LTorsionbar[] = tagged('torsionbars').map((r) => ({

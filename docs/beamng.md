@@ -502,3 +502,48 @@ its fixture cage; no additional material ids or custom BeamNG controllers are re
 `glass_clear` (flush housing covers) participates in the same glass flexbody deform-material handling as glass
 and tinted glass. Cosmetic body pockets retain baseline panel bounds/hinges and the uncut structural surface;
 no pocket collision nodes or beams are added. Fixture optics/covers use their existing removable category slots.
+
+## Aerodynamics (per-triangle drag and downforce)
+
+BeamNG has no body-level Cd. Every collision triangle gets a drag force from the airflow, its area and its `dragCoef`,
+plus a lift force from `liftCoef` and `stallAngle`. The exporter calibrates these so the car matches the analysis
+(src/analysis/aero.ts, shared with src/analysis/inputs.ts) instead of using hand-set values. Code: src/beamng/aero.ts
+(`estimateBeamngAero`, `calibrateAero`), wired in build.ts just before the files are written.
+
+**What the BeamNG documentation says** (documentation.beamng.com, modding/vehicle triangles section): `dragCoef`
+(default 100) is the drag coefficient "as a percentage of a flat plate of the same size", about 10 for exposed body
+panels. `liftCoef` defaults to `dragCoef` and is also a percentage of a flat plate; 80-120 is common on spoilers.
+`stallAngle` (default 0.58 rad) is the angle of attack after which lift falls. Drag is computed per triangle from airflow
+speed, area and the coefficients and applied to the triangle's nodes; triangles do not shadow each other (a triangle at
+the back still takes full drag); a triangle tilted up gives lift and down gives downforce. The page gives no equation.
+
+**Formula used (our model, not copied from the game).** With q = rho v^2 / 2 (rho 1.2, as in the analysis), triangle area
+A, and a = angle between the flow and the triangle plane (the face the air hits is used, so back faces count):
+
+- drag = q A (dragCoef/100) sin(a), along the flow
+- lift = q A (liftCoef/100) sin(2a) for a <= stallAngle, then falling to 30% (assumed), perpendicular to the flow, pushing
+  away from the face the air hits. A trailing edge raised above the leading edge gives downforce.
+
+Confidence: the semantics (percent of flat plate, liftCoef defaulting to dragCoef, stall angle, no shadowing, sign by tilt)
+are documented. The exact shape (sin(a) projection for drag, sin(2a) for lift, stall roll-off) and whether 100% means
+q A or 2 q A are assumptions. Because the calibration is ratio-based, an overall factor error in the drag law cancels
+for drag (the target Cd*A is hit under the model) but would scale the real downforce. Treat in-game numbers as unverified
+(see "Verify in game" in beamng-format.md, item "Aerodynamics").
+
+**Calibration** (`calibrateAero`):
+
+1. Each aero fixture half (`aeroBox`, a node box with a top face of two triangles) gets its share of the fixture's analysis
+   drag area and downforce area (`fixtureAero`). The top face is tilted (trailing edge up, 6-25 degrees, from the
+   fixture's `angle`; splitters 8, canards 10) because a horizontal triangle has no angle of attack and so no lift. `liftCoef`
+   and `stallAngle` (1.5x the incidence, 0.58-1.2 rad) are solved so the predicted downforce equals the analysis
+   clA (bounds 5-800, warning if capped); `dragCoef` likewise from the fixture's drag area (1-400). Spoilers, ducktails
+   and diffusers load the rear axle; splitters and canards the front axle. Lift is split to the axles by triangle position.
+2. All other triangles (structure, panels, glass) keep their relative dragCoef pattern, scaled so the predicted total
+   Cd*A at 100 km/h equals the analysis (body Cd by template x 0.8 w h, plus fixtures). Each coefficient stays within 1-60,
+   and a build warning is issued if the scale leaves 0.4-2.5.
+3. Triangles without aero fixtures never get `liftCoef` (BeamNG's default of lift = drag applies; this gives a small
+   body lift that the estimator also reports). Wheel nodes' `dragCoef: 5` is node drag and is not modelled.
+
+Mirrored fixtures split the share over both halves. A wing between the axles loads both, per the position split. The
+export is deterministic. Exported jbeam bytes changed deliberately: every default car's triangle `dragCoef` values
+(rescaled) and cars with spoiler/splitter/diffuser/canard fixtures (tilted top face, `liftCoef`/`stallAngle`).
