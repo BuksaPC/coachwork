@@ -19,6 +19,8 @@
 import { openWheels } from '../body/open-wheel';
 import type { TireSpec } from '../core/contracts';
 import type { Vec3 } from '../core/mesh';
+import { axleBrake, baseDiscMass, massFactor, torqueFactor, ventingCoef } from '../analysis/brakes';
+import { compoundOf } from '../core/tyre-compounds';
 import { addNode, anchors, sfx, sideSign, v3, type BuildCtx, type NodeInfo } from './ctx';
 import { FLT_MAX, Part, type JBeam, type Props } from './jbeam';
 import { axleValues, type AxleValues, type SuspensionType } from './params';
@@ -542,9 +544,9 @@ export function buildAxle(ctx: BuildCtx, axle: 'F' | 'R', driven: boolean): Axle
   vr(`$tirepressure_${A}`, 'psi', 'Wheels', tp, 0, Math.max(60, tp), 'Tire Pressure', 'Relative to atmospheric pressure', { stepDis: 0.5 });
   // tyre tuning (vanilla Wheels category): grip, softness, tyre spring scaling, load sensitivity, track spacer
   vr(`$tiregrip_${A}`, '', 'Wheels', round6(tire.grip), 0.4, 2.5, 'Tire Grip', 'Friction coefficient of the tyre compound', { stepDis: 0.01 });
-  vr(`$tiresoftness_${A}`, '', 'Wheels', round6(chassis['tires.softness'] as number), 0.1, 1.5, 'Tire Softness', 'Softer rubber (higher) grips more but wears and slides sooner', { stepDis: 0.01 });
+  vr(`$tiresoftness_${A}`, '', 'Wheels', round6((chassis['tires.softness'] as number) + compoundOf(tire.compound ?? 'standard').softness), 0.1, 1.5, 'Tire Softness', 'Softer rubber (higher) grips more but wears and slides sooner', { stepDis: 0.01 });
   vr(`$tirestiffness_${A}`, 'x', 'Wheels', 1, 0.5, 2, 'Tire Stiffness', 'Scales the tyre carcass (tread, periphery, sidewall) spring rates', { stepDis: 0.01 });
-  vr(`$tireloadsens_${A}`, '', 'Wheels', round6(0.000161 * (chassis['tires.loadSensitivity'] as number)), 0, 0.0006, 'Load Sensitivity', 'How fast grip falls with vertical load (loadSensitivitySlope)', { stepDis: 0.00001 });
+  vr(`$tireloadsens_${A}`, '', 'Wheels', round6(0.000161 * (chassis['tires.loadSensitivity'] as number) * compoundOf(tire.compound ?? 'standard').loadSens), 0, 0.0006, 'Load Sensitivity', 'How fast grip falls with vertical load (loadSensitivitySlope)', { stepDis: 0.00001 });
   vr(`$tirenoload_${A}`, '', 'Wheels', 1.6, 0.5, 3, 'No-load Grip Coefficient', 'Grip multiplier at zero load (noLoadCoef)', { stepDis: 0.05 });
   vr(`$tirefullload_${A}`, '', 'Wheels', 0.5, 0.1, 1, 'Full-load Grip Coefficient', 'Grip multiplier at full load (fullLoadCoef)', { stepDis: 0.05 });
   vr(`$trackoffset_${A}`, '+m', 'Wheels', 0, -0.04, 0.1, 'Wheel Offset (Track Spacer)', 'Moves the wheel hub outward (+) or inward (-) to change the track width', { stepDis: 0.005 });
@@ -628,8 +630,10 @@ function wheelRows(
   const side = ch['tires.sidewall'] as number;
   const bias = ch['brakes.bias'] as number;
   const total = ch['brakes.torque'] as number;
-  const discR = tire.brakeDiscRadius * (ch['brakes.discScale'] as number);
-  const carbon = ch['structure.material'] === 'carbon';
+  const hw = axleBrake(ch, tire, axle === 'F' ? 'front' : 'rear');
+  const discR = hw.discR;
+  const tf = torqueFactor(hw);
+  const tcomp = compoundOf(tire.compound ?? 'standard');
   const header = ['name', 'hubGroup', 'group', 'node1:', 'node2:', 'nodeS', 'nodeArm:', 'wheelDir'];
   const common: Props = {
     hasTire: true,
@@ -701,23 +705,23 @@ function wheelRows(
     frictionCoef: `$tiregrip_${A}`,
     slidingFrictionCoef: `$=$tiregrip_${A}*0.97`,
     stribeckExponent: 1.5,
-    treadCoef: tire.grip > 1.15 ? 0.2 : 0.55,
+    treadCoef: tcomp.treadCoef ?? (tire.grip > 1.15 ? 0.2 : 0.55),
     noLoadCoef: `$tirenoload_${A}`,
     loadSensitivitySlope: `$tireloadsens_${A}`,
     fullLoadCoef: `$tirefullload_${A}`,
     softnessCoef: `$tiresoftness_${A}`,
-    brakeTorque: A === 'F' ? `$=$brakestrength*${round6(total / 2)}*$brakebias` : `$=$brakestrength*${round6(total / 2)}*(1-$brakebias)`,
+    brakeTorque: A === 'F' ? `$=$brakestrength*${round6(total / 2)}*$brakebias${tf === 1 ? '' : `*${tf}`}` : `$=$brakestrength*${round6(total / 2)}*(1-$brakebias)${tf === 1 ? '' : `*${tf}`}`,
     parkingTorque: A === 'R' ? ch['brakes.handbrake'] : 0,
     brakeSpring: 150,
     brakeInputSplit: 1,
     brakeSplitCoef: 1,
     enableBrakeThermals: true,
     brakeDiameter: round6(discR * 2),
-    brakeMass: round6(Math.max(2, 7 * Math.pow(discR / 0.16, 2))),
-    brakeType: carbon ? 'carbon-ceramic-vented-disc' : 'vented-disc',
-    rotorMaterial: carbon ? 'carbon-ceramic' : 'steel',
+    brakeMass: round6(baseDiscMass(discR) * massFactor(hw)),
+    brakeType: hw.kind === 'drum' ? 'drum' : hw.rotor === 'carbon_ceramic' ? 'carbon-ceramic-vented-disc' : hw.rotor === 'solid' ? 'disc' : 'vented-disc',
+    rotorMaterial: hw.rotor === 'carbon_ceramic' && hw.kind === 'disc' ? 'carbon-ceramic' : 'steel',
     padMaterial: total > 9000 ? 'semi-race' : total > 6000 ? 'sport' : 'basic',
-    brakeVentingCoef: 1,
+    brakeVentingCoef: ventingCoef(hw),
     enableABS: ch['brakes.abs'] === true,
     absSlipRatioTarget: 0.15
   };

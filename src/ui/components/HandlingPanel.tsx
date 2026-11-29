@@ -3,6 +3,7 @@ import { analyseCar, type Analysis } from '../../analysis';
 import type { BuiltLite } from '../build/types';
 import { AccelChart, BalanceChart, GgChart, RideTable, TractiveChart, UndersteerChart, YawGainChart } from './handling-charts';
 import { GearChart } from './charts';
+import { BrakePanel } from './BrakePanel';
 
 /** Runs the handling analysis for the current build; recomputed only when the build changes. */
 export function useAnalysis(car: BuiltLite | null): Analysis | null {
@@ -86,6 +87,9 @@ export function HandlingPanel({ car }: { car: BuiltLite | null }) {
       </Sec>
       <Sec title="Speed per gear vs rpm">
         <GearChart gears={a.performance.gearing.map((g) => ({ label: g.label, ratio: g.ratio }))} maxRpm={a.input.maxRpm} idle={a.input.idleRpm} redline={a.input.redlineRpm} tyreRadius={radius} finalDrive={finalDrive} />
+      </Sec>
+      <Sec title="Brakes: torque, balance and fade">
+        <BrakePanel input={a.input} />
       </Sec>
       <Sec title="g-g diagram (estimate)">
         <GgChart a={a} />

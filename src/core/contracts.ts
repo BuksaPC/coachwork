@@ -283,6 +283,10 @@ export interface TireSpec {
   grip: number;
   pressurePsi: number;
   brakeDiscRadius: number;
+  /** Compound id, disc surface (plain/drilled/slotted/both) and caliper piston count; analysis and export read them. */
+  compound?: string;
+  brakeDisc?: string;
+  brakePistons?: number;
 }
 
 export interface MaterialLook {

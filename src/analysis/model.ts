@@ -67,7 +67,7 @@ export function tyreCornering(a: AxleInput, fz: number, gripScale = 1): number {
   return KC * a.grip * gripScale * fz0 * Math.pow(fz / fz0, 1 - nC);
 }
 
-const downforce = (v: VehicleInput, speed: number) => {
+export const downforce = (v: VehicleInput, speed: number) => {
   const q = 0.5 * v.airDensity * speed * speed;
   return { f: q * v.clAFront, r: q * v.clARear };
 };
@@ -323,7 +323,7 @@ export function analyseHandling(v: VehicleInput, topSpeed: number, peakAccelG: n
 export const resistance = (v: VehicleInput, speed: number) => 0.5 * v.airDensity * v.cdA * speed * speed + v.rollingResistance * v.massKg * G;
 
 /** Maximum driving force (N) the driven tyres can transmit at longitudinal acceleration ax (m/s²) and speed. */
-function tractionLimit(v: VehicleInput, ax: number, speed: number): number {
+export function tractionLimit(v: VehicleInput, ax: number, speed: number): number {
   const d = downforce(v, speed);
   const L = v.wheelbase;
   const dyn = (v.massKg * ax * v.cogHeight) / L; // longitudinal weight transfer to the rear
@@ -428,7 +428,7 @@ export function analysePerformance(v: VehicleInput): Performance {
 }
 
 /** Deceleration (m/s²) at a given speed, and which limit applies. */
-function brakeState(v: VehicleInput, speed: number) {
+export function brakeState(v: VehicleInput, speed: number) {
   const L = v.wheelbase;
   const d = downforce(v, speed);
   const rWheel = (v.front.tyreRadius + v.rear.tyreRadius) / 2;

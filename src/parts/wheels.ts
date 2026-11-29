@@ -8,6 +8,7 @@ import type { CarDesign, Values } from '../core/design';
 import type { MeshData, Vec3 } from '../core/mesh';
 import { resolveParams, type ParamDef } from '../core/params';
 import { tireDims, WHEEL_SIZE_IDS, type TireDims } from '../core/wheels';
+import { TYRE_COMPOUNDS, compoundOf } from '../core/tyre-compounds';
 import {
   MB, RAD, add, applyMat, bar, clamp, extrude, lathe, lerp, mBasis, mul, sectorPoly, smooth, sweep, rectSection, tube,
   type P2, type V3
@@ -31,7 +32,7 @@ export const wheelParamDefs: ParamDef[] = [
   ...sizeDefs('front', { rim: 17, w: 225, asp: 45, rw: 8 }),
   ...sizeDefs('rear', { rim: 17, w: 225, asp: 45, rw: 8 }),
   { id: 'tire.type', label: 'Tyre type', group: 'Tyres', kind: 'choice', default: 'road', options: opt(['road', 'Road'], ['sport', 'Sport'], ['slick', 'Slick'], ['allterrain', 'All-terrain'], ['offroad', 'Off-road mud']) },
-  { id: 'tire.compound', label: 'Compound', group: 'Tyres', kind: 'choice', default: 'standard', help: 'Sets tyre grip in the simulation.', options: opt(['eco', 'Eco / low rolling resistance'], ['standard', 'Standard'], ['sport', 'Sport'], ['semislick', 'Semi-slick'], ['slick', 'Racing slick']) },
+  { id: 'tire.compound', label: 'Compound', group: 'Tyres', kind: 'choice', default: 'standard', help: 'Sets tyre grip, load sensitivity and rolling resistance in the analysis and the BeamNG tyre. Details under the Wheels settings.', options: TYRE_COMPOUNDS.map((c) => ({ value: c.id, label: c.label })) },
   { id: 'tire.pressure', label: 'Pressure', group: 'Tyres', kind: 'number', min: 10, max: 70, step: 1, default: 32, unit: 'psi', softMin: 22, softMax: 45 },
   { id: 'tire.whitewall', label: 'White wall', group: 'Tyres', kind: 'boolean', default: false },
   { id: 'rim.style', label: 'Rim style', group: 'Rims', kind: 'choice', default: 'fivespoke', options: opt(['fivespoke', '5-spoke'], ['multispoke', 'Multi-spoke'], ['split', 'Split-spoke'], ['mesh', 'Mesh / cross-lace'], ['turbine', 'Turbine / aero disc'], ['steelie', 'Steel wheel with holes'], ['steel_hubcap', '1970s steel + chrome hubcap'], ['dished', 'Deep-dish'], ['monoblock', 'Monoblock racing'], ['wire', 'Wire wheel']) },
@@ -43,12 +44,11 @@ export const wheelParamDefs: ParamDef[] = [
   { id: 'rim.lip', label: 'Lip height', group: 'Rims', kind: 'number', min: 0, max: 0.035, step: 0.001, default: 0.004, unit: 'mm', displayScale: 1000 },
   { id: 'rim.centerCap', label: 'Centre cap', group: 'Rims', kind: 'boolean', default: true },
   { id: 'rim.lugs', label: 'Lug nuts', group: 'Rims', kind: 'number', min: 3, max: 8, step: 1, default: 5 },
-  { id: 'brake.disc', label: 'Brake disc', group: 'Brakes (visual)', kind: 'choice', default: 'plain', options: opt(['plain', 'Plain'], ['drilled', 'Cross-drilled'], ['slotted', 'Slotted'], ['both', 'Drilled and slotted']) },
-  { id: 'brake.pistons', label: 'Caliper pistons', group: 'Brakes (visual)', kind: 'number', min: 1, max: 8, step: 1, default: 4 },
-  { id: 'brake.caliperAngle', label: 'Caliper position', group: 'Brakes (visual)', kind: 'number', min: -180, max: 180, step: 5, default: 30, unit: '°', help: 'Angle from the rear horizontal, positive = up.' }
+  { id: 'brake.disc', label: 'Disc surface', group: 'Brakes (look and analysis)', kind: 'choice', help: 'Drilled and slotted discs shed heat and gas better (analysis, and the exported venting coefficient).', default: 'plain', options: opt(['plain', 'Plain'], ['drilled', 'Cross-drilled'], ['slotted', 'Slotted'], ['both', 'Drilled and slotted']) },
+  { id: 'brake.pistons', label: 'Caliper pistons', group: 'Brakes (look and analysis)', kind: 'number', min: 1, max: 8, step: 1, default: 4, help: 'Analysis uses 1, 2, 4 or 6 (nearest). More pistons: more even pad pressure and pad area.' },
+  { id: 'brake.caliperAngle', label: 'Caliper position', group: 'Brakes (look and analysis)', kind: 'number', min: -180, max: 180, step: 5, default: 30, unit: '°', help: 'Angle from the rear horizontal, positive = up.' }
 ];
 
-const COMPOUND_GRIP: Record<string, number> = { eco: 0.9, standard: 1, sport: 1.12, semislick: 1.25, slick: 1.4 };
 const TYPE_GRIP: Record<string, number> = { road: 1, sport: 1.03, slick: 1, allterrain: 0.92, offroad: 0.85 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -432,7 +432,7 @@ export function buildWheels(design: CarDesign, layout: CarLayout): WheelBuild {
   const nm = (id: string) => v[id] as number;
   const specs: Record<'front' | 'rear', TireSpec> = {} as never;
   const meshes: MeshData[] = [];
-  const grip = (COMPOUND_GRIP[str('tire.compound')] ?? 1) * (TYPE_GRIP[str('tire.type')] ?? 1);
+  const grip = compoundOf(str('tire.compound')).grip * (TYPE_GRIP[str('tire.type')] ?? 1);
   const finish = str('rim.finish') as 'rim' | 'trim_chrome' | 'trim_black' | 'carbon';
   for (const axle of ['front', 'rear'] as const) {
     const dims = tireDims(v, axle);
@@ -451,7 +451,7 @@ export function buildWheels(design: CarDesign, layout: CarLayout): WheelBuild {
     const rimGeo = buildRim(rimOpts, finish);
     const zd = clamp(rimGeo.zFace - 0.075, -dims.rimWidth / 2 + 0.045, dims.rimWidth / 2 - 0.05);
     const { disc, dR } = buildDisc(dims.rimRadius, rimGeo.hubR, zd, str('brake.disc'));
-    specs[axle] = { radius: dims.radius, rimRadius: dims.rimRadius, width: dims.width, grip, pressurePsi: nm('tire.pressure'), brakeDiscRadius: dR };
+    specs[axle] = { radius: dims.radius, rimRadius: dims.rimRadius, width: dims.width, grip, pressurePsi: nm('tire.pressure'), brakeDiscRadius: dR, compound: str('tire.compound'), brakeDisc: str('brake.disc'), brakePistons: nm('brake.pistons') };
     const corners = axle === 'front' ? (['FL', 'FR'] as const) : (['RL', 'RR'] as const);
     for (const corner of corners) {
       const left = corner[1] === 'L';

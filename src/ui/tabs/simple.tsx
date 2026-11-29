@@ -8,6 +8,7 @@ import { bodyParamDefs, ERA_DEFS, applyEraStyle, eraOf } from '../../body';
 import { RealismBadge } from '../components/RealismBadge';
 import type { BeamNGVehicle } from '../../core/contracts';
 import { interiorParamDefs, wheelParamDefs, WHEEL_ERA_PRESETS } from '../../parts';
+import { CompoundNotes } from '../components/CompoundNotes';
 import { ValuesPanel } from '../components/ValuesPanel';
 import { SuspensionSection, nonSuspensionDefs } from '../components/SuspensionPanel';
 import { buildStore } from '../state/app';
@@ -30,7 +31,7 @@ export function BodyTab() {
 }
 export const WheelsTab = () => <div class="stack"><div class="row-actions wrap" aria-label="Wheel era presets">
   {WHEEL_ERA_PRESETS.map((p) => <button class="btn" key={p.id} onClick={() => designStore.update((d) => ({ ...d, wheels: { ...d.wheels, ...p.values } }))}>{p.label}</button>)}
-  </div><ValuesPanel essentials={['rim.style', 'front.rimDiameterIn', 'front.tireWidthMm', 'front.aspect']} defs={wheelParamDefs} target={{ kind: 'wheels' }} id="wheels-params" empty="The parts module does not define wheel parameters yet." /></div>;
+  </div><ValuesPanel essentials={['rim.style', 'front.rimDiameterIn', 'front.tireWidthMm', 'front.aspect']} defs={wheelParamDefs} target={{ kind: 'wheels' }} id="wheels-params" empty="The parts module does not define wheel parameters yet." /><CompoundNotes /></div>;
 export const InteriorTab = () => <ValuesPanel defs={interiorParamDefs} target={{ kind: 'interior' }} id="interior-params" empty="The parts module does not define interior parameters yet." />;
 export { PaintTab } from './PaintTab';
 
