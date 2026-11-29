@@ -35,7 +35,7 @@ export function TrimBar() {
           class="trim-select"
           aria-label="Trim"
           data-testid="trim-select"
-          title="Trim being edited. Edits to engine, drivetrain, chassis, wheels, interior, quality and fixtures apply to this trim only."
+          title="Trim being edited. Edits to engine, drivetrain, chassis, wheels, interior and fixtures apply to this trim only."
           value={active}
           onChange={(e) => raw$((d) => setActiveTrim(d, (e.target as HTMLSelectElement).value))}
         >
@@ -59,7 +59,7 @@ export function TrimBar() {
   );
 }
 
-const TAB_SECTION: Partial<Record<TabId, TrimSection>> = { wheels: 'wheels', chassis: 'chassis', engine: 'engine', drivetrain: 'drivetrain', interior: 'interior', fixtures: 'fixtures', summary: 'quality' };
+const TAB_SECTION: Partial<Record<TabId, TrimSection>> = { wheels: 'wheels', chassis: 'chassis', engine: 'engine', drivetrain: 'drivetrain', interior: 'interior', fixtures: 'fixtures' };
 
 /** Shown above a tab while a non-base trim is active: whether this section is overridden, with a reset-to-base action. */
 export function TrimNotice({ tab }: { tab: TabId }) {

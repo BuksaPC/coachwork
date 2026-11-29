@@ -1,6 +1,6 @@
 /**
  * Trims within a model. The top-level design fields are the base trim; every other trim is a patch of overrides on the
- * base (a subset of engine, drivetrain, chassis, wheels, interior, quality, fixtures). The body is always shared. A
+ * base (a subset of engine, drivetrain, chassis, wheels, interior, fixtures). The body is always shared. A
  * design without `trims` is a model with one implicit trim and loads and builds unchanged.
  *
  * The editor works on the *resolved* design of the active trim (resolveTrim); edits made to it are folded back into
@@ -9,10 +9,10 @@
 import type { CarDesign, Trim, TrimOverrides, Values } from './design';
 
 export const BASE_TRIM = 'base';
-export type TrimSection = 'engine' | 'drivetrain' | 'chassis' | 'wheels' | 'interior' | 'quality' | 'fixtures';
-export const TRIM_SECTIONS: TrimSection[] = ['engine', 'drivetrain', 'chassis', 'wheels', 'interior', 'quality', 'fixtures'];
-export const TRIM_SECTION_LABEL: Record<TrimSection, string> = { engine: 'Engine', drivetrain: 'Drivetrain', chassis: 'Chassis', wheels: 'Wheels & tyres', interior: 'Interior', quality: 'Quality', fixtures: 'Fixtures' };
-const VALUE_KEYS = ['drivetrain', 'chassis', 'wheels', 'interior', 'quality'] as const;
+export type TrimSection = 'engine' | 'drivetrain' | 'chassis' | 'wheels' | 'interior' | 'fixtures';
+export const TRIM_SECTIONS: TrimSection[] = ['engine', 'drivetrain', 'chassis', 'wheels', 'interior', 'fixtures'];
+export const TRIM_SECTION_LABEL: Record<TrimSection, string> = { engine: 'Engine', drivetrain: 'Drivetrain', chassis: 'Chassis', wheels: 'Wheels & tyres', interior: 'Interior', fixtures: 'Fixtures' };
+const VALUE_KEYS = ['drivetrain', 'chassis', 'wheels', 'interior'] as const;
 
 export interface TrimInfo { id: string; name: string }
 
@@ -42,11 +42,6 @@ export function resolveTrim(d: CarDesign, id: string = activeTrimId(d)): CarDesi
   if (o.chassis) out.chassis = { ...d.chassis, ...o.chassis };
   if (o.wheels) out.wheels = { ...d.wheels, ...o.wheels };
   if (o.interior) out.interior = { ...d.interior, ...o.interior };
-  if (o.quality) {
-    const q = { ...(d.quality ?? {}), ...o.quality };
-    if (Object.keys(q).length) out.quality = q;
-    else delete out.quality;
-  }
   if (o.fixtures) out.fixtures = o.fixtures;
   if (!out.engines.some((e) => e.id === out.activeEngine)) out.activeEngine = out.engines[0].id;
   return out;
@@ -87,8 +82,6 @@ export function foldEdit(raw: CarDesign, eff: CarDesign, next: CarDesign): CarDe
   const id = activeTrimId(raw);
   if (id === BASE_TRIM) return keepTrimFields(raw, next);
   const out: CarDesign = { ...keepTrimFields(raw, next), engines: raw.engines, activeEngine: raw.activeEngine, drivetrain: raw.drivetrain, chassis: raw.chassis, wheels: raw.wheels, interior: raw.interior, fixtures: raw.fixtures };
-  if (raw.quality) out.quality = raw.quality;
-  else delete out.quality;
   const patch: TrimOverrides = {};
   if (next.engines !== eff.engines && !same(next.engines, eff.engines)) patch.engines = next.engines;
   if (next.activeEngine !== eff.activeEngine) patch.activeEngine = next.activeEngine;
@@ -99,8 +92,6 @@ export function foldEdit(raw: CarDesign, eff: CarDesign, next: CarDesign): CarDe
     if (n === e) continue;
     const diff: Record<string, unknown> = {};
     for (const key of Object.keys(n)) if (!same(n[key], e[key])) diff[key] = n[key];
-    // a quality slider set back to 0 is removed from the quality record, so record that as an explicit 0 override
-    if (k === 'quality') for (const key of Object.keys(e)) if (!(key in n)) diff[key] = 0;
     if (Object.keys(diff).length) (patch as Record<string, unknown>)[k] = diff;
   }
   if (!Object.keys(patch).length) return out;

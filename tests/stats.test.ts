@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildCar, createDefaultDesign, normalizeDesign } from '../src/core/pipeline';
 import type { CarDesign } from '../src/core/design';
 import { ENGINE_PRESETS } from '../src/engine';
-import { computeStats, normalizeQuality, qv } from '../src/stats';
+import { computeStats } from '../src/stats';
+import { resolveTrim } from '../src/core/trims';
 import { highway, wltp } from '../src/stats/cycles';
 
 const stats = (d: CarDesign) => {
@@ -71,38 +72,18 @@ describe('economy against real ballparks', () => {
   });
 });
 
-describe('quality sliders', () => {
-  it('default designs carry no quality and 0 equals absent', () => {
-    const d = createDefaultDesign('sedan');
-    expect(d.quality).toBeUndefined();
-    expect(normalizeDesign(JSON.parse(JSON.stringify(d))).quality).toBeUndefined();
-    expect(normalizeDesign({ ...JSON.parse(JSON.stringify(d)), quality: { body: 0, engine: 99, bogus: 3 } }).quality).toEqual({ engine: 15 });
-    expect(normalizeQuality({ body: -40 })).toEqual({ body: -15 });
-    expect(qv(undefined, 'body')).toBe(0);
-  });
-  it('do not change the built car or its export, only the stats', () => {
-    const a = buildCar(design('sedan'), { quality: 'preview' });
-    const b = buildCar(design('sedan', (d) => { d.quality = { body: 15, engine: -10 }; }), { quality: 'preview' });
-    expect(b.vehicle.massKg).toBe(a.vehicle.massKg);
-    expect(Object.keys(b.vehicle.files)).toEqual(Object.keys(a.vehicle.files));
-    for (const k of Object.keys(a.vehicle.files)) expect(b.vehicle.files[k]).toBe(a.vehicle.files[k]);
-    const base = computeStats(a as never);
-    const zero = computeStats(buildCar(design('sedan', (d) => { d.quality = {}; }), { quality: 'preview' }) as never);
-    expect(zero.cost.price).toBe(base.cost.price);
-    expect(zero.ratings.map((r) => r.value)).toEqual(base.ratings.map((r) => r.value));
-  });
-  it('trade cost and engineering time against reliability', () => {
-    const lo = stats(design('sedan', (d) => { d.quality = { engine: -15, drivetrain: -15, body: -15 }; })).s;
-    const mid = stats(design('sedan')).s;
-    const hi = stats(design('sedan', (d) => { d.quality = { engine: 15, drivetrain: 15, body: 15 }; })).s;
-    expect(hi.cost.sections.engine.total).toBeGreaterThan(mid.cost.sections.engine.total * 1.3);
-    expect(lo.cost.sections.engine.total).toBeLessThan(mid.cost.sections.engine.total * 0.75);
-    expect(hi.cost.engineeringHours).toBeGreaterThan(mid.cost.engineeringHours);
-    expect(lo.cost.engineeringHours).toBeLessThan(mid.cost.engineeringHours);
-    expect(hi.cost.price).toBeGreaterThan(mid.cost.price);
-    expect(rating(hi, 'reliability')).toBeGreaterThan(rating(mid, 'reliability'));
-    expect(rating(lo, 'reliability')).toBeLessThan(rating(mid, 'reliability'));
-    expect(hi.economy.l100).toBeLessThan(mid.economy.l100);
+describe('legacy quality field', () => {
+  it('is dropped silently from old designs and trim overrides and stats still compute', () => {
+    const raw: any = { ...JSON.parse(JSON.stringify(createDefaultDesign('sedan'))), quality: { body: 5, engine: -10 } };
+    raw.trims = [{ id: 'sport', name: 'Sport', overrides: { quality: { engine: 15 }, wheels: {} } }];
+    raw.activeTrim = 'sport';
+    const d = normalizeDesign(raw);
+    expect((d as unknown as Record<string, unknown>).quality).toBeUndefined();
+    expect((d.trims?.[0].overrides as Record<string, unknown>).quality).toBeUndefined();
+    const out = computeStats(buildCar(resolveTrim(d), { quality: 'preview' }) as never);
+    expect(out.cost.price).toBeGreaterThan(0);
+    expect(out.ratings.length).toBeGreaterThan(0);
+    expect((out as unknown as Record<string, unknown>).quality).toBeUndefined();
   });
 });
 

@@ -1,8 +1,7 @@
 import { useMemo } from 'preact/hooks';
 import type { CarDesign } from '../../core/design';
 import { engineDetails } from '../../engine/sim';
-import { computeStats, formatHours, normalizeQuality, qv, QUALITY_MAX, QUALITY_MIN, SECTIONS, SECTION_LABEL, type CarStats, type Rating, type Section, type StatsCar } from '../../stats';
-import { designStore } from '../state/app';
+import { computeStats, formatHours, SECTIONS, SECTION_LABEL, type CarStats, type Rating, type StatsCar } from '../../stats';
 import type { Analysis } from '../../analysis/types';
 
 const round100 = (n: number) => Math.round(n / 100) * 100;
@@ -12,8 +11,7 @@ const usd = (n: number) => {
 };
 const tip = (r: Rating) =>
   `${r.label} ${r.value}/100: weighted mean of these inputs\n` +
-  r.components.map((c) => `- ${c.label}: ${c.value} (${Math.round(c.score * 100)}%, weight ${c.weight})`).join('\n') +
-  (r.qualityDelta ? `\nQuality sliders: ${r.qualityDelta > 0 ? '+' : ''}${r.qualityDelta.toFixed(1)} pts` : '');
+  r.components.map((c) => `- ${c.label}: ${c.value} (${Math.round(c.score * 100)}%, weight ${c.weight})`).join('\n');
 
 export function useStats(car: StatsCar | null, a: Analysis | null, design: CarDesign): CarStats | null {
   const variant = design.engines.find((v) => v.id === design.activeEngine) ?? design.engines[0];
@@ -34,19 +32,9 @@ export function useStats(car: StatsCar | null, a: Analysis | null, design: CarDe
   }, [car, a, emissions]);
 }
 
-function withQuality(d: CarDesign, q: Record<string, number>): CarDesign {
-  const next = normalizeQuality(q);
-  const out = { ...d };
-  if (Object.keys(next).length) out.quality = next;
-  else delete out.quality;
-  return out;
-}
-
 export function StatsPanel({ stats, design }: { stats: CarStats; design: CarDesign }) {
   const e = stats.economy,
     c = stats.cost;
-  const hasQ = SECTIONS.some((s) => qv(design.quality, s) !== 0);
-  const set = (s: Section, v: number) => designStore.update((d) => withQuality(d, { ...d.quality, [s]: v }), `quality.${s}`);
   return (
     <div class="summary-grid stats-panel" data-testid="stats-panel">
       <div>
@@ -84,22 +72,6 @@ export function StatsPanel({ stats, design }: { stats: CarStats; design: CarDesi
             <tr><th scope="row">Cost by section</th><td class="cost-sections">{SECTIONS.map((s) => <span key={s}>{SECTION_LABEL[s]} <b class="mono">{usd(c.sections[s].total)}</b></span>)}</td></tr>
           </tbody>
         </table>
-      </div>
-      <div>
-        <h3 class="sub">Quality {hasQ && <button class="btn" onClick={() => designStore.update((d) => withQuality(d, {}))}>Reset</button>}</h3>
-        <div class="quality" data-testid="quality-sliders">
-          {SECTIONS.map((s) => {
-            const v = qv(design.quality, s);
-            return (
-              <label key={s} title={`${SECTION_LABEL[s]} quality ${v > 0 ? '+' : ''}${v}: cost x${Math.exp(0.022 * v).toFixed(2)}, engineering time x${Math.exp(0.035 * v).toFixed(2)}. Higher quality raises reliability and nudges comfort and performance; lower saves money and time. Section cost ${usd(c.sections[s].total)}.`}>
-                <span>{SECTION_LABEL[s]}</span>
-                <input type="range" min={QUALITY_MIN} max={QUALITY_MAX} step={1} value={v} data-testid={`quality-${s}`} onInput={(ev) => set(s, Number((ev.target as HTMLInputElement).value))} />
-                <span class="mono qval">{v > 0 ? '+' : ''}{v}</span>
-              </label>
-            );
-          })}
-        </div>
-        <p class="muted">Trades cost and engineering time against reliability and small comfort and performance effects. 0 leaves the design unchanged.</p>
       </div>
     </div>
   );

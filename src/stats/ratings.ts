@@ -7,7 +7,6 @@ import type { CarDesign } from '../core/design';
 import type { Analysis } from '../analysis/types';
 import type { CostResult } from './cost';
 import type { Economy } from './fuel';
-import { qv, RELIABILITY_PER_STEP, RELIABILITY_WEIGHT, SECTIONS, type Quality } from './quality';
 
 export const RATING_IDS = ['drivability', 'sportiness', 'comfort', 'prestige', 'safety', 'practicality', 'utility', 'offroad', 'reliability', 'economy', 'environmental'] as const;
 export type RatingId = (typeof RATING_IDS)[number];
@@ -25,8 +24,6 @@ export interface Rating {
   label: string;
   value: number;
   components: Component[];
-  /** Points added by the quality sliders (already inside value). */
-  qualityDelta: number;
 }
 
 export interface RatingInput {
@@ -42,7 +39,6 @@ export interface RatingInput {
   doors: number;
   economy: Economy;
   cost: CostResult;
-  quality?: Quality;
   /** Engine emissions index (1 = untreated petrol, lower is cleaner), when known. */
   emissionsIndex?: number;
 }
@@ -77,7 +73,6 @@ export function rate(i: RatingInput): Rating[] {
   const { a, spec: e, layout: L, chassis: ch, drivetrain: dt, interior: ix } = i;
   const h = a.handling, p = a.performance;
   const ev = !!e.electric;
-  const q = (s: (typeof SECTIONS)[number]) => qv(i.quality, s);
   const drive = a.input.drive;
   const gb = ev ? 'ev' : str(dt['gearbox.type'], 'manual');
   const lowRange = dt['transfer.lowRange'] === true;
@@ -210,21 +205,10 @@ export function rate(i: RatingInput): Rating[] {
     ]
   };
 
-  // Small effects of the quality sliders, in rating points.
-  const qd: Partial<Record<RatingId, number>> = {
-    comfort: 0.2 * q('suspension') + 0.2 * q('interior') + 0.1 * q('body'),
-    sportiness: 0.2 * q('engine') + 0.15 * q('suspension') + 0.1 * q('drivetrain') + 0.05 * q('chassis'),
-    prestige: 0.3 * q('interior') + 0.2 * q('body') + 0.15 * q('engine') + 0.1 * q('fixtures'),
-    safety: 0.3 * q('body') + 0.3 * q('chassis') + 0.1 * q('suspension'),
-    drivability: 0.15 * q('drivetrain') + 0.15 * q('chassis'),
-    reliability: SECTIONS.reduce((t, s) => t + RELIABILITY_PER_STEP * RELIABILITY_WEIGHT[s] * q(s) * 3.3, 0),
-    practicality: 0.1 * q('interior')
-  };
   return RATING_IDS.map((id) => {
     const cs = comps[id];
     const w = cs.reduce((t, c) => t + c.weight, 0);
     const base = (100 * cs.reduce((t, c) => t + c.weight * c.score, 0)) / w;
-    const d = qd[id] ?? 0;
-    return { id, label: LABELS[id], value: Math.round(Math.min(100, Math.max(0, base + d))), components: cs, qualityDelta: d };
+    return { id, label: LABELS[id], value: Math.round(Math.min(100, Math.max(0, base))), components: cs };
   });
 }

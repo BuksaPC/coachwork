@@ -2,7 +2,7 @@
 
 A design (model) can hold several named trims (Base / Sport / Luxury). The body, paint and panels are shared. The top-level
 design fields are the **base trim**; each other trim (`design.trims`) stores only **overrides**: `engines`/`activeEngine`,
-and changed keys of `drivetrain`, `chassis`, `wheels`, `interior`, `quality`, plus a whole `fixtures` list. A design without
+and changed keys of `drivetrain`, `chassis`, `wheels`, `interior`, plus a whole `fixtures` list. A design without
 `trims` is a model with one implicit trim and loads, builds and exports exactly as before. Code: `src/core/trims.ts`.
 
 - The editor works on the active trim's resolved design (`design.activeTrim`, `resolveTrim`). `DesignStore.commit` folds any
@@ -33,6 +33,6 @@ Shared (no variable), so a trim's .pc cannot change them and BeamNG uses the bas
 - drivetrain: gearbox type, number of gears, drive layout, engine orientation, AWD system, differential types, clutch/converter/
   shift-time/friction settings, low range
 - wheels: rim style and finish, widths, diameters, aspect ratios, brake disc/caliper look
-- the interior and fixture lists (geometry), quality sliders (analysis only everywhere)
+- the interior and fixture lists (geometry)
 If a trim changes a suspension or driveline type, the variables of that axle or driveline are left at the base too.
 The trim banner shows "Affects analysis only; BeamNG uses the base" when the active trim overrides such a key.

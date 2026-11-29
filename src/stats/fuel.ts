@@ -64,10 +64,6 @@ export interface Economy {
 
 export interface EconomyOptions {
   tankL: number;
-  /** Multiplier on fuel energy (engine quality), 1 = unchanged. */
-  fuelFactor?: number;
-  /** Multiplier on driveline efficiency losses (drivetrain quality), 1 = unchanged. */
-  lossFactor?: number;
 }
 
 /** Brake efficiency at an operating point from the Willans line: friction, pumping and indicated efficiency. */
@@ -94,7 +90,6 @@ function runCycle(v: VehicleInput, spec: EngineSpec, cycle: Cycle, o: EconomyOpt
   const ev = !!spec.electric;
   const r = v.drive === 'FWD' ? v.front.tyreRadius : v.rear.tyreRadius;
   const mass = v.massKg + TEST_PAYLOAD_KG;
-  const loss = o.lossFactor ?? 1;
   const nGear = v.gearRatios.length;
   const span = Math.max(1, v.redlineRpm - v.idleRpm);
   const nUp = v.idleRpm + 0.2 * span;
@@ -130,7 +125,7 @@ function runCycle(v: VehicleInput, spec: EngineSpec, cycle: Cycle, o: EconomyOpt
     }
     const m = effectiveMass(v, dl, ratio, vel > 0.3 ? 1 : 0.3) + TEST_PAYLOAD_KG;
     const wheelW = (m * acc + resist) * vel;
-    const eff = 1 - (1 - (dl.gearEff[gear] ?? v.driveEfficiency)) * loss;
+    const eff = 1 - (1 - (dl.gearEff[gear] ?? v.driveEfficiency));
     if (ev) {
       const e = spec.electric!;
       const aux = 450; // HVAC fan, pumps, 12 V
@@ -165,9 +160,9 @@ export function simulateEconomy(v: VehicleInput, spec: EngineSpec, o: EconomyOpt
   const one = (c: Cycle): CycleResult => {
     const r = runCycle(v, spec, c, o);
     const km = r.metres / 1000;
-    const fuelFactor = (o.fuelFactor ?? 1) * (c.coldStart ? COLD_START : 1);
+    const fuelFactor = c.coldStart ? COLD_START : 1;
     const l100 = ev ? 0 : (r.fuelJ * fuelFactor) / (f.lhv * 1e6) / f.density / km * 100;
-    const kwh100 = ev ? (r.electricJ * (o.fuelFactor ?? 1)) / 3.6e6 / CHARGE_EFF / km * 100 : 0;
+    const kwh100 = ev ? r.electricJ / 3.6e6 / CHARGE_EFF / km * 100 : 0;
     return { id: c.id, label: c.label, distanceKm: km, avgKmh: (km / r.seconds) * 3600, maxKmh: r.maxV * 3.6, l100, kwh100, avgRpm: r.moving ? r.rpmSum / r.moving : 0 };
   };
   const w = one(wltp()), h = one(highway());
