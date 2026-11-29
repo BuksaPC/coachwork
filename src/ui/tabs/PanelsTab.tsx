@@ -38,7 +38,7 @@ export function PanelsTab() {
   return (
     <div class="stack" data-testid="panels-tab">
       <h3 class="sub">Panels ({rows.length})</h3>
-      <p class="muted">Part and side (C centre, L left, R right). The Hinge menu sets how the panel opens: front, rear or top edge, gullwing or scissor; none keeps it fixed.</p>
+      <p class="muted">Each row shows the part and its side. The Hinge menu sets how the panel opens: front, rear or top edge, gullwing or scissor; none keeps it fixed.</p>
       {rows.length === 0 && <div class="empty">No fitted panels. Restore a removed panel below, or add panel cuts in the body module.</div>}
       <ul class="list" data-testid="panel-list">
         {rows.map((r) => (

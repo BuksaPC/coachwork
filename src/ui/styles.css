@@ -612,3 +612,6 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .params-tools .search-wrap { flex: 1 1 200px; }
 .advanced-toggle { white-space: nowrap; }
 .list-main .muted { overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+/* Panels list: stack the id over its "kind · side" label so narrow panels don't wrap one letter per line. */
+[data-testid='panel-list'] .list-main { flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; flex: 1 1 auto; }
+[data-testid='panel-list'] .list-main .muted { overflow-wrap: anywhere; word-break: normal; white-space: normal; }
