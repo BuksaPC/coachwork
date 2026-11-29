@@ -80,7 +80,7 @@ export function SculptTab() {
         </section>
       )}
       <div class="param" hidden={mode === 'pillars' || mode === 'morph' || mode === 'lines'}>
-        <div class="param-head"><label class="param-label" for="br-r">Radius</label></div>
+        <div class="param-head"><label class="param-label" for="br-r">Radius (cm)</label></div>
         <div class="num">
           <input id="br-r" class="slider" type="range" min={0.04} max={1.2} step={0.01} value={b.radius} onInput={(e) => set({ radius: +(e.target as HTMLInputElement).value })} />
           <span class="numeric mono ro">{(b.radius * 100).toFixed(0)}</span><span class="unit mono">cm</span>
@@ -96,7 +96,7 @@ export function SculptTab() {
       <label class="check" hidden={mode === 'lines'}><input type="checkbox" checked={b.symmetric} onChange={(e) => set({ symmetric: (e.target as HTMLInputElement).checked })} /> Symmetry (mirror left and right)</label>
       {mode === 'brush' && <label class="check"><input type="checkbox" checked={b.invert} onChange={(e) => set({ invert: (e.target as HTMLInputElement).checked })} /> Invert (or hold Alt)</label>}
       <div class="row-actions" hidden={mode === 'pillars' || mode === 'morph' || mode === 'lines'}>
-        <button class="btn" disabled={sculptCount === 0} onClick={() => designStore.update((d) => ({ ...d, body: { ...d.body, sculpt: { topology: d.body.sculpt.topology, offsets: {} } } }))}>
+        <button class="btn" disabled={sculptCount === 0} title={sculptCount === 0 ? "Nothing to clear: sculpt the body first" : "Remove all sculpt offsets"} onClick={() => designStore.update((d) => ({ ...d, body: { ...d.body, sculpt: { topology: d.body.sculpt.topology, offsets: {} } } }))}>
           Clear sculpt
         </button>
         <span class="muted">{sculptCount ? `${sculptCount} edited points` : 'No sculpting yet'}</span>

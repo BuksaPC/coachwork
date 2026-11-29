@@ -135,7 +135,7 @@ export function ParamPanel({ defs: rawDefs, essentials, values, onChange, onEnd,
         <div class="params-tools">
           {defs.length >= searchFrom && (
             <div class="search-wrap">
-              <input class="search" type="search" placeholder="Search settings (e.g. redline, boost, bore)" aria-label="Filter parameters" value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
+              <input class="search" type="search" placeholder="Search settings" title="Filter by name, e.g. redline, boost or bore" aria-label="Filter parameters" value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
               {query.trim() && (
                 <span class="search-count" role="status">
                   {visible.length} match{visible.length === 1 ? '' : 'es'} in {groups.length} group{groups.length === 1 ? '' : 's'}

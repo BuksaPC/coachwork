@@ -162,7 +162,7 @@ export function FixturesTab() {
               return (
                 <button key={c.id} role="tab" aria-selected={c.id === catId} class={`cat-btn ${c.id === catId ? 'on' : ''}`} onClick={() => ui.patch({ fixtureCategory: c.id })} data-cat={c.id}>
                   <span class="cat-title">{c.label}</span>
-                  <span class="cat-sub">{c.exclusive && c.id !== 'front_lights' && c.id !== 'rear_lights' ? (inst[0] ? nameOf(inst[0]) : 'None') : inst.length ? `${inst.length} installed` : 'none'}</span>
+                  <span class="cat-sub">{c.exclusive && c.id !== 'front_lights' && c.id !== 'rear_lights' ? (inst[0] ? nameOf(inst[0]) : 'None') : inst.length ? `${inst.length} installed` : 'None'}</span>
                 </button>
               );
             })}

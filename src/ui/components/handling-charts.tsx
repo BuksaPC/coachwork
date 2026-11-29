@@ -104,7 +104,7 @@ export function LineChart({
         {regions && (
           <>
             <text class="region" x={L + 8} y={T + 14}>{regions.top}</text>
-            <text class="region" x={L + 8} y={H - B - 8}>{regions.bottom}</text>
+            <text class="region" x={L + 8} y={H - B - 16}>{regions.bottom}</text>
           </>
         )}
         {series.map((s, i) => (

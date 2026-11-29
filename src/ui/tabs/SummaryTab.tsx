@@ -84,7 +84,7 @@ export function SummaryTab() {
       </div>
       <div class="no-print row" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
         <button class="btn primary" onClick={() => window.print()} data-testid="summary-print">Print / save as PDF</button>
-        <button class="btn" disabled={!bytes} onClick={() => bytes && downloadBlob(bytes as BlobPart, `${meta.vehicleId}.png`, 'image/png')}>Download image</button>
+        <button class="btn" disabled={!bytes} title={bytes ? 'Save the spec sheet as a PNG image' : 'Render a preview first, then download the image'} onClick={() => bytes && downloadBlob(bytes as BlobPart, `${meta.vehicleId}.png`, 'image/png')}>Download image</button>
         <button class="btn" onClick={() => void copy()}>Copy spec sheet</button>
       </div>
 

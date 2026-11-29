@@ -97,7 +97,7 @@ export function EngineTab() {
           ))}
         </select>
         <button class="btn" onClick={dup}>Duplicate</button>
-        <button class="btn danger" disabled={design.engines.length < 2} onClick={del}>Delete</button>
+        <button class="btn danger" disabled={design.engines.length < 2} title={design.engines.length < 2 ? 'Add a second engine to delete this one' : 'Delete this engine'} onClick={del}>Delete</button>
       </div>
       <label class="field">
         <span>Name</span>

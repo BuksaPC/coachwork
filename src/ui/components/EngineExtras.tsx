@@ -49,20 +49,20 @@ export function EnginePreview({ values }: { values: Record<string, string | numb
       return buildEngineMeshes(values).filter((m) => m.positions.length > 0).map((m) => meshBounds([m]));
     } catch { return []; }
   }, [values]);
-  if (boxes.length === 0) return null;
+  if (boxes.length === 0) return <div class="engine-preview engine-preview-empty" data-testid="engine-preview-empty">No engine outline yet. Set the bore, stroke and cylinders to draw the top and side views.</div>;
   const all = meshBounds(buildEngineMeshes(values));
   const dx = all.max[0] - all.min[0], dy = all.max[1] - all.min[1], dz = all.max[2] - all.min[2];
-  const W = 400, H = 150, pad = 8;
+  const W = 400, H = 180, pad = 10;
   // left: top view (x across, y along the crank); right: side view (y along, z up)
   const s = Math.min((W / 2 - 2 * pad) / Math.max(dx, 1e-3), (H - 2 * pad) / Math.max(dy, 1e-3), (W / 2 - 2 * pad) / Math.max(dy, 1e-3), (H - 2 * pad) / Math.max(dz, 1e-3));
-  const top = (b: ReturnType<typeof meshBounds>) => ({ x: pad + (b.min[0] - all.min[0]) * s, y: pad + (b.min[1] - all.min[1]) * s, w: (b.max[0] - b.min[0]) * s, h: (b.max[1] - b.min[1]) * s });
-  const side = (b: ReturnType<typeof meshBounds>) => ({ x: W / 2 + pad + (b.min[1] - all.min[1]) * s, y: H - pad - (b.max[2] - all.min[2]) * s, w: (b.max[1] - b.min[1]) * s, h: (b.max[2] - b.min[2]) * s });
+  const top = (b: ReturnType<typeof meshBounds>) => ({ x: pad + (b.min[0] - all.min[0]) * s, y: pad + (b.min[1] - all.min[1]) * s, width: (b.max[0] - b.min[0]) * s, height: (b.max[1] - b.min[1]) * s });
+  const side = (b: ReturnType<typeof meshBounds>) => ({ x: W / 2 + pad + (b.min[1] - all.min[1]) * s, y: H - pad - (b.max[2] - all.min[2]) * s, width: (b.max[1] - b.min[1]) * s, height: (b.max[2] - b.min[2]) * s });
   return (
     <svg class="engine-preview" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Engine preview: ${(dy * 1000).toFixed(0)} mm long, ${(dx * 1000).toFixed(0)} mm wide, ${(dz * 1000).toFixed(0)} mm tall`} data-testid="engine-preview">
       {boxes.map((b, i) => <rect key={`t${i}`} {...top(b)} fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.6" />)}
       {boxes.map((b, i) => <rect key={`s${i}`} {...side(b)} fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.6" />)}
-      <text x={pad} y={H - 1} font-size="8" fill="currentColor" opacity="0.7">top view</text>
-      <text x={W / 2 + pad} y={H - 1} font-size="8" fill="currentColor" opacity="0.7">side view: {(dy * 1000).toFixed(0)} x {(dz * 1000).toFixed(0)} mm</text>
+      <text x={pad} y={H - 4} font-size="13" fill="currentColor" opacity="0.85">Top view</text>
+      <text x={W / 2 + pad} y={H - 4} font-size="13" fill="currentColor" opacity="0.85">Side view: {(dy * 1000).toFixed(0)} × {(dz * 1000).toFixed(0)} mm</text>
     </svg>
   );
 }
