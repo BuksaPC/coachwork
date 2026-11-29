@@ -3,6 +3,7 @@
  * The projects are disjoint and exhaustive; plain "vitest run" always runs all projects.
  */
 export const FAST_TEST_FILES = [
+  'tests/photo-mode.test.ts',
   'tests/reference-calibration.test.ts',
   'tests/blueprint-image-fidelity.test.ts',
   'tests/blueprint-defects.test.ts',

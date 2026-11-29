@@ -4,13 +4,15 @@ import { editSelection } from '../../body/select-morph';
 import type { BrushStroke } from '../../body';
 import type { Vec3 } from '../../core/mesh';
 import { setDropHost } from '../state/fixture-drag';
-import { builder, buildStore, designStore, notify, projectPoint, requestView, service, ui } from '../state/app';
+import { builder, buildStore, designStore, downloadBlob, notify, projectPoint, requestView, service, ui } from '../state/app';
 import { instanceOfMesh } from '../../parts/light-meshes';
 import { addHole, withHole } from '../state/design-ops';
 import { useStore } from '../state/store';
 import { SceneController, type ViewOptions } from './scene';
 import { ReferencePanel } from '../components/ReferencePanel';
 import { updateReference } from '../reference/reference';
+import { PhotoPanel } from './PhotoPanel';
+import { PHOTO_DEFAULTS, type PhotoSettings } from './photo';
 
 const VIEWS = [
   ['front34', '3/4'],
@@ -27,6 +29,9 @@ export function Viewport() {
   const car = useStore(buildStore, (s) => s.car);
   const st = useStore(ui);
   const design = useStore(designStore.state, (s) => s.design);
+  const [photo, setPhoto] = useState<PhotoSettings | null>(null);
+  const [photoStatus, setPhotoStatus] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   useEffect(() => {
     if (!host.current) return;
@@ -181,10 +186,58 @@ export function Viewport() {
     };
   }, [st.referenceAdjust]);
 
+  // Photo mode: the viewport covers the app, the editor scene is hidden, and the orbit view is restored on exit.
+  const enterPhoto = () => {
+    if (!sc.current || glError) return;
+    sc.current.enterPhoto();
+    setPhotoStatus('');
+    setPhoto({ ...PHOTO_DEFAULTS });
+  };
+  const exitPhoto = () => {
+    sc.current?.exitPhoto();
+    setPhoto(null);
+  };
+  useEffect(() => {
+    if (photo) sc.current?.applyPhoto(photo);
+  }, [photo]);
+  useEffect(() => {
+    if (!photo) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') exitPhoto(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  const savePhoto = async () => {
+    const s = sc.current;
+    if (!s || !photo || photoBusy) return;
+    setPhotoBusy(true);
+    setPhotoStatus('Rendering...');
+    try {
+      const out = await s.capturePhoto(photo.scale, photo.transparent);
+      downloadBlob(out.blob, `${design.meta.vehicleId}-photo-${out.width}x${out.height}.png`, 'image/png');
+      setPhotoStatus(`Saved ${out.width} x ${out.height} PNG${out.scale < photo.scale ? ` (reduced from ${photo.scale}x to fit the GPU limit)` : ''}`);
+    } catch (e) {
+      setPhotoStatus(`Render failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
   return (
-    <div class="viewport" data-testid="viewport">
+    <div class={photo ? 'viewport photo' : 'viewport'} data-testid="viewport">
       <div class="gl-host" ref={host} />
       {glError && <div class="gl-error">3D view unavailable: {glError}</div>}
+      {photo && (
+        <PhotoPanel
+          settings={photo}
+          status={photoStatus}
+          busy={photoBusy}
+          onChange={(patch) => { setPhoto((p) => (p ? { ...p, ...patch } : p)); }}
+          onView={(view) => { setPhoto((p) => (p ? { ...p, view } : p)); sc.current?.setView(view); }}
+          onSave={savePhoto}
+          onExit={exitPhoto}
+        />
+      )}
+      {!photo && <>
       <div class="vp-bar vp-views" role="toolbar" aria-label="Camera views">
         {VIEWS.map(([id, label]) => (
           <button key={id} onClick={() => requestView(id)}>
@@ -202,6 +255,7 @@ export function Viewport() {
         <Toggle k="grid" label="Grid" />
         <Toggle k="ortho" label="Ortho" />
         <Toggle k="referenceOpen" label="Reference" />
+        <button type="button" onClick={enterPhoto} title="Photo mode: hide the editor and render a PNG">Photo</button>
       </div>
       {st.referenceOpen && <ReferencePanel />}
       {st.tab === 'sculpt' && st.sculptMode === 'brush' && <div class="vp-hint">Drag on the body to sculpt (Alt inverts). Orbit with the right mouse button, or drag empty space.</div>}
@@ -214,6 +268,7 @@ export function Viewport() {
       {st.tab === 'fixtures' && <div class="vp-hint">{st.placeMode ? 'Click the body to place the selected fixture. ' : 'Drag a fixture across the body. '}Alt-drag moves freely in 3D · Gizmo handles offset, rotate or scale · Escape cancels · Right-drag orbits.</div>}
       {st.tab === 'panels' && st.holePlace && <div class="vp-hint">Click the body to place a {st.holePlace} hole.</div>}
       {st.tab === 'panels' && st.selection?.kind === 'hole' && !st.holePlace && <div class="vp-hint">Drag the highlighted hole outline to move it.</div>}
+      </>}
     </div>
   );
 }
@@ -406,6 +461,7 @@ function attachInteractions(scene: SceneController): () => void {
   window.addEventListener('keyup', keyHandler);
 
   const onDown = (e: PointerEvent) => {
+    if (scene.photo.active) return;
     last = lastSample = { x: e.clientX, y: e.clientY };
     lastAlt = e.altKey;
     moved = false;
