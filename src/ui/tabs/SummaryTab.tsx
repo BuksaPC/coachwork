@@ -9,6 +9,7 @@ import { AccelChart, BalanceChart, GgChart, RideTable, TractiveChart, Understeer
 import { KeyFigures, Stat, balanceWord, useAnalysis } from '../components/HandlingPanel';
 import { realismScore } from '../../core/proportions';
 import { specSheetText } from '../../analysis/spec-sheet';
+import { StatsPanel, useStats } from '../components/StatsPanel';
 
 const mm = (m: number) => `${Math.round(m * 1000)} mm`;
 
@@ -19,6 +20,7 @@ export function SummaryTab() {
   const buildRev = useStore(buildStore, (s) => s.rev);
   const fresh = car !== null && buildRev === rev;
   const a = useAnalysis(car);
+  const stats = useStats(car as never, a, design);
   const [img, setImg] = useState<string | null>(null);
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   useEffect(() => {
@@ -93,6 +95,8 @@ export function SummaryTab() {
         return <div data-testid="realism-summary"><h3 class="sub">Realism vs {r.classLabel}: {r.score} / 100</h3>
           {r.hints.length ? <ul>{r.hints.map((t) => <li key={t}>{t}</li>)}</ul> : <p>Proportions sit inside the typical range for this body class.</p>}</div>;
       })()}
+      {stats && <StatsPanel stats={stats} design={design} />}
+
       <BlueprintDefectBadge compact />
       <div class="summary-grid">
         <div>
