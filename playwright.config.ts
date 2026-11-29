@@ -1,5 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
+const url = process.env.COACHWORK_URL ?? 'http://127.0.0.1:5180';
+
 export default defineConfig({
   testDir: 'e2e',
   timeout: 90_000,
@@ -8,11 +10,11 @@ export default defineConfig({
   reporter: [['list']],
   outputDir: 'out/test-results',
   use: {
-    baseURL: 'http://127.0.0.1:5180',
+    baseURL: url,
     viewport: { width: 1440, height: 860 },
     acceptDownloads: true,
     launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }
   },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
-  webServer: { command: 'vite --host 127.0.0.1 --config e2e/vite.config.ts --configLoader runner', url: 'http://127.0.0.1:5180', reuseExistingServer: true, timeout: 60_000 }
+  webServer: process.env.COACHWORK_URL ? undefined : { command: 'vite --host 127.0.0.1 --config e2e/vite.config.ts --configLoader runner', url, reuseExistingServer: true, timeout: 60_000 }
 });

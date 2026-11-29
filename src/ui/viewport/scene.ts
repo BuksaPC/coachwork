@@ -15,6 +15,7 @@ import { materialLook } from '../../parts';
 import type { BuiltLite, PillarHandle } from '../build/types';
 import type { ReferenceImage } from '../../core/design';
 import { VIEW_AXES, viewOfDirection } from '../reference/reference';
+import { PHOTO_DIRS, PhotoStage, captureSize, fitDistance, focalToFov, type PhotoSettings, type PhotoView } from './photo';
 
 export interface ViewOptions {
   wireframe: boolean;
@@ -56,6 +57,9 @@ export class SceneController {
   readonly morph: MorphEditor;
   readonly lines: LineEditor;
   readonly fixtures: FixtureEditor;
+  /** Photo mode: hides the editor scene and dresses the backdrop, floor and lights. */
+  readonly photo: PhotoStage;
+  private photoView: { pos: THREE.Vector3; target: THREE.Vector3; fov: number } | null = null;
   /** Set by the viewport: rebuilds just the dragged fixture on the build worker and calls back with its blended meshes. */
   onRefine: ((fixture: import('../../core/design').FixtureInstance, delta: THREE.Matrix4) => void) | null = null;
   private morphPreview = false;
@@ -130,6 +134,7 @@ export class SceneController {
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: radialTexture([[0, 'rgba(0,0,0,0.75)'], [0.55, 'rgba(0,0,0,0.35)'], [1, 'rgba(0,0,0,0)']]), transparent: true, depthWrite: false }));
     this.shadow.position.z = 0.003;
     this.scene.add(this.shadow);
+    this.photo = new PhotoStage(this.scene, this.root, [key, fill, rim], this.shadow);
 
     this.cage.renderOrder = 10;
     this.cage.visible = false;
@@ -182,6 +187,7 @@ export class SceneController {
       if (this.dirty) {
         this.dirty = false;
         this.syncReferenceVisibility();
+        if (this.photo.active) this.photo.suppress();
         this.renderer.render(this.scene, this.camera);
       }
     };
@@ -202,6 +208,7 @@ export class SceneController {
 
   dispose() {
     cancelAnimationFrame(this.raf);
+    this.photo.dispose();
     this.ro.disconnect();
     this.morph.dispose();
     this.lines.dispose();
@@ -322,7 +329,7 @@ export class SceneController {
       sy = b.max[1] - b.min[1] || 4;
     this.shadow.scale.set(sx * 1.5, sy * 1.25, 1);
     this.shadow.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, 0.003);
-    if (!this.framed || first) {
+    if ((!this.framed || first) && !this.photo.active) {
       this.framed = true;
       this.setView('front34', true);
     }
@@ -525,6 +532,7 @@ export class SceneController {
       this.refreshMaterials();
     } else this.updateOverlay();
     this.shadow.visible = !o.engineView;
+    this.photo.suppress();
     this.dirty = true;
   }
 
@@ -701,7 +709,9 @@ export class SceneController {
       side: [1, 0, 0.12],
       front: [0, -1, 0.14],
       rear: [0, 1, 0.14],
-      top: [0, -0.02, 1]
+      top: [0, -0.02, 1],
+      rear34: [-0.72, 0.85, 0.42],
+      low: [0.8, -0.72, 0.06]
     };
     const d = new THREE.Vector3(...(dirs[preset] ?? dirs.front34)).normalize();
     const toPos = c.clone().addScaledVector(d, dist);
@@ -768,6 +778,86 @@ export class SceneController {
   }
 
   /** Narrow field of view at a large distance: same framing, parallel projection for tracing. */
+  // ---- photo mode -----------------------------------------------------------------------------------------------
+  /** Snapshots the camera and hides the editor scene. The orbit view is restored by exitPhoto. */
+  enterPhoto() {
+    this.tween = null;
+    this.photoView = { pos: this.camera.position.clone(), target: this.controls.target.clone(), fov: this.camera.fov };
+    this.photo.enter();
+    this.photoFrame('front34', true);
+    this.setOptions(this.opts);
+  }
+
+  exitPhoto() {
+    if (!this.photoView) return;
+    this.photo.exit();
+    this.tween = null;
+    this.camera.fov = this.photoView.fov;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(this.photoView.pos);
+    this.controls.target.copy(this.photoView.target);
+    this.photoView = null;
+    this.controls.update();
+    this.setOptions(this.opts);
+    this.dirty = true;
+  }
+
+  /** Bounding sphere of the car, used to fit every photo framing. */
+  private photoSphere(): { c: THREE.Vector3; r: number } {
+    const b = this.car?.body.bounds;
+    const min = b?.min ?? [-0.9, -2.2, 0];
+    const max = b?.max ?? [0.9, 2.2, 1.4];
+    const c = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+    const r = 0.5 * Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+    return { c, r };
+  }
+
+  /** Places the camera on a photo preset so the whole car fits the frame at the current focal length. */
+  photoFrame(view: PhotoView, instant = false) {
+    const { c, r } = this.photoSphere();
+    const d = new THREE.Vector3(...PHOTO_DIRS[view]).normalize();
+    const dist = fitDistance(r, this.camera.fov, this.camera.aspect);
+    this.startTween(c.clone().addScaledVector(d, dist), c, instant);
+  }
+
+  /** Lighting, backdrop, floor and focal length. A focal change re-fits the camera along its current direction. */
+  applyPhoto(s: PhotoSettings) {
+    if (!this.photoView) return;
+    this.photo.apply(s);
+    const fov = focalToFov(s.focalMm);
+    if (Math.abs(fov - this.camera.fov) > 1e-6) {
+      this.tween = null;
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+      const { c, r } = this.photoSphere();
+      const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+      this.controls.target.copy(c);
+      this.camera.position.copy(c).addScaledVector(dir, fitDistance(r, fov, this.camera.aspect));
+      this.controls.update();
+    }
+    this.dirty = true;
+  }
+
+  /** Renders the car alone at `scale` times the viewport and resolves with a PNG. The UI is DOM, so it is never captured. */
+  async capturePhoto(scale: number, transparent: boolean): Promise<{ blob: Blob; width: number; height: number; scale: number }> {
+    const size = captureSize(this.host.clientWidth, this.host.clientHeight, scale, this.renderer.capabilities.maxTextureSize);
+    const pixelRatio = this.renderer.getPixelRatio();
+    const restoreBackdrop = this.photo.captureOverride(transparent);
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(size.width, size.height, false);
+    this.camera.aspect = size.width / size.height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.render(this.scene, this.camera);
+    // toBlob snapshots the drawing buffer synchronously, so the restore below cannot change what is encoded.
+    const blob = await new Promise<Blob | null>((resolve) => this.renderer.domElement.toBlob(resolve, 'image/png'));
+    restoreBackdrop();
+    this.renderer.setPixelRatio(pixelRatio);
+    this.resize();
+    this.dirty = true;
+    if (!blob) throw new Error('The browser could not encode the image');
+    return { blob, width: size.width, height: size.height, scale: size.scale };
+  }
+
   setOrthographic(on: boolean) {
     const fov = on ? 1.5 : 32;
     if (Math.abs(this.camera.fov - fov) < 1e-6) return;
