@@ -239,7 +239,7 @@ export function exportDesign(d: CarDesign): CarDesign {
 const VARIABLE_KEYS: Record<'chassis' | 'drivetrain' | 'wheels', RegExp> = {
   chassis: /^(front|rear)\.(springRate|damperBump|damperRebound|camber|toe|caster|rideHeight|tirePressureDelta)$|^brakes\.(torque|bias)$|^tires\.(loadSensitivity|softness)$|^(esc|tcs)\./,
   drivetrain: /^gearbox\.(gear\d+|reverse|finalDrive|cvtLow|cvtHigh)$|^diff\.(front|rear|centre)\.(preload|powerLock|coastLock)$|^awd\.(rearSplit|coupling)$/,
-  wheels: /^tire\.(type|compound|pressure)$|^(front|rear)\.(tire|pressure)/
+  wheels: /^tire\.(type|compound|pressure)$/
 };
 
 /** Which axles/driveline a trim changes structurally, which makes that part's variables meaningless for the base jbeam. */
