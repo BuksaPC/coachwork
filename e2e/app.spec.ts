@@ -40,6 +40,7 @@ test('slider drags coalesce into one undo step', async ({ page }) => {
   await load(page);
   const slider = page.getByRole('slider', { name: 'Wheelbase' });
   const original = await slider.inputValue();
+  await slider.scrollIntoViewIfNeeded(); // the Body panel is long; drag where the slider is actually on screen
   const box = (await slider.boundingBox())!;
   await page.mouse.move(box.x + 5, box.y + box.height / 2);
   await page.mouse.down();
@@ -83,7 +84,7 @@ test('installing a fixture from the catalogue', async ({ page }) => {
   await expect(list).toHaveCount(1);
   await expect(page.getByTestId('fixture-editor')).toBeVisible();
   await page.screenshot({ path: 'out/screenshots/fixtures.png' });
-  await page.getByRole('button', { name: 'Duplicate' }).click();
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).click();
   await expect(list).toHaveCount(2);
   await page.getByRole('button', { name: 'Delete' }).click();
   await expect(list).toHaveCount(1);
