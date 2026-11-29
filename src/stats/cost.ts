@@ -201,3 +201,12 @@ export function costOf(i: CostInput): CostResult {
   const margin = 1.3 + 0.004 * Math.max(0, i.peakKw - 100) + carbon;
   return { sections, partsCost: parts, assembly, amortisation, unitCost, margin, price: unitCost * margin * 1.1, engineeringHours: hours, developmentMonths: hours / TEAM_HOURS_PER_MONTH };
 }
+
+/** Engineering effort for display: 850 hours, 12.4k hours, 1.1 M hours. */
+export function formatHours(h: number): string {
+  if (!Number.isFinite(h)) return '0 hours';
+  if (h >= 1e6) return `${(h / 1e6).toFixed(1)} M hours`;
+  if (h >= 1e4) return `${Math.round(h / 1e3)}k hours`;
+  if (h >= 1e3) return `${(h / 1e3).toFixed(1)}k hours`;
+  return `${Math.round(h)} hours`;
+}

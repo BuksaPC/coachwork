@@ -313,13 +313,22 @@ const cut = (rpm: number, ratio: number): PowerState => ({ rpm, force: 0, ratio,
 /** Total ratio in use: the fixed gear, or for a CVT the ratio that holds peak-power rpm within its range. */
 function ratioFor(v: VehicleInput, dl: DrivelineSpec, gear: number, speed: number): number {
   if (dl.type !== 'cvt') return v.gearRatios[gear];
-  const lo = v.gearRatios[v.gearRatios.length - 1],
-    hi = v.gearRatios[0];
+  const lo = Math.min(...v.gearRatios),
+    hi = Math.max(...v.gearRatios);
   return clamp((peakPowerRpm(v) * RPM2RAD * drivenRadius(v)) / Math.max(0.1, speed), lo, hi);
 }
 
-/** Engine speed and wheel force in a gear at a road speed with full throttle. */
+/** Engine speed and wheel force in a gear at a road speed with full throttle (plus any axle-mounted hybrid motor). */
 export function powerAt(v: VehicleInput, dl: DrivelineSpec, gear: number, speed: number): PowerState {
+  const p = engineAt(v, dl, gear, speed);
+  const m = v.axleMotor;
+  if (!m) return p;
+  const mrpm = (speed / drivenRadius(v)) * m.ratio / RPM2RAD;
+  if (mrpm > m.maxRpm) return p;
+  return { ...p, force: p.force + (interp(m.curve, mrpm) * m.ratio * m.efficiency) / drivenRadius(v) };
+}
+
+function engineAt(v: VehicleInput, dl: DrivelineSpec, gear: number, speed: number): PowerState {
   const r = drivenRadius(v);
   const ratio = ratioFor(v, dl, gear, speed);
   const eff = dl.type === 'cvt' ? dl.gearEff[0] : dl.gearEff[gear] ?? v.driveEfficiency;
@@ -469,7 +478,8 @@ export function topSpeedOf(v: VehicleInput, dl: DrivelineSpec): { speed: number;
   }
   const last = n - 1;
   const rpmNext = ((top + step) / drivenRadius(v)) * ratioFor(v, dl, topGear, top + step) / RPM2RAD;
-  const limit: 'drag' | 'rev' = topGear === last && rpmNext > v.redlineRpm ? 'rev' : 'drag';
+  const atTallest = dl.type === 'cvt' ? ratioFor(v, dl, topGear, top + step) <= Math.min(...v.gearRatios) * 1.0001 : topGear === last;
+  const limit: 'drag' | 'rev' = atTallest && rpmNext > v.redlineRpm ? 'rev' : 'drag';
   const rpm = powerAt(v, dl, topGear, top).rpm;
   return { speed: top, gear: topGear + 1, rpm, limit };
 }

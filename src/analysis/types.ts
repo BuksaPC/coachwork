@@ -46,6 +46,8 @@ export interface VehicleInput {
   airDensity: number;
   rollingResistance: number;
   drive: 'FWD' | 'RWD' | 'AWD';
+  /** Hybrid motor on an axle (front_axle / rear_axle): its own geared force path, added to the combustion force. */
+  axleMotor?: { curve: [number, number][]; maxRpm: number; ratio: number; efficiency: number };
   /** Crank torque [rpm, Nm]. For electric cars the motor-side curve. */
   torqueCurve: [number, number][];
   idleRpm: number;

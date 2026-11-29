@@ -21,22 +21,31 @@ export const TRACKS: TrackDef[] = [
   {
     id: 'handling',
     name: 'Handling circuit',
-    blurb: 'Short club circuit, 2.3 km: medium corners, one hairpin, a short straight.',
+    blurb: 'Short club circuit: medium corners, one hairpin, a short straight.',
     segments: [[320, 0], [90, 70], [60, 0], [110, -55], [70, 140], [130, 0], [120, 35], [80, 0], [140, -90], [60, 0], [80, 45], [70, 0], [200, 400], [260, 0], [100, 30], [40, 0], [120, 80], [60, -60], [90, 120], [90, 0]]
   },
   {
     id: 'fast',
     name: 'Fast circuit',
-    blurb: 'Long, fast test track, 5.8 km: two long straights, big sweepers, a chicane and a slow hairpin.',
+    blurb: 'Long, fast test track: two long straights, big sweepers, a chicane and a slow hairpin.',
     segments: [[900, 0], [260, 300], [200, 0], [350, -500], [250, 0], [420, 700], [180, 0], [150, 90], [90, -90], [150, 0], [600, 0], [420, 450], [150, 0], [140, 40], [350, 0], [300, -320], [200, 0], [300, 250], [250, 0], [170, 120]]
   },
   {
     id: 'autocross',
     name: 'Autocross',
-    blurb: 'Tight 0.7 km cone course: hairpins, slaloms and short squirts. Low speed, all about grip and agility.',
+    blurb: 'Tight cone course: hairpins, slaloms and short squirts. Low speed, all about grip and agility.',
     segments: [[50, 0], [40, 14], [20, 0], [30, -20], [30, 20], [30, -20], [30, 20], [30, 0], [50, 12], [30, 0], [35, -15], [30, 0], [60, 25], [40, 0], [25, 15], [30, -18], [40, 0], [50, 20], [30, 0], [40, 12]]
   }
 ];
+
+/** Lap length (m) summed from the segments. */
+export const trackLength = (def: TrackDef): number => def.segments.reduce((a, [l]) => a + l, 0);
+
+/** Description with the length derived from the track itself, so text and simulation cannot disagree. */
+export const trackDescription = (def: TrackDef): string => {
+  const km = trackLength(def) / 1000;
+  return `${km.toFixed(1)} km. ${def.blurb}`;
+};
 
 export interface TrackPoint {
   s: number; // m along the lap

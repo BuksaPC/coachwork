@@ -1,5 +1,5 @@
 /** Drivetrain tab building blocks: option tiles, ratio helper, gear table, charts. All numbers come from analysis/drivetrain.ts. */
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import {
   GEARBOX_INFO,
@@ -124,6 +124,9 @@ export function GearboxFacts({ input, r, values }: { input: VehicleInput; r: Dri
 
 // ---------------------------------------------------------------------------------------------------------------
 
+/** Radius of the driven wheels (front for FWD, rear otherwise), as the drivetrain simulation uses it. */
+export const drivenTyreRadius = (input: VehicleInput): number => (input.drive === 'FWD' ? input.front.tyreRadius : input.rear.tyreRadius);
+
 type Solve = 'spacing' | 'redline' | 'peak' | 'best';
 
 /** Gear count, first/top gear and spacing, with the top gear optionally solved from a speed target. Applies to the design. */
@@ -132,10 +135,16 @@ export function RatioHelper({ input, values, redline, peakPowerRpm }: { input: V
   const g1 = Number(values['gearbox.gear1'] ?? 3.6);
   const gn = Number(values[`gearbox.gear${n0}`] ?? 0.7);
   const fd = Number(values['gearbox.finalDrive'] ?? 3.73);
-  const r = input.rear.tyreRadius;
+  const r = drivenTyreRadius(input);
   const [n, setN] = useState(n0);
   const [first, setFirst] = useState(g1);
   const [topManual, setTopManual] = useState(gn);
+  // follow the design when its ratios change underneath (direct edit, undo/redo, load)
+  useEffect(() => {
+    setN(n0);
+    setFirst(g1);
+    setTopManual(gn);
+  }, [n0, g1, gn]);
   const [prog, setProg] = useState(0.4);
   const [mode, setMode] = useState<Solve>('spacing');
   const [target, setTarget] = useState(250);
