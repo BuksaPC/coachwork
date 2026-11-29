@@ -55,6 +55,8 @@ export interface CarDesign {
   artwork?: PaintArtwork;
   exportQuality?: 'standard' | 'high';
   paint: Values; // src/parts paintParamDefs
+  /** Per-section quality sliders, -15..+15 (src/stats/quality.ts). Absent or 0 = unchanged; only the Summary stats read it. */
+  quality?: Record<string, number>;
   /** Tracing images shown in the editor only (src/ui/reference). Never read by the build or exported to BeamNG. */
   references?: ReferenceImage[];
 }

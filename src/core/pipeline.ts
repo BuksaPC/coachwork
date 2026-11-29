@@ -1,4 +1,5 @@
 import { normalizeReferenceMeasurement } from './reference-calibration';
+import { normalizeQuality } from '../stats/quality';
 import { normalizeLines } from '../body/lines';
 import { normalizeBlueprint } from '../body/blueprint';
 import { normalizeArtwork, normalizePartPaint } from '../parts/paint-design';
@@ -172,6 +173,7 @@ export function normalizeDesign(input: unknown): CarDesign {
     ...(d.artwork !== undefined ? { artwork: normalizeArtwork(d.artwork) } : {}),
     ...(d.exportQuality !== undefined ? { exportQuality: d.exportQuality === 'high' ? 'high' as const : 'standard' as const } : {}),
     paint: resolveParams(paintParamDefs, d.paint),
+    ...(d.quality !== undefined && Object.keys(normalizeQuality(d.quality)).length ? { quality: normalizeQuality(d.quality) } : {}),
     ...(Array.isArray(d.references) ? { references: normalizeReferences(d.references) } : {})
   };
 }
