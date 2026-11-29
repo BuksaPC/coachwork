@@ -51,7 +51,8 @@ export function DrivetrainTab() {
   const electric = variant.values.type === 'electric' ? liveSpec?.electric : undefined;
   const { gears, finalDrive } = electric ? { gears: [{ label: 'D', ratio: electric.reductionRatio }], finalDrive: 1 } : findGears(design.drivetrain);
   const spec = liveSpec ?? car?.engine;
-  const radius = electric?.placement === 'front' ? car?.wheels.front.radius : car?.wheels.rear.radius;
+  const frontDriven = electric ? electric.placement === 'front' : String(design.drivetrain.drive ?? 'RWD') === 'FWD';
+  const radius = frontDriven ? car?.wheels.front.radius : car?.wheels.rear.radius;
   const values = useMemo<Values>(() => ({ ...resolveParams(drivetrainParamDefs, design.drivetrain), 'engine.type': electric ? 'electric' : 'combustion' }), [design.drivetrain, electric]);
   // The simulation follows the live drivetrain and engine values; mass and tyres come from the last car build.
   const sim = useMemo(() => {

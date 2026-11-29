@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
-import { TRACKS, lapTimeString, simulateLap, type LapResult, type VehicleInput } from '../../analysis';
+import { TRACKS, trackDescription, lapTimeString, simulateLap, type LapResult, type VehicleInput } from '../../analysis';
 import { ChartPicker } from './ChartPicker';
 import { LineChart } from './handling-charts';
 
@@ -54,8 +54,8 @@ export function TestTrackPanel({ input }: { input: VehicleInput }) {
   const slowest = r.cornerMin.reduce((a, b) => (b.speed < a.speed ? b : a), r.cornerMin[0]);
   return (
     <div class="test-track" data-testid="test-track">
-      <ChartPicker label="Test track" testId="track-picker" options={TRACKS.map((t) => ({ id: t.id, label: t.name, title: t.blurb }))} value={track.id} onPick={setId} />
-      <p class="muted">{track.blurb}</p>
+      <ChartPicker label="Test track" testId="track-picker" options={TRACKS.map((t) => ({ id: t.id, label: t.name, title: trackDescription(t) }))} value={track.id} onPick={setId} />
+      <p class="muted">{trackDescription(track)}</p>
       <div class="lap-top">
         <div class="cards lap-cards">
           <div class="card"><div class="card-k">Lap time</div><div class="card-v mono" data-testid="lap-time">{lapTimeString(r.lapTime)}</div><div class="card-s">{(r.length / 1000).toFixed(2)} km, avg {kmh(r.avgSpeed).toFixed(0)} km/h</div></div>

@@ -15,7 +15,7 @@ import { MATERIALS, addNode, anchors, v3, type BuildCtx, type MaterialKey, type 
 import type { PanelBuild } from './panels';
 import { activeModeOf, addActiveWing } from './activeaero';
 import { FLT_MAX, Part, type JTri, type Props } from './jbeam';
-import { fixtureAero, type FixtureAero } from '../analysis/aero';
+import { fixtureAero, rearShareAt, type FixtureAero } from '../analysis/aero';
 
 export interface AeroBox {
   type: string;
@@ -52,6 +52,13 @@ export const safeId = (s: string) => s.toLowerCase().replace(/[^a-z0-9_]/g, '_')
 /** Instance owning a fixture mesh (fx_<instanceId>_...), longest id first so prefixes can't collide. */
 export function fixtureOfMesh(fixtures: FixtureInstance[], meshName: string): FixtureInstance | undefined {
   return instanceOfMesh(fixtures, meshName);
+}
+
+/** Rear-axle share of a fixture from where its meshes actually sit. */
+export function fixtureRearShare(ms: MeshData[], layout: { frontAxleY: number; rearAxleY: number }): number | undefined {
+  if (!ms.length) return undefined;
+  const b = meshBounds(ms);
+  return rearShareAt((b.min[1] + b.max[1]) / 2, layout.frontAxleY, layout.rearAxleY);
 }
 
 export function buildFixtures(ctx: BuildCtx, meshes: MeshData[], panels: PanelBuild[] = [], bodyGroup = `${ctx.vid}_body`): FixtureBuild[] {
@@ -104,7 +111,7 @@ export function buildFixtures(ctx: BuildCtx, meshes: MeshData[], panels: PanelBu
           return;
         }
         const group = `${slot}_${safeId(inst.id)}${hi ? '_m' : ''}`;
-        const shared = fixtureAero(inst, ctx.layout.width);
+        const shared = fixtureAero(inst, ctx.layout.width, fixtureRearShare(ms, ctx.layout));
         const nHalves = halves.filter((x) => x.length).length;
         const target = { dCdA: shared.dCdA / nHalves, clAFront: shared.clAFront / nHalves, clARear: shared.clARear / nHalves };
         const tris: JTri[] = [];

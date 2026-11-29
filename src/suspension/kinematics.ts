@@ -450,12 +450,15 @@ export interface RollKinematics {
 export function rollBehaviour(inp: KinematicInput, maxRollDeg = 4, steps = 8): RollKinematics {
   const h = hardpoints(inp.type, inp.dims, inp.geo, inp.strutReach ?? 0.32);
   const T = inp.dims.halfTrack;
-  const rc0 = rollCentreAt(h, inp.dims, 0);
+  // operate around the design ride height, as sweepTravel does
+  const base = -(inp.rideHeight ?? 0);
+  const rc0 = rollCentreAt(h, inp.dims, base);
   const camberAt = (travel: number): number => {
     if (isRigid(h.type)) return 0;
     const pose = solvePose(h, travel);
     return pose ? -pose.a * R2D : 0;
   };
+  const camber0 = camberAt(base);
   const migr: RollKinematics['rcMigration'] = [];
   const cam: RollKinematics['camberInRoll'] = [];
   const rigidAxle = isRigidAxle(inp.type);
@@ -480,8 +483,8 @@ export function rollBehaviour(inp: KinematicInput, maxRollDeg = 4, steps = 8): R
         // mirror the right wheel into the common frame (y positive left)
         return { p: [sign * cp[0], cp[1]] as V2, d: [sign * d[0], d[1]] as V2 };
       };
-      const lo = lineAt(zo, 1),
-        li = lineAt(zi, -1);
+      const lo = lineAt(base + zo, 1),
+        li = lineAt(base + zi, -1);
       if (lo && li) {
         const X = intersect(lo.p, lo.d, li.p, li.d);
         if (X) {
@@ -497,8 +500,8 @@ export function rollBehaviour(inp: KinematicInput, maxRollDeg = 4, steps = 8): R
       }
     }
     migr.push({ roll, height, shift });
-    const co = rigidAxle ? 0 : camberAt(zo);
-    const ci = rigidAxle ? 0 : camberAt(zi);
+    const co = rigidAxle ? 0 : camberAt(base + zo) - camber0;
+    const ci = rigidAxle ? 0 : camberAt(base + zi) - camber0;
     // relative to the ground: the body leans outward by roll, so the outer wheel's top goes outward (+)
     const sc = inp.staticCamber;
     if (rigidAxle) cam.push({ roll, outer: sc, inner: sc });
@@ -513,5 +516,5 @@ export function rollBehaviour(inp: KinematicInput, maxRollDeg = 4, steps = 8): R
 export function staticRollCentre(inp: KinematicInput): number {
   const h = hardpoints(inp.type, inp.dims, inp.geo, inp.strutReach ?? 0.32);
   const v = rollCentreAt(h, inp.dims, -(inp.rideHeight ?? 0));
-  return Number.isFinite(v) ? Math.max(0, v) : RIGID_RC[inp.type] ?? 0.1;
+  return Number.isFinite(v) ? Math.max(-0.5, Math.min(1.5, v)) : RIGID_RC[inp.type] ?? 0.1;
 }

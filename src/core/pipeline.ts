@@ -138,6 +138,17 @@ export function normalizeDesign(input: unknown): CarDesign {
   const base = createDefaultDesign(d.body?.template);
   const id = String(d.meta?.vehicleId ?? base.meta.vehicleId).toLowerCase().replace(/[^a-z0-9_]/g, '_');
   const engines = Array.isArray(d.engines) && d.engines.length ? d.engines : base.engines;
+  // sanitise engine ids, keep them unique, and remember old -> new so activeEngine follows its engine
+  const used = new Set<string>();
+  const idMap = new Map<string, string>();
+  const engineIds = engines.map((e, i) => {
+    const raw = String(e.id ?? `engine_${i}`);
+    let nid = raw.replace(/[^a-z0-9_]/g, '_');
+    for (let n = 2; used.has(nid); n++) nid = `${raw.replace(/[^a-z0-9_]/g, '_')}_${n}`;
+    used.add(nid);
+    if (!idMap.has(raw)) idMap.set(raw, nid);
+    return nid;
+  });
   return {
     ...base,
     meta: { ...base.meta, ...d.meta, vehicleId: /^[a-z]/.test(id) ? id.slice(0, 32) : `cw_${id}`.slice(0, 32) },
@@ -160,14 +171,14 @@ export function normalizeDesign(input: unknown): CarDesign {
     engines: engines.map((e, i) => {
       const detailedDyno = currentDyno(e);
       return {
-        id: String(e.id ?? `engine_${i}`).replace(/[^a-z0-9_]/g, '_'),
+        id: engineIds[i],
         name: String(e.name ?? `Engine ${i + 1}`),
         values: resolveParams(engineParamDefs, e.values),
         ...(detailedDyno ? { detailedDyno } : {}),
         ...(typeof e.useDetailedCurve === 'boolean' ? { useDetailedCurve: e.useDetailedCurve } : {})
       };
     }),
-    activeEngine: engines.some((e) => e.id === d.activeEngine) ? String(d.activeEngine) : String(engines[0].id),
+    activeEngine: idMap.get(String(d.activeEngine)) ?? engineIds[0],
     interior: resolveParams(interiorParamDefs, d.interior),
     ...(d.partPaint !== undefined ? { partPaint: normalizePartPaint(d.partPaint) } : {}),
     ...(d.artwork !== undefined ? { artwork: normalizeArtwork(d.artwork) } : {}),

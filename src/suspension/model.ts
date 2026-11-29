@@ -162,7 +162,7 @@ export function analyseAxleSuspension(inp: AxleSuspensionInput): AxleSuspension 
   };
   const mr0 = samples[staticIndex]?.mr ?? 1;
   const rcSample = samples[staticIndex]?.rc;
-  const rollCentre = isRigid(av.type) ? hp.lateralHeight ?? 0.3 : Number.isFinite(rcSample) ? Math.max(0, rcSample) : 0.1;
+  const rollCentre = isRigid(av.type) ? hp.lateralHeight ?? 0.3 : Number.isFinite(rcSample) ? Math.max(-0.5, Math.min(1.5, rcSample as number)) : 0.1;
   const rates = rateCurve(av, spring, samples, staticIndex);
   const dz = Math.min(0.025, av.travelBump);
   const axis = { dy: hp.UO[0] - hp.LO[0], dz: hp.UO[1] - hp.LO[1] };

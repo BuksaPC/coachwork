@@ -407,8 +407,11 @@ export function buildTransmission(ctx: BuildCtx, active: EngineSpec, diffNodes: 
   rows.push([devType, 'gearbox', gbInput, 1]);
   const gearbox: Props = { uiName: 'Gearbox', friction: typeof d['gearbox.friction'] === 'number' ? (d['gearbox.friction'] as number) : 4, dynamicFriction: 0.0005, torqueLossCoef: typeof d['gearbox.lossCoef'] === 'number' ? (d['gearbox.lossCoef'] as number) : 0.01, 'gearboxNode:': ['tra1'] };
   if (gb === 'cvt') {
-    vr('$cvt_low', ':1', d['gearbox.cvtLow'] as number, 1, 6, 'CVT Lowest Ratio', 'Ratio at standstill', { stepDis: 0.01 });
-    vr('$cvt_high', ':1', d['gearbox.cvtHigh'] as number, 0.2, 2, 'CVT Highest Ratio', 'Overdrive ratio', { stepDis: 0.01 });
+    // an inverted pair would give minGearRatio > maxGearRatio: keep low >= high
+    const cvtA = d['gearbox.cvtLow'] as number, cvtB = d['gearbox.cvtHigh'] as number;
+    const cvtLow = Math.max(cvtA, cvtB), cvtHigh = Math.min(cvtA, cvtB);
+    vr('$cvt_low', ':1', cvtLow, 1, 6, 'CVT Lowest Ratio', 'Ratio at standstill', { stepDis: 0.01 });
+    vr('$cvt_high', ':1', cvtHigh, 0.2, 2, 'CVT Highest Ratio', 'Overdrive ratio', { stepDis: 0.01 });
     gearbox.minGearRatio = '$cvt_high';
     gearbox.maxGearRatio = '$cvt_low';
     gearbox.oneWayViscousCoef = 30;

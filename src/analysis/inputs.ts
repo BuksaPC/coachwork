@@ -7,7 +7,9 @@ import { analyseAxleSuspension } from '../suspension/model';
 import type { DriveType } from '../beamng/params';
 import { electricDrive } from '../beamng/electric';
 import { interp } from './model';
-import { AIR_DENSITY, aeroOfFixtures, bodyCdA } from './aero';
+import { AIR_DENSITY, aeroOfFixtures, bodyCdA, type AeroFixture } from './aero';
+import { fixtureOfMesh, fixtureRearShare } from '../beamng/fixtures';
+import type { MeshData } from '../core/mesh';
 import { drivelineFromValues } from './drivetrain';
 import { brakeSpecOf, effectiveBrakes } from './brakes';
 import { compoundOf } from '../core/tyre-compounds';
@@ -23,6 +25,8 @@ export interface CarLike {
   engine: EngineSpec;
   wheels: { front: TireSpec; rear: TireSpec };
   vehicle: BeamNGVehicle;
+  /** Built meshes; when present fixture downforce is split by where the fixture sits. */
+  meshes?: MeshData[];
 }
 
 const layoutOf = (car: CarLike): CarLayout => (car.body.layout ?? car.body.surface!.layout);
@@ -31,7 +35,13 @@ const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite
 
 /** Drag and lift areas from the installed spoilers, splitters, diffusers and canards (estimates, docs/handling.md). */
 export function aeroFromFixtures(car: CarLike): { dCdA: number; clAFront: number; clARear: number } {
-  return aeroOfFixtures(car.design.fixtures, layoutOf(car).width);
+  const L = layoutOf(car);
+  const meshes = car.meshes;
+  // where each fixture really sits (its built meshes) decides front/rear downforce, as in the BeamNG export
+  const shareOf = meshes && L.rearAxleY !== undefined
+    ? (f: AeroFixture) => fixtureRearShare(meshes.filter((m) => fixtureOfMesh(car.design.fixtures, m.name) === f), L)
+    : undefined;
+  return aeroOfFixtures(car.design.fixtures, L.width, shareOf);
 }
 
 export function inputFromCar(car: CarLike): VehicleInput {
@@ -89,19 +99,24 @@ export function inputFromCar(car: CarLike): VehicleInput {
   };
 
   const driveCfg = dt.drive as DriveType;
-  const drive = electricDrive(spec, driveCfg);
+  let drive = electricDrive(spec, driveCfg);
+  const hyb = spec.hybrid;
+  const axleHybrid = hyb && hyb.placement !== 'crank' && hyb.motorTorqueCurve?.length && !spec.electric ? hyb : undefined;
+  // a motor on the other axle from the combustion drive makes the car all-wheel drive
+  if (axleHybrid && drive !== 'AWD' && (drive === 'FWD') !== (axleHybrid.placement === 'front_axle')) drive = 'AWD';
   const gbType = String(dt['gearbox.type']);
   const fd = num(dt['gearbox.finalDrive'], 3.7);
   let boxRatios: number[];
   if (spec.electric) boxRatios = [spec.electric.reductionRatio];
   else if (gbType === 'cvt') {
-    const lo = num(dt['gearbox.cvtLow'], 2.6),
-      hi = num(dt['gearbox.cvtHigh'], 0.5);
+    const a = num(dt['gearbox.cvtLow'], 2.6),
+      b = num(dt['gearbox.cvtHigh'], 0.5);
+    const lo = Math.max(a, b),
+      hi = Math.min(a, b);
     boxRatios = Array.from({ length: 8 }, (_, i) => lo * Math.pow(hi / lo, i / 7));
   } else {
     const n = Math.round(num(dt['gearbox.gears'], 6));
     boxRatios = Array.from({ length: n }, (_, i) => num(dt[`gearbox.gear${i + 1}`], 1));
-    boxRatios.sort((a, b) => b - a);
   }
   const ratios = boxRatios.map((r) => r * (spec.electric ? 1 : fd));
   const tyreRadius = drive === 'FWD' ? car.wheels.front.radius : car.wheels.rear.radius;
@@ -138,6 +153,7 @@ export function inputFromCar(car: CarLike): VehicleInput {
     driveEfficiency: driveline.gearEff.reduce((a, b) => a + b, 0) / Math.max(1, driveline.gearEff.length),
     shiftTime: driveline.shiftTime,
     driveline,
+    ...(axleHybrid ? { axleMotor: { curve: axleHybrid.motorTorqueCurve, maxRpm: axleHybrid.motorMaxRpm, ratio: fd, efficiency: 0.92 } } : {}),
     electric: !!spec.electric,
     launchRpm: Math.min(spec.redlineRPM * 0.8, Math.max(spec.idleRPM * 1.5, peakRpm * 1.05)),
     brakeBias: eb.bias,

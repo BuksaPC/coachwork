@@ -26,7 +26,7 @@ export const bodyCdA = (template: string, width: number, height: number): number
 const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 /** Drag area and lift areas (m^2, positive = downforce) of ONE spoiler/splitter/diffuser/canard (estimates, docs/handling.md). */
-export function fixtureAero(f: AeroFixture, width: number): FixtureAero {
+export function fixtureAero(f: AeroFixture, width: number, rearShare?: number): FixtureAero {
   const v = f.values;
   const out: FixtureAero = { dCdA: 0, clAFront: 0, clARear: 0 };
   if (f.type === 'spoiler') {
@@ -50,26 +50,40 @@ export function fixtureAero(f: AeroFixture, width: number): FixtureAero {
     }
   } else if (f.type === 'splitter') {
     const depth = num(v.depth, 0.1);
-    out.clAFront = 1.0 * depth * width * 0.8 * (v.upturn ? 1.2 : 1);
-    out.dCdA = 0.05 * depth;
+    const span = Math.max(0, num(v.span, width * 0.8));
+    out.clAFront = 1.0 * depth * span * 0.8 * (v.upturn ? 1.2 : 1);
+    out.dCdA = 0.05 * depth * (span / Math.max(0.1, width));
   } else if (f.type === 'diffuser') {
     const len = num(v.length, 0.3),
       ang = num(v.angle, 10);
-    out.clARear = 0.9 * len * width * 0.6 * Math.min(1.5, ang / 12);
-    out.dCdA = 0.02 * len;
+    const span = Math.max(0, num(v.span, width * 0.55));
+    out.clARear = 0.9 * len * span * 0.6 * Math.min(1.5, ang / 12);
+    out.dCdA = 0.02 * len * (span / Math.max(0.1, width));
   } else if (f.type === 'canard') {
     // small dive planes: ~CL 0.8 on the plan area (x2 when mirrored, x stack), at the front axle
     const area = num(v.span, 0.18) * num(v.chord, 0.11) * Math.round(num(v.count, 1)) * (f.mirror ? 2 : 1);
     out.clAFront = 0.8 * area;
     out.dCdA = 0.03 * area;
   }
+  if (rearShare !== undefined && Number.isFinite(rearShare)) {
+    // placement decides the axle, not the fixture type
+    const w = Math.min(1, Math.max(0, rearShare)),
+      total = out.clAFront + out.clARear;
+    out.clAFront = total * (1 - w);
+    out.clARear = total * w;
+  }
   return out;
 }
 
-export function aeroOfFixtures(fixtures: readonly AeroFixture[], width: number): FixtureAero {
+/** Share (0 front axle .. 1 rear axle) of a fixture whose meshes span longitudinal [minY, maxY], as the BeamNG calibration splits its lift. */
+export function rearShareAt(centreY: number, frontY: number, rearY: number): number {
+  return rearY > frontY ? Math.min(1, Math.max(0, (centreY - frontY) / (rearY - frontY))) : 0.5;
+}
+
+export function aeroOfFixtures(fixtures: readonly AeroFixture[], width: number, shareOf?: (f: AeroFixture) => number | undefined): FixtureAero {
   const t: FixtureAero = { dCdA: 0, clAFront: 0, clARear: 0 };
   for (const f of fixtures) {
-    const a = fixtureAero(f, width);
+    const a = fixtureAero(f, width, shareOf?.(f));
     t.dCdA += a.dCdA;
     t.clAFront += a.clAFront;
     t.clARear += a.clARear;

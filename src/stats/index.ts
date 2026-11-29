@@ -12,7 +12,7 @@ import { qv, type Quality } from './quality';
 import { rate, type Rating } from './ratings';
 
 export * from './quality';
-export { costOf, type CostResult, type SectionCost } from './cost';
+export { costOf, formatHours, type CostResult, type SectionCost } from './cost';
 export { simulateEconomy, FUELS, type Economy, type CycleResult } from './fuel';
 export { rate, overhangAngles, cargoLitres, type Rating, type Component, type RatingId, RATING_IDS } from './ratings';
 
