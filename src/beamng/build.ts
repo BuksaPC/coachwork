@@ -378,17 +378,14 @@ export function buildVehicleImpl(input: VehicleBuildInput): BeamNGVehicle {
   design.engines.forEach((e, i) => {
     if (i !== activeIdx) configs.push({ name: e.id, idx: i });
   });
-  // One extra .pc per trim (the design is the base trim here, see exportDesign): the trim's engine part, plus the brake
-  // bias tuning variable. Other overrides (chassis geometry, wheels, interior, fixtures) shape the shared jbeam and
-  // cannot differ per config, see docs/trims.md.
+  // One extra .pc per trim (the design is the base trim here, see exportDesign): the trim's engine part. Its "vars" are
+  // filled afterwards by applyTrimVars in src/core/pipeline.ts; other overrides cannot differ per config (docs/trims.md).
   for (const t of design.trims ?? []) {
     const r = resolveTrim(design, t.id);
-    const bias = Number(r.chassis['brakes.bias']);
     configs.push({
       name: `trim_${t.id}`,
       idx: Math.max(0, design.engines.findIndex((e) => e.id === r.activeEngine)),
-      trim: t,
-      vars: Number.isFinite(bias) && bias !== Number(ctx.chassis['brakes.bias']) ? { $brakebias: Math.min(1, Math.max(0, bias)) } : {}
+      trim: t
     });
   }
   for (const c of configs) {

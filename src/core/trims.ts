@@ -231,3 +231,51 @@ export function exportDesign(d: CarDesign): CarDesign {
   });
   return { ...base, engines, trims, activeTrim: undefined };
 }
+
+/**
+ * Override keys that map to a BeamNG tuning variable, so a trim's .pc can change them (src/core/pipeline.ts applyTrimVars).
+ * Every other key reshapes the shared jbeam and applies to the editor and analysis only.
+ */
+const VARIABLE_KEYS: Record<'chassis' | 'drivetrain' | 'wheels', RegExp> = {
+  chassis: /^(front|rear)\.(springRate|damperBump|damperRebound|camber|toe|caster|rideHeight|tirePressureDelta)$|^brakes\.(torque|bias)$|^tires\.(loadSensitivity|softness)$|^(esc|tcs)\./,
+  drivetrain: /^gearbox\.(gear\d+|reverse|finalDrive|cvtLow|cvtHigh)$|^diff\.(front|rear|centre)\.(preload|powerLock|coastLock)$|^awd\.(rearSplit|coupling)$/,
+  wheels: /^tire\.(type|compound|pressure)$|^(front|rear)\.(tire|pressure)/
+};
+
+/** Which axles/driveline a trim changes structurally, which makes that part's variables meaningless for the base jbeam. */
+export function structuralChanges(base: CarDesign, trim: CarDesign): { front: boolean; rear: boolean; driveline: boolean } {
+  const c = (k: string) => !same(base.chassis[k], trim.chassis[k]);
+  const dd = (k: string) => !same(base.drivetrain[k], trim.drivetrain[k]);
+  return {
+    front: c('front.suspension') || c('front.springType') || c('front.damperType'),
+    rear: c('rear.suspension') || c('rear.springType') || c('rear.damperType'),
+    driveline: ['gearbox.type', 'drive', 'engine.orientation', 'awd.system', 'gearbox.gears', 'diff.front.type', 'diff.rear.type', 'diff.centre.type', 'transfer.lowRange'].some(dd)
+  };
+}
+
+/** Human-readable list of the trim's overrides that BeamNG cannot vary per config (the base is used there). */
+export function sharedOverrides(d: CarDesign, id: string = activeTrimId(d)): { section: TrimSection; keys: string[] }[] {
+  const t = trimOf(d, id);
+  if (!t) return [];
+  const o = t.overrides;
+  const out: { section: TrimSection; keys: string[] }[] = [];
+  const base = resolveTrim(d, BASE_TRIM);
+  const eff = resolveTrim(d, id);
+  const sc = structuralChanges(base, eff);
+  for (const k of ['chassis', 'drivetrain', 'wheels'] as const) {
+    const ov = o[k] ?? {};
+    const keys = Object.keys(ov).filter((key) => {
+      if (same(ov[key], (base[k] as Values)[key])) return false;
+      if (!VARIABLE_KEYS[k].test(key)) return true;
+      if (k === 'chassis') return (/^front\./.test(key) && sc.front) || (/^rear\./.test(key) && sc.rear);
+      if (k === 'drivetrain') return sc.driveline;
+      return false;
+    });
+    if (keys.length) out.push({ section: k, keys });
+  }
+  if (o.interior && Object.keys(o.interior).length) out.push({ section: 'interior', keys: Object.keys(o.interior) });
+  if (o.fixtures) out.push({ section: 'fixtures', keys: ['fixtures'] });
+  return out;
+}
+
+export const VARIABLE_KEY_PATTERNS = VARIABLE_KEYS;

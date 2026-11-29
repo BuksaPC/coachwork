@@ -1,4 +1,4 @@
-import { normalizeTrims, exportDesign } from './trims';
+import { normalizeTrims, exportDesign, resolveTrim, structuralChanges, BASE_TRIM } from './trims';
 import { eraWarnings } from './era';
 import { normalizeReferenceMeasurement } from './reference-calibration';
 import { normalizeQuality } from '../stats/quality';
@@ -17,7 +17,7 @@ import { buildAccessoryMeshes } from '../beamng/detail-meshes';
 import { buildOpenWheelMeshes } from '../beamng/open-wheel';
 import { currentDyno, detailedExportSpec } from '../engine/cycle/stored';
 import { BODY_TYPES, bodyParamDefs, bodyPreset, buildBody } from '../body';
-import { chassisParamDefs, drivetrainParamDefs, buildVehicle } from '../beamng';
+import { chassisParamDefs, drivetrainParamDefs, buildVehicle, loadVehicle } from '../beamng';
 import { ENGINE_PRESETS, buildEngineMeshes, engineParamDefs, simulateEngine } from '../engine';
 import { buildFixtures, buildInterior, buildWheels, interiorParamDefs, paintParamDefs, wheelParamDefs } from '../parts';
 import type { BodySurface, BuiltCar, CarLayout, EngineSpec } from './contracts';
@@ -385,6 +385,7 @@ export interface BuildOptions {
 export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
   const quality = opts.quality ?? 'export';
   // the export always builds the base trim with every trim's engine; each trim then becomes its own .pc (src/core/trims.ts)
+  const original = design;
   if (quality === 'export') design = exportDesign(design);
   const warnings: string[] = [];
   const body = (buildBody as (d: CarDesign, o?: { quality: 'preview' | 'export' }) => ReturnType<typeof buildBody>)(design, { quality });
@@ -430,8 +431,43 @@ export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
     accessoryMeshes,
     trimRideHeight: quality === 'export'
   });
+  if (quality === 'export' && original.trims?.length) applyTrimVars(vehicle.files, original, design);
   warnings.push(...vehicle.issues.filter((i) => i.level === 'warning').map((i) => `${i.where}: ${i.message}`));
   warnings.push(...suspensionWarnings({ design, body, engine: active.spec, wheels, vehicle }));
   warnings.push(...eraWarnings(design));
   return { design, body, engine: active.spec, engineVariants, wheels, meshes, accessoryMeshes, vehicle, warnings };
+}
+
+const eq = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+
+/**
+ * Fills each trim's .pc "vars" with the tuning variables its overrides change. The values are not recomputed here: each trim
+ * is built standalone (as its own design) and the defaults of its variables are compared with the shared build's defaults for
+ * the same config, so springs, dampers, ARBs, alignment, gearing, diffs, tyres, brakes and aids use exactly the export's own
+ * conversions. Variables of an axle or driveline whose structure (suspension/gearbox type, drive, ...) differs stay at the base.
+ */
+function applyTrimVars(files: Record<string, string>, original: CarDesign, exported: CarDesign): void {
+  const base = resolveTrim(original, BASE_TRIM);
+  for (const t of exported.trims ?? []) {
+    const name = `trim_${t.id}.pc`;
+    if (!files[name]) continue;
+    const eff = resolveTrim(original, t.id);
+    const alone = buildCar({ ...eff, trims: undefined, activeTrim: undefined, baseTrimName: undefined }, { quality: 'export' });
+    const want = loadVehicle(alone.vehicle.files, 'default.pc').variables;
+    const have = loadVehicle(files, name).variables;
+    const sc = structuralChanges(base, eff);
+    const vars: Record<string, number> = {};
+    for (const [k, v] of Object.entries(want)) {
+      if (!(k in have) || eq(v, have[k])) continue;
+      if (sc.front && /_F$/.test(k) && /^\$(spring|damp|arb|camber|caster|toe|trackoffset)/.test(k)) continue;
+      if (sc.rear && /_R$/.test(k) && /^\$(spring|damp|arb|camber|caster|toe|trackoffset)/.test(k)) continue;
+      if (sc.driveline && /^\$(gear|finaldrive|cvt|lsd|diff|ev_)/.test(k)) continue;
+      vars[k] = v;
+    }
+    // brake torque has no variable of its own: the exported torque is multiplied by $brakestrength (0.6..1.4)
+    const tq = Number(eff.chassis['brakes.torque']) / Number(base.chassis['brakes.torque']);
+    if (Number.isFinite(tq) && !eq(tq, 1)) vars['$brakestrength'] = Math.min(1.4, Math.max(0.6, Math.round(tq * 1e4) / 1e4));
+    const pc = JSON.parse(files[name]);
+    files[name] = JSON.stringify({ ...pc, vars: { ...pc.vars, ...vars } }, null, 2);
+  }
 }

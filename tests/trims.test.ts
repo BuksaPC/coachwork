@@ -89,7 +89,7 @@ describe('trims', () => {
     const files = car.vehicle.files;
     const pcs = Object.keys(files).filter((f) => f.endsWith('.pc'));
     expect(pcs).toEqual(expect.arrayContaining(['default.pc', 'trim_sport.pc', 'trim_luxury.pc']));
-    expect(JSON.parse(files['trim_sport.pc']).vars).toEqual({ $brakebias: 0.55 });
+    expect(JSON.parse(files['trim_sport.pc']).vars).toMatchObject({ $brakebias: 0.55 });
     expect(JSON.parse(files['trim_luxury.pc']).vars).toEqual({});
     expect(JSON.parse(files['info_trim_sport.json']).Configuration).toBe('Sport');
     const vid = car.design.meta.vehicleId;
@@ -105,6 +105,27 @@ describe('trims', () => {
   it('writes no trim configs for a design without trims', () => {
     const files = buildCar(createDefaultDesign('coupe')).vehicle.files;
     expect(Object.keys(files).filter((f) => f.includes('trim_'))).toEqual([]);
+  });
+});
+
+describe('trim variables', () => {
+  it('writes the variables a Sport trim changes, equal to a standalone build with those values', () => {
+    let d = createDefaultDesign('coupe');
+    const sportOv = { chassis: { 'front.springRate': Number(d.chassis['front.springRate']) * 1.5, 'rear.springRate': Number(d.chassis['rear.springRate']) * 1.5 }, drivetrain: { 'gearbox.finalDrive': Number(d.drivetrain['gearbox.finalDrive']) * 1.15 } };
+    d = addTrim(d, 'Sport');
+    d = { ...d, trims: [{ ...d.trims![0], overrides: sportOv }] };
+    const car = buildCar(d);
+    const vars = JSON.parse(car.vehicle.files['trim_sport.pc']).vars as Record<string, number>;
+    expect(vars['$spring_F']).toBeGreaterThan(0);
+    expect(vars['$finaldrive']).toBeCloseTo(Number(d.drivetrain['gearbox.finalDrive']) * 1.15, 2);
+    const alone = buildCar({ ...resolveTrim(d, 'sport'), trims: undefined, activeTrim: undefined });
+    const want = loadVehicle(alone.vehicle.files, 'default.pc').variables;
+    const baseVars = loadVehicle(car.vehicle.files, 'default.pc').variables;
+    for (const [k, v] of Object.entries(vars)) expect(v, k).toBeCloseTo(want[k], 8);
+    for (const k of Object.keys(want)) if (!(k in vars)) expect(want[k], k).toBeCloseTo(baseVars[k], 8);
+    const lv = loadVehicle(car.vehicle.files, 'trim_sport.pc');
+    expect(lv.errors).toEqual([]);
+    expect(lv.variables['$spring_F']).toBeCloseTo(want['$spring_F'], 8);
   });
 });
 

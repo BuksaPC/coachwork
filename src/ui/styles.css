@@ -629,3 +629,5 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .trim-table .cur { background: var(--accent-soft); }
 .trim-table td.best { font-weight: 600; color: var(--ok); }
 @media (max-width: 900px) { .trim-select { max-width: 100px; } }
+.trim-shared { color: var(--warn); font-size: 11px; }
+.trim-notice { flex-wrap: wrap; }

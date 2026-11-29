@@ -15,8 +15,24 @@ and changed keys of `drivetrain`, `chassis`, `wheels`, `interior`, `quality`, pl
 ## BeamNG export
 The export builds the base trim with the union of every trim's engines (`exportDesign`) and writes one extra
 `trim_<id>.pc` + `info_trim_<id>.json` per trim, next to `default.pc` (the base trim). A trim's config selects its engine part
-(and so its engine-dependent gearbox/accessory slots) and sets the `$brakebias` tuning variable when its brake bias differs.
+(and so its gearbox/accessory slots and the engine's own variables such as `$boostTarget`) and sets "vars" for every tuning
+variable its overrides change.
 
-Limitation: chassis, drivetrain, wheel, interior and fixture overrides change the shared jbeam, which one vehicle can only
-have once. Those overrides are in the editor, Summary and spec comparison, but a trim's .pc does not change them in BeamNG
-(only the engine and brake bias vary). Per-trim fixture part slots (like the fixture slots in `build.ts`) are not implemented.
+How the vars are computed (`applyTrimVars` in `src/core/pipeline.ts`): each trim is built standalone as its own design, and the
+defaults of its variables are compared with the shared build's defaults for the same config. Differences become the .pc vars, so
+the values come from the export's own conversions (no duplicated formulas). That covers `$spring_`, `$springheight_`,
+`$damp_bump_/_rebound_`, `$arb_spring_`, `$camber_/$caster_/$toe_`, tyre grip/softness/load sensitivity/pressure, `$brakebias`,
+`$tcs_*`/`$esc_*`, `$gear_N`, `$finaldrive`, `$cvt_low/high`, `$lsd*`, `$difftorquesplit_C`. Brake torque has no variable of its
+own, so it maps to `$brakestrength` (trim torque / base torque, clamped to 0.6-1.4).
+
+Shared (no variable), so a trim's .pc cannot change them and BeamNG uses the base; the editor, Summary and comparison still do:
+- suspension type, spring type, damper type; anti-roll bar on/off; suspension geometry angles, travel, bump stops, progressive rate,
+  damper fast ratios and adaptive-damper settings (front/rear)
+- chassis: structure type/material/flexibility/crash strength, mass mode and bias, brake disc scale, brake/rotor types, ABS, handbrake,
+  steering ratio/lock/power, tank size, lights
+- drivetrain: gearbox type, number of gears, drive layout, engine orientation, AWD system, differential types, clutch/converter/
+  shift-time/friction settings, low range
+- wheels: rim style and finish, widths, diameters, aspect ratios, brake disc/caliper look
+- the interior and fixture lists (geometry), quality sliders (analysis only everywhere)
+If a trim changes a suspension or driveline type, the variables of that axle or driveline are left at the base too.
+The trim banner shows "Affects analysis only; BeamNG uses the base" when the active trim overrides such a key.

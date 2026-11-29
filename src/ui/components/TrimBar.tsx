@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { activeTrimId, addTrim, BASE_TRIM, deleteTrim, duplicateTrim, overriddenSections, renameTrim, resetTrimSection, setActiveTrim, trimList, TRIM_SECTION_LABEL, type TrimSection } from '../../core/trims';
+import { activeTrimId, addTrim, BASE_TRIM, deleteTrim, duplicateTrim, overriddenSections, renameTrim, sharedOverrides, resetTrimSection, setActiveTrim, trimList, TRIM_SECTION_LABEL, type TrimSection } from '../../core/trims';
 import { designStore, type TabId } from '../state/app';
 import { useStore } from '../state/store';
 
@@ -69,12 +69,14 @@ export function TrimNotice({ tab }: { tab: TabId }) {
   if (active === BASE_TRIM || !section) return null;
   const name = trimList(raw).find((t) => t.id === active)?.name ?? active;
   const over = overriddenSections(raw, active).includes(section);
+  const shared = sharedOverrides(raw, active).find((x) => x.section === section);
   return (
     <div class={`trim-notice ${over ? 'over' : ''}`} data-testid="trim-notice">
       {over ? (
         <>
           <span class="trim-dot" aria-hidden="true" />
           <span><strong>Overridden</strong> in {name}: {TRIM_SECTION_LABEL[section].toLowerCase()} differs from the base.</span>
+          {shared && <span class="trim-shared" data-testid="trim-shared" title={`No BeamNG tuning variable: ${shared.keys.join(', ')}`}>Affects analysis only; BeamNG uses the base for {shared.keys.length > 1 ? 'some of these' : 'this'}.</span>}
           <button class="btn" data-testid="trim-reset" onClick={() => designStore.updateRaw((d) => resetTrimSection(d, active, section))}>Reset to base</button>
         </>
       ) : (
