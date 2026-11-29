@@ -56,6 +56,26 @@ export function captureSize(width: number, height: number, scale: number, maxSid
   return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)), scale: k };
 }
 
+/** Camera directions from the target, shared by the photo presets (z up, the car runs along y). */
+export const PHOTO_DIRS: Record<PhotoView, [number, number, number]> = {
+  front34: [0.72, -0.85, 0.42],
+  rear34: [-0.72, 0.85, 0.42],
+  side: [1, 0, 0.12],
+  low: [0.8, -0.72, 0.06],
+  top: [0, -0.02, 1]
+};
+
+/**
+ * Distance at which a sphere of `radius` fills the frame with `margin` to spare, in both the vertical and
+ * horizontal directions (the narrower of the two sets the distance). Keeps the car inside the frame for any
+ * preset, focal length or aspect ratio.
+ */
+export function fitDistance(radius: number, vfovDeg: number, aspect: number, margin = 1.08): number {
+  const v = (vfovDeg * Math.PI) / 360;
+  const h = Math.atan(Math.tan(v) * aspect);
+  return (radius * margin) / Math.sin(Math.min(v, h));
+}
+
 type Vec3 = [number, number, number];
 interface Lamp { color: number; intensity: number; pos: Vec3 }
 interface Rig { key: Lamp; fill: Lamp; rim: Lamp; env: number }
@@ -92,6 +112,23 @@ export function backdropColour(s: PhotoSettings): number {
   }
 }
 
+/** Radial alpha: opaque under the car, fading to nothing well inside the floor plane's edge. */
+function floorFadeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  if (g) {
+    const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    grd.addColorStop(0, '#ffffff');
+    grd.addColorStop(0.14, '#ffffff');
+    grd.addColorStop(0.3, '#000000');
+    grd.addColorStop(1, '#000000');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 256, 256);
+  }
+  return new THREE.CanvasTexture(c);
+}
+
 function gradientTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 4;
@@ -122,10 +159,13 @@ export class PhotoStage {
   private settings: PhotoSettings = PHOTO_DEFAULTS;
   private floor: THREE.Mesh;
   private gradient: THREE.CanvasTexture | null = null;
+  private fade: THREE.CanvasTexture;
   private saved: Saved | null = null;
 
   constructor(private scene: THREE.Scene, private root: THREE.Object3D, private lights: THREE.DirectionalLight[], private shadow: THREE.Object3D) {
-    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ roughness: 1 }));
+    // Large floor whose edge fades to transparent, so no plane edge or horizon line shows against the backdrop.
+    this.fade = floorFadeTexture();
+    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ roughness: 1, alphaMap: this.fade, transparent: true, depthWrite: false }));
     this.floor.name = 'photo-floor';
     this.floor.position.z = -0.001;
     this.floor.visible = false;
@@ -165,18 +205,21 @@ export class PhotoStage {
       this.scene.background = this.gradient;
     } else this.scene.background = new THREE.Color(backdropColour(s));
 
+    // Dark glossy studio floor: a dim albedo and a damped environment term keep the softbox reflection a soft
+    // highlight rather than a clipped white blob.
     const m = this.floor.material as THREE.MeshStandardMaterial;
-    const solid = backdropColour(s);
+    const solid = new THREE.Color(backdropColour(s));
     if (s.ground === 'reflective') {
-      m.color.setHex(solid);
-      m.metalness = 0.7;
-      m.roughness = 0.12;
+      m.color.copy(solid).multiplyScalar(0.35);
+      m.metalness = 0.3;
+      m.roughness = 0.5;
+      m.envMapIntensity = 0.1;
     } else {
-      m.color.setHex(solid);
+      m.color.copy(solid);
       m.metalness = 0;
       m.roughness = 1;
+      m.envMapIntensity = 1;
     }
-    m.needsUpdate = true;
 
     const rig = RIGS[s.lighting];
     const [key, fill, rim] = this.lights;
@@ -222,6 +265,7 @@ export class PhotoStage {
 
   dispose() {
     this.gradient?.dispose();
+    this.fade.dispose();
     this.floor.geometry.dispose();
     (this.floor.material as THREE.Material).dispose();
     this.scene.remove(this.floor);

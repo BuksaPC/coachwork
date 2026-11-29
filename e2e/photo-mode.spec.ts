@@ -60,3 +60,20 @@ test('photo mode: presets, focal length, 2x save and Escape', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Photo', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('photo mode: backdrop and framing matrix', async ({ page }) => {
+  test.setTimeout(400_000);
+  mkdirSync(OUT, { recursive: true });
+  await load(page);
+  await page.getByRole('button', { name: 'Photo', exact: true }).click();
+  const panel = page.getByTestId('photo-panel');
+  await expect(panel).toBeVisible();
+  for (const bg of ['studio-dark', 'studio-light', 'gradient'] as const) {
+    await panel.getByRole('combobox', { name: 'Background', exact: true }).selectOption(bg);
+    for (const [view, label] of [['front34', 'Front 3/4'], ['low', 'Low hero'], ['top', 'Top']] as const) {
+      await panel.getByRole('button', { name: label, exact: true }).click();
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: join(OUT, `matrix-${bg}-${view}.png`) });
+    }
+  }
+});

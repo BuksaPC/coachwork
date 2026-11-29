@@ -15,7 +15,7 @@ import { materialLook } from '../../parts';
 import type { BuiltLite, PillarHandle } from '../build/types';
 import type { ReferenceImage } from '../../core/design';
 import { VIEW_AXES, viewOfDirection } from '../reference/reference';
-import { PhotoStage, captureSize, focalToFov, type PhotoSettings } from './photo';
+import { PHOTO_DIRS, PhotoStage, captureSize, fitDistance, focalToFov, type PhotoSettings, type PhotoView } from './photo';
 
 export interface ViewOptions {
   wireframe: boolean;
@@ -187,6 +187,7 @@ export class SceneController {
       if (this.dirty) {
         this.dirty = false;
         this.syncReferenceVisibility();
+        if (this.photo.active) this.photo.suppress();
         this.renderer.render(this.scene, this.camera);
       }
     };
@@ -328,7 +329,7 @@ export class SceneController {
       sy = b.max[1] - b.min[1] || 4;
     this.shadow.scale.set(sx * 1.5, sy * 1.25, 1);
     this.shadow.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, 0.003);
-    if (!this.framed || first) {
+    if ((!this.framed || first) && !this.photo.active) {
       this.framed = true;
       this.setView('front34', true);
     }
@@ -783,6 +784,7 @@ export class SceneController {
     this.tween = null;
     this.photoView = { pos: this.camera.position.clone(), target: this.controls.target.clone(), fov: this.camera.fov };
     this.photo.enter();
+    this.photoFrame('front34', true);
     this.setOptions(this.opts);
   }
 
@@ -800,12 +802,39 @@ export class SceneController {
     this.dirty = true;
   }
 
-  /** Lighting, backdrop, floor and focal length. Framing presets go through setView. */
+  /** Bounding sphere of the car, used to fit every photo framing. */
+  private photoSphere(): { c: THREE.Vector3; r: number } {
+    const b = this.car?.body.bounds;
+    const min = b?.min ?? [-0.9, -2.2, 0];
+    const max = b?.max ?? [0.9, 2.2, 1.4];
+    const c = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+    const r = 0.5 * Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+    return { c, r };
+  }
+
+  /** Places the camera on a photo preset so the whole car fits the frame at the current focal length. */
+  photoFrame(view: PhotoView, instant = false) {
+    const { c, r } = this.photoSphere();
+    const d = new THREE.Vector3(...PHOTO_DIRS[view]).normalize();
+    const dist = fitDistance(r, this.camera.fov, this.camera.aspect);
+    this.startTween(c.clone().addScaledVector(d, dist), c, instant);
+  }
+
+  /** Lighting, backdrop, floor and focal length. A focal change re-fits the camera along its current direction. */
   applyPhoto(s: PhotoSettings) {
     if (!this.photoView) return;
     this.photo.apply(s);
-    this.camera.fov = focalToFov(s.focalMm);
-    this.camera.updateProjectionMatrix();
+    const fov = focalToFov(s.focalMm);
+    if (Math.abs(fov - this.camera.fov) > 1e-6) {
+      this.tween = null;
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+      const { c, r } = this.photoSphere();
+      const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+      this.controls.target.copy(c);
+      this.camera.position.copy(c).addScaledVector(dir, fitDistance(r, fov, this.camera.aspect));
+      this.controls.update();
+    }
     this.dirty = true;
   }
 

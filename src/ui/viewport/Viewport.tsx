@@ -232,7 +232,7 @@ export function Viewport() {
           status={photoStatus}
           busy={photoBusy}
           onChange={(patch) => { setPhoto((p) => (p ? { ...p, ...patch } : p)); }}
-          onView={(view) => { setPhoto((p) => (p ? { ...p, view } : p)); sc.current?.setView(view); }}
+          onView={(view) => { setPhoto((p) => (p ? { ...p, view } : p)); sc.current?.photoFrame(view); }}
           onSave={savePhoto}
           onExit={exitPhoto}
         />

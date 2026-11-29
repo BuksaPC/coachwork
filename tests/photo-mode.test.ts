@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FOCAL_MAX, FOCAL_MIN, captureSize, clampFocal, focalToFov, fovToFocal } from '../src/ui/viewport/photo';
+import { FOCAL_MAX, FOCAL_MIN, captureSize, clampFocal, fitDistance, focalToFov, fovToFocal } from '../src/ui/viewport/photo';
 
 describe('photo mode helpers', () => {
   it('maps full-frame focal length to vertical field of view', () => {
@@ -31,5 +31,20 @@ describe('photo mode helpers', () => {
     expect(c.width).toBe(4096);
     expect(c.scale).toBeCloseTo(4096 / 1440, 9);
     expect(c.height).toBe(Math.round(860 * c.scale));
+  });
+
+  it('fits a bounding sphere in the frame for any focal length and aspect', () => {
+    const r = 2.8;
+    for (const mm of [FOCAL_MIN, 42, FOCAL_MAX]) {
+      for (const aspect of [0.5, 1.67, 2.2]) {
+        const v = focalToFov(mm), d = fitDistance(r, v, aspect);
+        const halfV = Math.atan(r / d), halfH = Math.atan(Math.tan((v * Math.PI) / 360) * aspect);
+        expect(halfV).toBeLessThanOrEqual((v * Math.PI) / 360 + 1e-9);
+        expect(Math.atan(r / d)).toBeLessThanOrEqual(Math.min((v * Math.PI) / 360, Math.atan(Math.tan((v * Math.PI) / 360) * aspect)) + 1e-9);
+        expect(halfH).toBeGreaterThan(0);
+      }
+    }
+    // Longer lenses stand further back for the same subject.
+    expect(fitDistance(r, focalToFov(85), 1.67)).toBeGreaterThan(fitDistance(r, focalToFov(24), 1.67));
   });
 });
