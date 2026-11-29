@@ -14,6 +14,8 @@ import { validateFlexbodies, writeCollada } from '../src/export';
 
 describe('enclosed export compatibility', () => {
   // Re-baselined after the multi-axis ride-height trim (bracketed per-axle preload solve) changed suspension preload.
+  // Re-baselined for the aero calibration (per-triangle dragCoef rescaled, e.g. 8 -> 9.33 coupe): a jbeam diff against
+  // 31f7c19 shows only body/panel triangle dragCoef values changed; meshes and every other file are byte-identical.
   // Baselines: physics files + mesh positions/indices. Re-baselined after the intentional engine-damage-field and
   // paint/export (UV/material) changes and the underfloor cap-material fix. Restoring just the old material
   // region reproduces all three previous hashes; cage geometry and physics remain unchanged.
@@ -22,7 +24,7 @@ describe('enclosed export compatibility', () => {
     const hash = createHash('sha256');
     for (const [name, data] of Object.entries(car.vehicle.files)) hash.update(name).update(data);
     for (const mesh of car.meshes) hash.update(mesh.name).update(new Uint8Array(mesh.positions.buffer)).update(new Uint8Array(mesh.indices.buffer));
-    expect(hash.digest('hex')).toBe(({ coupe: '68bc3f4f2e57cf9b112a9aa8494b501b23f692f8f2583e10d2d3bc65d8003420', sedan: '550c2dd600c123ba2ef9d3a5e595adcb3b4f3337b73dd5bea9d908ce5541ae4b', prototype: 'd0da0ef9fd3b17d8521761f29698f0bcd47f12ae43f33bdc7afd065e4ee1ecb2' } as Record<string, string>)[type]);
+    expect(hash.digest('hex')).toBe(({ coupe: 'c19e2a4a74bcc28bf164e1e9db3f1694c7e4ef175750783eb5175d219c0d37ef', sedan: '6c97441c4cf3c2faaede51a4f52894bbfe6c2b9eb220db810b7fdba12e9c63a0', prototype: 'ed1ec329948690343f92a92185dc1a11da29664d71beaf359bb371cfdcb5adaf' } as Record<string, string>)[type]);
     expect(car.vehicle.issues.filter(i => i.level === 'error')).toEqual([]);
   });
 });

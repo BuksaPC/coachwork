@@ -25,8 +25,10 @@ const fixture = (type: string, values: FixtureInstance['values'], anchor: Fixtur
 const digest = (meshes: MeshData[]) => { const h=createHash('sha256');for(const m of meshes){h.update(m.name);h.update(m.material);h.update(new Uint8Array(m.positions.buffer));h.update(new Uint8Array(m.indices.buffer));}return h.digest('hex'); };
 
 // Re-baselined intentionally: sheet-metal skins, trim, inner structure, crease-normal splits, proportions tyres.
+// Re-baselined again for fixture blend/conform (fx-drag merge): body-only meshes hash identically before and after;
+// only the installed-fixture meshes changed (new height-field conform and per-type blend defaults).
 it('retains the sheet-metal body and installed-fixture geometry baselines', () => {
-  const hashes = { coupe: 'e47d3b992203e42d7f22ec4379bc87012bae41893b8bf5688b07fcfda3cafe18', sedan: '66bb42bfcd63ab0ef902e3403e817dc19e71be52d53300bdcd37954aaa75c563', wagon: 'fe7d939b5de194816269f7ebf0a2effbf59ddf59a328fdf2dfd5ce4d7e802d4f' };
+  const hashes = { coupe: 'aaac8ba5f2ed8adb6d37787599ba60cdef91d70c3d8306223570bd896d943bbe', sedan: '7f0b473462d94b9f6ef15bec617af56daa4263e96ce30167ffafca41dbb9dd05', wagon: '9745a6d8e3d19dc8d0fb34e7292ebef3e18e8bb01ff9d7f944e04e9064ce02aa' };
   for(const [type, hash] of Object.entries(hashes)) {const d=createDefaultDesign(type), b=buildBody(d);d.fixtures=defaultFixtures(type,b.surface);expect(digest([...b.meshes,...buildFixtures(d,b.surface,b.panels)])).toBe(hash);}
 });
 
