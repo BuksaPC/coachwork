@@ -5,7 +5,6 @@
 import type { CarLayout, EngineSpec, TireSpec } from '../core/contracts';
 import type { CarDesign } from '../core/design';
 import type { Analysis } from '../analysis/types';
-import type { CostResult } from './cost';
 import type { Economy } from './fuel';
 
 export const RATING_IDS = ['drivability', 'sportiness', 'comfort', 'prestige', 'safety', 'practicality', 'utility', 'offroad', 'reliability', 'economy', 'environmental'] as const;
@@ -38,7 +37,6 @@ export interface RatingInput {
   massKg: number;
   doors: number;
   economy: Economy;
-  cost: CostResult;
   /** Engine emissions index (1 = untreated petrol, lower is cleaner), when known. */
   emissionsIndex?: number;
 }
@@ -69,6 +67,23 @@ const GEARBOX_EASE: Record<string, number> = { manual: 0.55, sequential: 0.35, d
 const SUSP_ARTIC: Record<string, number> = { solid_axle_leaf: 0.85, solid_axle_coil: 0.9, double_wishbone: 0.6, multilink: 0.5, macpherson: 0.4, torsion_beam: 0.3, pushrod: 0.1 };
 const UTILITY_FIXTURES = new Set(['tow_hitch', 'roof_rack', 'roof_rails', 'roof_box', 'rear_ladder', 'tow_hook', 'spare_wheel', 'bull_bar']);
 
+/**
+ * Interior trim level 0-1 from the interior parameters: seat grade, dash instruments and screen, console, steering wheel,
+ * shifter and carpet. A roll cage counts against it (stripped, not luxurious). No money involved.
+ */
+export function interiorTrim(ix: Record<string, unknown>): number {
+  const pick = (t: Record<string, number>, k: unknown, d: string) => t[typeof k === 'string' && k in t ? k : d];
+  const front = pick({ none: 0, bench: 0.3, bucket: 0.5, racing: 0.4, comfort: 1 }, ix['seats.front'], 'comfort');
+  const rear = pick({ none: 0, bench: 0.5, bucket: 0.6, racing: 0.4, comfort: 1 }, ix['seats.rear'], 'bench');
+  const gauges = ix['dash.gauges'] === 'digital' ? 1 : ix['dash.gauges'] === 'none' ? 0 : 0.5;
+  const wheel = pick({ round: 0.4, flat: 0.6, racing: 0.5, yoke: 1 }, ix['steering.style'], 'round');
+  const shift = pick({ none: 0, manual: 0.3, sequential: 0.6, auto: 0.8 }, ix['shifter'], 'manual');
+  const cage = ix['cage'] === 'full' ? 0.5 : ix['cage'] === 'half' ? 0.2 : 0;
+  const score = 0.28 * front + 0.12 * rear + 0.18 * gauges + 0.18 * (ix['dash.screen'] === false ? 0 : 1) + 0.06 * (ix['console.show'] === false ? 0 : 1)
+    + 0.06 * wheel + 0.04 * shift + 0.08 * (ix['floor.carpet'] === false ? 0 : 1);
+  return Math.max(0, Math.min(1, score - cage * 0.3));
+}
+
 export function rate(i: RatingInput): Rating[] {
   const { a, spec: e, layout: L, chassis: ch, drivetrain: dt, interior: ix } = i;
   const h = a.handling, p = a.performance;
@@ -95,9 +110,8 @@ export function rate(i: RatingInput): Rating[] {
   const lockedDiff = ['front', 'rear', 'centre'].some((k) => ['locked', 'lsd', 'torsen'].includes(str(dt[`diff.${k}.type`])) && (k === 'centre' ? drive === 'AWD' : k === 'front' ? drive !== 'RWD' : drive !== 'FWD'));
   const fullLocker = ['front', 'rear', 'centre'].some((k) => str(dt[`diff.${k}.type`]) === 'locked');
   const utilFixtures = i.design.fixtures.filter((x) => UTILITY_FIXTURES.has(x.type)).length;
-  const price = i.cost.price;
   const engineUnits = ev ? 0.5 : scale(e.cylinders, 3, 12);
-  const trimCost = i.cost.sections.interior.total;
+  const trim = interiorTrim(ix);
   const warnings = e.warnings.length;
   const range = i.economy.rangeKm;
 
@@ -131,11 +145,10 @@ export function rate(i: RatingInput): Rating[] {
       C('Adaptive or air suspension', `${ch['dampers.adaptive'] === true ? 'adaptive' : 'passive'}${str(ch['front.springType']) === 'air' ? ', air' : ''}`, (ch['dampers.adaptive'] === true ? 0.6 : 0) + (str(ch['front.springType']) === 'air' ? 0.4 : 0), 0.7)
     ],
     prestige: [
-      C('Price', `$${Math.round(price / 100) * 100}`, Math.min(1, Math.max(0, Math.log(price / 20e3) / Math.log(12.5))), 2.5),
-      C('Power', `${f(e.peakPower.kw, 0)} kW`, scale(e.peakPower.kw, 80, 600), 2),
+      C('Power', `${f(e.peakPower.kw, 0)} kW`, scale(e.peakPower.kw, 80, 600), 3),
       C('Engine character', ev ? `${e.electric!.motorCount} motor` : `${e.cylinders} cyl`, engineUnits, 1),
       C('Materials', material.replace('_', ' '), ({ mild_steel: 0, hss: 0.25, aluminium: 0.6, carbon: 1 } as Record<string, number>)[material] ?? 0.25, 1.5),
-      C('Interior spend', `$${Math.round(trimCost / 100) * 100}`, scale(trimCost, 1500, 9000), 1.5),
+      C('Interior trim level', `${Math.round(trim * 100)} %`, trim, 2.5),
       C('Size', `${f(L.length, 2)} m`, scale(L.length, 3.6, 5.4), 1),
       C('Top speed', `${f(kmh, 0)} km/h`, scale(kmh, 170, 340), 0.5)
     ],
@@ -191,8 +204,8 @@ export function rate(i: RatingInput): Rating[] {
       C('Engine warnings', `${warnings}`, Math.max(0, 1 - 0.25 * warnings), 0.7)
     ],
     economy: [
-      C(ev ? 'Energy use' : 'Fuel use', ev ? `${f(i.economy.kwh100, 1)} kWh/100 km` : `${f(i.economy.l100, 1)} L/100 km`, ev ? scale(i.economy.kwh100, 26, 12) : scale(i.economy.l100, 14, 3.5), 5.5),
-      C('Purchase price', `$${Math.round(price / 100) * 100}`, scale(price, 90e3, 15e3), 2.5),
+      C(ev ? 'Energy use' : 'Fuel use', ev ? `${f(i.economy.kwh100, 1)} kWh/100 km` : `${f(i.economy.l100, 1)} L/100 km`, ev ? scale(i.economy.kwh100, 26, 12) : scale(i.economy.l100, 14, 3.5), 4.5),
+      C('Highway use', ev ? `${f(i.economy.highway.kwh100, 1)} kWh/100 km` : `${f(i.economy.highway.l100, 1)} L/100 km`, ev ? scale(i.economy.highway.kwh100, 28, 13) : scale(i.economy.highway.l100, 12, 3.5), 2),
       C('Range', `${f(range, 0)} km`, scale(range, ev ? 150 : 250, ev ? 700 : 1000), 1),
       C('Mass (tyres, brakes, wear)', `${Math.round(i.massKg)} kg`, scale(i.massKg, 2200, 800), 1)
     ],

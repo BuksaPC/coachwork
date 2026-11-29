@@ -6,10 +6,9 @@ import { activeTrimId, trimList } from '../../core/trims';
 import { designStore } from '../state/app';
 import { useStore } from '../state/store';
 
-const usd = (n: number) => { const r = Math.round(n / 100) * 100; return r >= 1e6 ? `$${(r / 1e6).toFixed(2)}M` : `$${r.toLocaleString('en-US')}`; };
 const LABEL: Record<string, string> = { sportiness: 'Sportiness', drivability: 'Drivability', comfort: 'Comfort', safety: 'Safety', economy: 'Economy rating', prestige: 'Prestige', reliability: 'Reliability' };
 
-/** Summary table comparing every trim: performance, lap time, economy, price and key ratings. Shown only when there is more than one trim. */
+/** Summary table comparing every trim: performance, lap time, economy and key ratings. Shown only when there is more than one trim. */
 export function TrimCompare() {
   const rev = useStore(designStore.state, (s) => s.rev);
   const raw = designStore.raw;
@@ -53,7 +52,6 @@ export function TrimCompare() {
               {line('Top speed', (r) => r.topSpeedKmh, (r) => `${Math.round(r.topSpeedKmh)} km/h`, false)}
               {line('Lap time', (r) => r.lapTime, (r) => (r.lapTime ? lapTimeString(r.lapTime) : 'n/a'), true)}
               {line('Economy', (r) => (r.electric ? null : r.consumption), (r) => (r.electric ? `${r.consumption.toFixed(1)} kWh/100 km` : `${r.consumption.toFixed(1)} L/100 km`), true)}
-              {line('Price', (r) => r.price, (r) => usd(r.price), true)}
               {line('Mass', (r) => r.massKg, (r) => `${Math.round(r.massKg)} kg`, true)}
               {RATING_IDS.filter((id) => COMPARE_RATINGS.includes(id)).map((id) => line(LABEL[id], (r) => r.ratings[id], (r) => String(r.ratings[id] ?? '-'), false))}
             </tbody>

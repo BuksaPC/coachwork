@@ -25,19 +25,17 @@ export interface GearboxInfo {
   shiftTorque: number;
   /** Rotating inertia at the input side (kg·m²), without clutch or converter. */
   inputInertia: number;
-  /** Relative cost of complexity, manual = 1. */
-  cost: number;
 }
 export const GEARBOX_INFO: Record<GearboxType, GearboxInfo> = {
-  manual: { massKg: 42, efficiency: 0.955, shiftTime: 0.3, shiftTorque: 0, inputInertia: 0.015, cost: 1 },
-  sequential: { massKg: 38, efficiency: 0.95, shiftTime: 0.08, shiftTorque: 0, inputInertia: 0.01, cost: 2.4 },
-  dct: { massKg: 75, efficiency: 0.95, shiftTime: 0.08, shiftTorque: 1, inputInertia: 0.07, cost: 3 },
-  automatic: { massKg: 80, efficiency: 0.93, shiftTime: 0.25, shiftTorque: 0.35, inputInertia: 0.02, cost: 2.2 },
-  cvt: { massKg: 70, efficiency: 0.88, shiftTime: 0.02, shiftTorque: 1, inputInertia: 0.04, cost: 1.8 }
+  manual: { massKg: 42, efficiency: 0.955, shiftTime: 0.3, shiftTorque: 0, inputInertia: 0.015 },
+  sequential: { massKg: 38, efficiency: 0.95, shiftTime: 0.08, shiftTorque: 0, inputInertia: 0.01 },
+  dct: { massKg: 75, efficiency: 0.95, shiftTime: 0.08, shiftTorque: 1, inputInertia: 0.07 },
+  automatic: { massKg: 80, efficiency: 0.93, shiftTime: 0.25, shiftTorque: 0.35, inputInertia: 0.02 },
+  cvt: { massKg: 70, efficiency: 0.88, shiftTime: 0.02, shiftTorque: 1, inputInertia: 0.04 }
 };
 export const CLUTCH_INFO = {
-  single: { massKg: 5, inertia: 0.06, capacityFactor: 1.3, cost: 1 },
-  twin: { massKg: 8, inertia: 0.045, capacityFactor: 1.7, cost: 1.8 }
+  single: { massKg: 5, inertia: 0.06, capacityFactor: 1.3 },
+  twin: { massKg: 8, inertia: 0.045, capacityFactor: 1.7 }
 } as const;
 const CONVERTER_INERTIA = 0.15;
 /** Final drive and differential efficiency per layout (hypoid RWD loses most, helical transaxle FWD the least). */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadVehicle } from '../src/beamng';
 import { buildCar, createDefaultDesign, normalizeDesign } from '../src/core/pipeline';
-import { eraCostIndex, eraSafetyBonus, eraWarnings } from '../src/core/era';
+import { eraSafetyBonus, eraWarnings } from '../src/core/era';
 import { ERA_TABLE } from '../src/core/era-table';
 import { activeTrimId, addTrim, deleteTrim, overriddenSections, renameTrim, resetTrimSection, resolveTrim, trimList } from '../src/core/trims';
 import { withValue } from '../src/ui/state/design-ops';
@@ -140,7 +140,6 @@ describe('era realism', () => {
   it('is silent when off, however early the year', () => {
     expect(eraWarnings(mk(1950, false, dct))).toEqual([]);
     expect(eraSafetyBonus(mk(1950, false))).toBe(0);
-    expect(eraCostIndex(mk(1950, false))).toBe(1);
   });
 
   it('warns for technology newer than the year, and only then', () => {
@@ -169,11 +168,9 @@ describe('era realism', () => {
     expect(clean.warnings.filter((x) => x.startsWith('Era:'))).toEqual([]);
   });
 
-  it('nudges safety and cost with the year', () => {
+  it('nudges safety with the year', () => {
     expect(eraSafetyBonus(mk(1960, true))).toBeGreaterThan(eraSafetyBonus(mk(1995, true)));
     expect(eraSafetyBonus(mk(2015, true))).toBe(0);
-    expect(eraCostIndex(mk(1970, true))).toBeLessThan(eraCostIndex(mk(2000, true)));
-    expect(eraCostIndex(mk(2026, true))).toBe(1);
   });
 
   it('keeps every table entry sourced and dated', () => {

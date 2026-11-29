@@ -23,7 +23,7 @@ export interface CarDesign {
     author: string;
     year: number;
     bodyStyle: string; // 'Coupe', 'Sedan', ... (BeamNG info.json "Body Style")
-    /** Optional era realism: warn about technology that did not exist in `year` and nudge safety/cost stats (src/core/era.ts). */
+    /** Optional era realism: warn about technology that did not exist in `year` and nudge the safety stat (src/core/era.ts). */
     eraRealism?: boolean;
   };
   body: {
