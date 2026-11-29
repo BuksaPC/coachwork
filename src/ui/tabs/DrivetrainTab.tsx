@@ -11,6 +11,7 @@ import { resolveParams } from '../../core/params';
 import { analyseBraking, inputFromCar, simulateDrivetrain, drivetrainWarnings, type CarLike } from '../../analysis';
 import { AWD_KINDS, CLUTCH_KINDS, DIFF_KINDS, DRIVE_CHARTS, DiffPanel, DriveCharts, GearTable, GearboxFacts, OptionTiles, RatioHelper, ResultCards, setDrivetrainValue, type DriveChart } from '../components/drivetrain-ui';
 import { ChartPicker } from '../components/ChartPicker';
+import { TestTrackPanel } from '../components/TestTrackPanel';
 
 /** Finds gear ratios among numeric drivetrain params by id/label (ids belong to the beamng module, so match loosely). */
 export function findGears(values: Values): { gears: { label: string; ratio: number }[]; finalDrive: number } {
@@ -146,6 +147,12 @@ export function DrivetrainTab() {
           )}
           {graphId && graphId !== 'gear' && sim && <DriveCharts r={sim.result} input={sim.input} electric={!!electric} chart={graphId} />}
           {!hasGearChart && !sim && <div class="empty">Gear chart appears when the drivetrain defines gear ratios.</div>}
+          {sim && (
+            <details class="chart-wrap" data-testid="test-track-section" open>
+              <summary class="sub">Test track (lap time)</summary>
+              <TestTrackPanel input={sim.input} />
+            </details>
+          )}
         </section>
       )}
       <details class="chart-wrap" data-testid="drivetrain-advanced">

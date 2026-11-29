@@ -9,11 +9,12 @@ import { electricDrive } from '../beamng/electric';
 import { interp } from './model';
 import { AIR_DENSITY, aeroOfFixtures, bodyCdA } from './aero';
 import { drivelineFromValues } from './drivetrain';
+import { brakeSpecOf, effectiveBrakes } from './brakes';
+import { compoundOf } from '../core/tyre-compounds';
 import type { AxleInput, VehicleInput } from './types';
 
 /** Static roll-centre height (m) typical of each suspension type at design ride height. An estimate, not read from geometry. */
 export const ROLL_CENTRE: Record<string, number> = { macpherson: 0.09, double_wishbone: 0.06, multilink: 0.1, torsion_beam: 0.25, solid_axle_coil: 0.35, solid_axle_leaf: 0.4, pushrod: 0.04 };
-const CRR: Record<string, number> = { eco: 0.009, standard: 0.012, sport: 0.013, semislick: 0.015, slick: 0.017 };
 
 /** The parts of a BuiltCar (or the UI's BuiltLite) the analysis reads. */
 export interface CarLike {
@@ -43,7 +44,8 @@ export function inputFromCar(car: CarLike): VehicleInput {
   const frontFrac = veh.frontWeightFraction ?? 0.5;
   const cogZ = veh.centerOfGravity?.[2] ?? L.height * 0.33;
 
-  const sensitivity = num(ch['tires.loadSensitivity'], 1);
+  const compoundId = String(d.wheels['tire.compound'] ?? 'standard');
+  const sensitivity = num(ch['tires.loadSensitivity'], 1) * compoundOf(compoundId).loadSens;
   const soft = num(ch['tires.softness'], 0.6);
   const side = num(ch['tires.sidewall'], 1);
   const axle = (a: 'front' | 'rear'): AxleInput => {
@@ -110,7 +112,9 @@ export function inputFromCar(car: CarLike): VehicleInput {
   if (h && h.placement === 'crank' && h.motorTorqueCurve?.length) torque = torque.map(([r, t]) => [r, t + interp(h.motorTorqueCurve, r)] as [number, number]);
   const peakRpm = spec.peakTorque.rpm;
   const aero = aeroFromFixtures(car);
-  const compound = String(d.wheels['tire.compound'] ?? 'standard');
+  const compound = compoundOf(String(d.wheels['tire.compound'] ?? 'standard'));
+  const brakes = brakeSpecOf(ch, car.wheels);
+  const eb = effectiveBrakes(num(ch['brakes.torque'], 5200), num(ch['brakes.bias'], 0.66), brakes);
 
   return {
     massKg: veh.massKg,
@@ -124,7 +128,7 @@ export function inputFromCar(car: CarLike): VehicleInput {
     clAFront: aero.clAFront,
     clARear: aero.clARear,
     airDensity: AIR_DENSITY,
-    rollingResistance: CRR[compound] ?? 0.012,
+    rollingResistance: compound.crr,
     drive,
     torqueCurve: torque,
     idleRpm: spec.idleRPM,
@@ -136,8 +140,9 @@ export function inputFromCar(car: CarLike): VehicleInput {
     driveline,
     electric: !!spec.electric,
     launchRpm: Math.min(spec.redlineRPM * 0.8, Math.max(spec.idleRPM * 1.5, peakRpm * 1.05)),
-    brakeBias: num(ch['brakes.bias'], 0.66),
-    brakeTorqueTotal: num(ch['brakes.torque'], 5200),
+    brakeBias: eb.bias,
+    brakeTorqueTotal: eb.total,
+    brakes,
     abs: ch['brakes.abs'] !== false
   };
 }

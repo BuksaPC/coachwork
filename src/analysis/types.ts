@@ -63,6 +63,8 @@ export interface VehicleInput {
   brakeBias: number; // front fraction
   brakeTorqueTotal: number; // Nm at all four wheels
   abs: boolean;
+  /** Brake hardware (disc/drum, rotor, pistons, disc radius). Absent = plain vented discs. */
+  brakes?: import('./brakes').BrakeSpec;
 }
 
 /** How a differential or coupling holds torque between its two outputs; see analysis/drivetrain.ts lockTorque. */
