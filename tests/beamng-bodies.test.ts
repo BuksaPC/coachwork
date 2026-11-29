@@ -122,10 +122,8 @@ describe('installed fixtures become removable parts', () => {
     expect(settleTest(v, 2).stable).toBe(true);
     const p = dropTest(v, 0.5);
     expect(p.brokenBeams).toBe(0);
-    // The skirt's ~16 kg sits on stiff sill mounts, so the drivetrain ring-down after the drop is slower than with no
-    // fixtures: at 2.5 s the transmission node still moves at 0.5-0.7 m/s depending on a 1-2 cm blend shift (the skirt
-    // alone gave 0.58 before blending, 0.33 with no fixtures). Nothing breaks and the ring-down decays to ~0.1 m/s by 6 s
-    // exactly like the bare car, so assert the settled state rather than a snapshot of a still-decaying oscillation.
+    // Fixtures anchor to nearby body nodes with damped mounts, so the drivetrain ring-down matches the bare car (~0.33 m/s).
+    expect(p.maxSpeed, p.notes.join('; ')).toBeLessThan(0.6);
     const settled = dropTest(v, 0.5, 4);
     expect(settled.brokenBeams).toBe(0);
     expect(settled.maxSpeed, settled.notes.join('; ')).toBeLessThan(0.6);

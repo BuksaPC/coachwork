@@ -160,11 +160,20 @@ function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], mount
       }
   const rigid: Props = { beamSpring: 801000, beamDamp: 200, beamDeform: Math.round(8000 * strength), beamStrength: FLT_MAX };
   for (let a = 0; a < ids.length; a++) for (let c = a + 1; c < ids.length; c++) part.beam(ids[a], ids[c], rigid);
+  // Mount damping is high on purpose: a long rigid skirt on stiff, lightly damped mounts rings the drivetrain (0.58 -> 0.41 m/s at 2.5 s).
   // Mount the four nodes nearest the supporting panel/body; breakable so the piece can be knocked off.
-  const near = [...ids].sort((p, q) => distToNodes(ctx.nodes.get(p)!.pos, mountNodes) - distToNodes(ctx.nodes.get(q)!.pos, mountNodes)).slice(0, 4);
+  // Anchor only to body nodes close to the piece (a skirt must not be tied up to roof/window nodes across the cabin):
+  // grow the search margin until at least 4 candidates fall inside the box bounds plus that margin.
+  let local = mountNodes;
+  for (const margin of [0.12, 0.2, 0.3, 0.45]) {
+    local = mountNodes.filter((n) => n.pos.every((c, k) => c >= min[k] - margin && c <= max[k] + margin));
+    if (local.length >= 4 && !degenerateMount(local, ext)) break;
+  }
+  if (local.length < 4) local = mountNodes;
+  const near = [...ids].sort((p, q) => distToNodes(ctx.nodes.get(p)!.pos, local) - distToNodes(ctx.nodes.get(q)!.pos, local)).slice(0, 4);
   for (const id of near)
-    for (const t of anchors(mountNodes, ctx.nodes.get(id)!.pos, 3))
-      part.beam(id, t.id, { beamSpring: 601000, beamDamp: 300, beamDeform: Math.round(6000 * strength), beamStrength: Math.round(14000 * strength), breakGroup: `${group}_mount` });
+    for (const t of anchors(local, ctx.nodes.get(id)!.pos, 3))
+      part.beam(id, t.id, { beamSpring: 601000, beamDamp: 800, beamDeform: Math.round(6000 * strength), beamStrength: Math.round(14000 * strength), breakGroup: `${group}_mount` });
   // top face collides and has drag
   const top = ids.filter((_, k) => k % 2 === 1); // z = max
   const [p0, p1, p2, p3] = [top[0], top[1], top[3], top[2]];
@@ -172,6 +181,15 @@ function aeroBox(ctx: BuildCtx, part: Part, group: string, ms: MeshData[], mount
   part.tri(p0, p3, p2, { group, dragCoef: 10, groundModel: 'metal' });
   triOut.push(...part.triangles.slice(-2));
   return ids;
+}
+
+/** True when the candidates are (nearly) collinear along the piece's long axis, so mounts to them would only form a hinge. */
+function degenerateMount(nodes: NodeInfo[], ext: Vec3): boolean {
+  const long = ext.indexOf(Math.max(...ext));
+  return [0, 1, 2].filter((k) => k !== long).some((k) => {
+    const cs = nodes.map((n) => n.pos[k]);
+    return Math.max(...cs) - Math.min(...cs) < 0.1 && ext[long] > 0.5;
+  });
 }
 
 function distToNodes(p: Vec3, nodes: NodeInfo[]): number {
