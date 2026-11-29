@@ -14,7 +14,7 @@ export const GEARBOX_KINDS: Kind[] = [
 /** Visual picker for gearbox.type (the same value the Gearbox group's dropdown edits). */
 export function GearboxTiles({ value, onPick }: { value: string; onPick(id: string): void }) {
   return (
-    <div class="tiles" role="radiogroup" aria-label="Transmission type" data-testid="gearbox-tiles">
+    <div class="tiles gb-tiles" role="radiogroup" aria-label="Transmission type" data-testid="gearbox-tiles">
       {GEARBOX_KINDS.map((k) => (
         <button key={k.id} type="button" role="radio" aria-checked={value === k.id} class={`tile ${value === k.id ? 'on' : ''}`} data-gearbox={k.id} onClick={() => onPick(k.id)}>
           <svg viewBox="0 0 32 34" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d={k.icon} /></svg>

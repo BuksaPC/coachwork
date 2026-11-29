@@ -629,6 +629,15 @@ add({
   curvature: h('How much the grille bends to follow the curve of the nose.', '0 = flat, 1 = follows the body', 'Cosmetic.')
 });
 
+/* ---------------------------------------------------------------- Screen labels (not params) */
+add({
+  'ui.realism': h('Realism score from 0 to 100: how closely the body proportions match a typical car of its class. The orange badge means something is off; hover it for the specific hints.', 'Aim for 80 or more.', 'Only proportions are scored; it does not judge styling or the drawing.'),
+  'chassis.understeerGradient': h('How much more steering angle the car needs per g of sideways acceleration as speed rises. Positive means the car understeers (the front runs wide); negative means oversteer.', 'Near 0 is neutral.', 'Driven by tyre grip balance, roll stiffness and camber on each axle.'),
+  'chassis.rollGradient': h('How many degrees the body leans per g of sideways acceleration.', 'Lower is flatter and more predictable in corners.', 'Set by roll stiffness, spring rates and roll centre heights. The share at the front shows how the roll stiffness splits between the axles.'),
+  'chassis.characteristicSpeed': h('The speed at which an understeering car needs twice the Ackermann steering angle to hold a corner. Below it the car is more agile; above it, it understeers more and more.', 'Only exists for understeering cars; a critical speed is shown for oversteering ones.', 'Depends on the understeer gradient and the wheelbase.'),
+  'export.settleTest': h('Runs a quick physics check of the exported BeamNG vehicle: it drops the car onto its suspension and reports whether it settles still, how far it sags and whether any beams break.', 'Run it after structural or suspension changes, before exporting.', 'Does not change the design; it only reports.')
+});
+
 /** Fixture param ids that are described by their own generic text above (kept for the coverage test). */
 export const HELP_TEXT: Readonly<Record<string, HelpText>> = T;
 
@@ -657,6 +666,12 @@ add({
   'nose.fenderSharpness': h('Adds crispness to the front fender top and shoulder ridge.', '0 retains the saved crease; 2 crisp; 4 hard.', 'Fades into the cabin without sharpening the roof or rear fenders.'),
   'style.era': h('Which era style (1970s, 1990s or modern) was applied over the body preset. It is a marker; the era buttons on the Body tab do the actual restyling of creases, corner radii, glass angles and wheel style.', 'Preset for the unmodified body type.', 'Changing it alone does not move any geometry; applying an era also sets crease, radius, glass and rim-style values.')
 });
+/** Short tooltip text for a screen label, by key (undefined when there is no entry). */
+export function helpTitle(key: string): string | undefined {
+  const t = T[key];
+  return t ? (t.typical ? `${t.what} ${t.typical}` : t.what) : undefined;
+}
+
 /** The help to show for a param: our table first, else def.help, else undefined. */
 export function helpFor(def: Pick<ParamDef, 'id' | 'help'>): HelpText | undefined {
   const t = T[def.id];

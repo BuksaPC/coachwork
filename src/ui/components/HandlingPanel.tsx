@@ -1,3 +1,4 @@
+import { helpTitle } from '../help-text';
 import { useMemo } from 'preact/hooks';
 import { analyseCar, type Analysis } from '../../analysis';
 import type { BuiltLite } from '../build/types';
@@ -23,9 +24,9 @@ export function balanceWord(k: number): string {
   return 'near neutral';
 }
 
-export function Stat({ k, v, unit, sub }: { k: string; v: string; unit?: string; sub?: string }) {
+export function Stat({ k, v, unit, sub, help }: { k: string; v: string; unit?: string; sub?: string; help?: string }) {
   return (
-    <div class="card">
+    <div class="card" title={help}>
       <div class="card-k">{k}</div>
       <div class="card-v mono">{v}{unit && <small> {unit}</small>}</div>
       {sub && <div class="card-s">{sub}</div>}
@@ -38,9 +39,9 @@ export function KeyFigures({ a }: { a: Analysis }) {
     p = a.performance;
   return (
     <div class="cards" data-testid="handling-figures">
-      <Stat k="Understeer gradient" v={h.kLow.toFixed(2)} unit="deg/g" sub={`${balanceWord(h.kLow)}; ${h.kHigh.toFixed(1)} at 80 % of the limit`} />
+      <Stat k="Understeer gradient" v={h.kLow.toFixed(2)} unit="deg/g" sub={`${balanceWord(h.kLow)}; ${h.kHigh.toFixed(1)} at 80 % of the limit`} help={helpTitle('chassis.understeerGradient')} />
       <Stat k="Max lateral" v={h.maxLatG.toFixed(2)} unit="g" sub={`limit: ${h.limitBalance}`} />
-      <Stat k="Roll gradient" v={h.rollGradient.toFixed(1)} unit="deg/g" sub={`${Math.round(h.rollStiffShare * 100)} % of roll stiffness at the front`} />
+      <Stat k="Roll gradient" v={h.rollGradient.toFixed(1)} unit="deg/g" sub={`${Math.round(h.rollStiffShare * 100)} % of roll stiffness at the front`} help={helpTitle('chassis.rollGradient')} />
       <Stat k="0-100 km/h" v={p.t0to100 ? p.t0to100.toFixed(1) : 'n/a'} unit="s" sub={p.quarterMile ? `quarter mile ${p.quarterMile.time.toFixed(1)} s at ${p.quarterMile.trapSpeed.toFixed(0)} km/h` : undefined} />
       <Stat k="Top speed" v={(p.topSpeed * 3.6).toFixed(0)} unit="km/h" sub={p.topSpeedLimit === 'gearing' ? 'limited by gearing' : 'limited by power and drag'} />
       <Stat k="Braking 100-0" v={p.brake100.distance.toFixed(1)} unit="m" sub={`${p.brake100.avgDecel.toFixed(2)} g average, ${p.brake100.limit}`} />
@@ -68,7 +69,7 @@ export function HandlingPanel({ car }: { car: BuiltLite | null }) {
       <KeyFigures a={a} />
       <Sec title="Understeer / oversteer" open>
         <UndersteerChart a={a} />
-        <p class="muted">Steering needed at {(a.handling.refSpeed * 3.6).toFixed(0)} km/h. Above the dashed neutral line the car understeers, below it oversteers. Characteristic speed: {a.handling.characteristicSpeed ? `${(a.handling.characteristicSpeed * 3.6).toFixed(0)} km/h` : a.handling.criticalSpeed ? `critical ${(a.handling.criticalSpeed * 3.6).toFixed(0)} km/h (oversteer)` : 'neutral'}.</p>
+        <p class="muted" title={helpTitle('chassis.characteristicSpeed')}>Steering needed at {(a.handling.refSpeed * 3.6).toFixed(0)} km/h. Above the dashed neutral line the car understeers, below it oversteers. Characteristic speed: {a.handling.characteristicSpeed ? `${(a.handling.characteristicSpeed * 3.6).toFixed(0)} km/h` : a.handling.criticalSpeed ? `critical ${(a.handling.criticalSpeed * 3.6).toFixed(0)} km/h (oversteer)` : 'neutral'}.</p>
       </Sec>
       <Sec title="Balance vs speed">
         <BalanceChart a={a} />

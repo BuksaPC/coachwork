@@ -3,6 +3,7 @@
  * kinematic / spring / damper charts and a summary row, per axle. Everything is recomputed live from the chassis values
  * (the build supplies the layout, tyres and mass); advanced raw sliders stay reachable in a collapsible panel.
  */
+import { helpTitle } from '../help-text';
 import { useMemo, useState } from 'preact/hooks';
 import { analyseCar, type Analysis } from '../../analysis';
 import { chassisParamDefs } from '../../beamng';
@@ -211,10 +212,10 @@ export function SuspensionSection({ car }: { car: BuiltLite | null }) {
   return (
     <div class="susp-section" data-testid="suspension-section">
       <div class="cards susp-top" data-testid="susp-figures">
-        <Stat k="Roll gradient" v={h.rollGradient.toFixed(1)} unit="deg/g" sub={`${Math.round(h.rollStiffShare * 100)} % of roll stiffness at the front`} />
+        <Stat k="Roll gradient" v={h.rollGradient.toFixed(1)} unit="deg/g" sub={`${Math.round(h.rollStiffShare * 100)} % of roll stiffness at the front`} help={helpTitle('chassis.rollGradient')} />
         <Stat k="Flat-ride ratio" v={h.flatRideRatio.toFixed(2)} sub="rear / front ride frequency, aim 1.1-1.3" />
         <Stat k="Braking dive" v={h.pitch.diveDegPerG.toFixed(2)} unit="deg/g" sub={`power squat ${h.pitch.squatDegPerG.toFixed(2)} deg/g`} />
-        <Stat k="Understeer gradient" v={h.kLow.toFixed(2)} unit="deg/g" sub="updates with roll stiffness, roll centre and camber" />
+        <Stat k="Understeer gradient" v={h.kLow.toFixed(2)} unit="deg/g" sub="updates with roll stiffness, roll centre and camber" help={helpTitle('chassis.understeerGradient')} />
       </div>
       <div class="seg susp-axle-switch" role="group" aria-label="Axle" data-testid="susp-axle-switch">
         {(['front', 'rear'] as const).map((x) => (

@@ -582,3 +582,33 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .quality label { display: grid; grid-template-columns: 82px 1fr 34px; padding-right: 6px; gap: 8px; align-items: center; font-size: 12px; color: var(--text-dim); }
 .quality input[type='range'] { width: 100%; accent-color: var(--accent); }
 .quality .qval { text-align: right; color: var(--text); }
+
+/* UX pass (ux-fix): short-height rail, toolbars that wrap, readable gearbox cards, wrapped panel names, previews. */
+@media (max-height: 820px) {
+  .rail { padding: 4px 4px; gap: 0; }
+  .rail button { padding: 4px 0 3px; gap: 1px; font-size: 10px; }
+  .rail button svg { width: 18px; height: 18px; }
+}
+.stage { container-type: inline-size; container-name: stage; }
+.vp-bar { max-width: calc(100% - 24px); flex-wrap: wrap; }
+@container stage (max-width: 920px) {
+  .vp-toggles { top: 52px; right: auto; left: 12px; }
+}
+.tiles.gb-tiles { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.gb-tiles .tile { align-items: stretch; text-align: left; font-size: 12px; line-height: 1.4; padding: 8px 10px; color: var(--text); gap: 4px; }
+.gb-tiles .tile svg { height: 30px; width: 100%; color: var(--text-dim); }
+.gb-tiles .tile.on svg { color: var(--accent); }
+.gb-tiles .tile .t-name { font-size: 13px; }
+.gb-tiles .tile .t-pro, .gb-tiles .tile .t-con { font-size: 12px; }
+.gb-tiles .tile > span:nth-child(3) { color: var(--text-dim); }
+.field select { max-width: 100%; }
+.field { min-width: 0; }
+.list .name { white-space: normal; overflow-wrap: anywhere; }
+.list-main .muted { white-space: normal; }
+.engine-preview { height: auto; aspect-ratio: 400 / 180; }
+.engine-preview-empty { display: grid; place-items: center; aspect-ratio: auto; min-height: 56px; padding: 10px; text-align: center; color: var(--text-dim); font-size: 12px; }
+.chart .region { font-size: 12px; font-style: normal; paint-order: stroke; stroke: var(--surface-0); stroke-width: 3px; }
+.params-tools { flex-wrap: wrap; }
+.params-tools .search-wrap { flex: 1 1 200px; }
+.advanced-toggle { white-space: nowrap; }
+.list-main .muted { overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }

@@ -30,19 +30,21 @@ export function PanelsTab() {
   const cuts = effectiveCuts(design);
   const panels = car?.body.panels ?? [];
   const removed = new Set(design.body.removedPanels);
-  const rows = panels.filter((p) => !removed.has(p.id)).map((p) => ({ id: p.id, label: `${p.kind} ${p.side}`, cut: cuts.find((c) => c.id === p.id || p.id.startsWith(c.id)), info: p }));
+  const SIDE_WORD: Record<string, string> = { C: 'centre', L: 'left', R: 'right' };
+  const rows = panels.filter((p) => !removed.has(p.id)).map((p) => ({ id: p.id, label: `${p.kind} · ${SIDE_WORD[p.side] ?? p.side}`, cut: cuts.find((c) => c.id === p.id || p.id.startsWith(c.id)), info: p }));
   const selectedHole = sel?.kind === 'hole' ? design.body.holes.find((h) => h.id === sel.id) : undefined;
   const allGap = cuts.length ? cuts[0].gap : 0.004;
   const patchHole = (patch: Partial<BodyHole>, key: string) => selectedHole && designStore.update((d) => withHole(d, selectedHole.id, patch), `hole:${selectedHole.id}:${key}`);
   return (
     <div class="stack" data-testid="panels-tab">
       <h3 class="sub">Panels ({rows.length})</h3>
+      <p class="muted">Part and side (C centre, L left, R right). The Hinge menu sets how the panel opens: front, rear or top edge, gullwing or scissor; none keeps it fixed.</p>
       {rows.length === 0 && <div class="empty">No fitted panels. Restore a removed panel below, or add panel cuts in the body module.</div>}
       <ul class="list" data-testid="panel-list">
         {rows.map((r) => (
           <li key={r.id} class={sel?.kind === 'panel' && sel.id === r.id ? 'sel' : ''}>
-            <button class="list-main" onClick={() => ui.patch({ selection: { kind: 'panel', id: r.id }, holePlace: null })}><span class="name">{r.id}</span><span class="muted">{r.label}</span></button>
-            <select aria-label={`Hinge for ${r.id}`} value={r.cut?.hinge ?? r.info.hinge ?? 'none'} disabled={!r.cut} onChange={(e) => designStore.update((d) => withCut(d, r.cut!.id, { hinge: (e.target as HTMLSelectElement).value as HingeKind }))}>
+            <button class="list-main" title={`${r.id} (${r.label})`} onClick={() => ui.patch({ selection: { kind: 'panel', id: r.id }, holePlace: null })}><span class="name">{r.id}</span><span class="muted">{r.label}</span></button>
+            <select aria-label={`Hinge for ${r.id}`} title={r.cut ? 'Hinge: the edge the panel opens from (front, rear or top), gullwing or scissor, or none for a fixed panel' : 'Add a panel cut to choose a hinge'} value={r.cut?.hinge ?? r.info.hinge ?? 'none'} disabled={!r.cut} onChange={(e) => designStore.update((d) => withCut(d, r.cut!.id, { hinge: (e.target as HTMLSelectElement).value as HingeKind }))}>
               {(r.cut ? HINGES : [r.info.hinge ?? 'none']).map((h) => <option key={h} value={h}>{h}</option>)}
             </select>
             <button class="btn small danger" aria-label={`Remove ${r.id}`} onClick={() => { designStore.commit(setPanelRemoved(design, r.id, true)); if (sel?.kind === 'panel' && sel.id === r.id) ui.patch({ selection: null }); }}>Remove</button>
