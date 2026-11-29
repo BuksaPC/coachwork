@@ -103,12 +103,10 @@ export function GearboxFacts({ input, r, values }: { input: VehicleInput; r: Dri
   const dl = input.driveline;
   if (!dl || dl.type === 'ev') return null;
   const type = dl.type;
-  const info = GEARBOX_INFO[type];
   const eff = dl.gearEff;
   const lo = Math.min(...eff),
     hi = Math.max(...eff);
   const clutch = String(values['clutch.type'] ?? 'single') === 'twin' ? 'twin' : 'single';
-  const cost = info.cost * ((type === 'manual' || type === 'sequential') && clutch === 'twin' ? 1.25 : 1);
   const first = r.gears[0],
     last = r.gears[r.gears.length - 1];
   return (
@@ -117,7 +115,6 @@ export function GearboxFacts({ input, r, values }: { input: VehicleInput; r: Dri
       <Stat k="Shift time" v={dl.shiftTime.toFixed(2)} unit="s" sub={dl.shiftTorque >= 1 ? 'no torque interruption' : `${Math.round((1 - dl.shiftTorque) * 100)} % torque cut while shifting`} />
       <Stat k="Gearbox mass" v={gearboxMassKg(type, String(values.drive ?? 'RWD'), clutch).toFixed(0)} unit="kg" sub={`${(dl.engineInertia * 1000).toFixed(0)} g·m² rotating at the engine`} />
       <Stat k="Rotating mass" v={`+${((first.massFactor - 1) * 100).toFixed(0)}`} unit="% in 1st" sub={`+${((last.massFactor - 1) * 100).toFixed(0)} % in top gear`} />
-      <Stat k="Cost of complexity" v={`${cost.toFixed(1)}`} unit="x manual" sub={type === 'dct' ? 'two clutches, mechatronics' : type === 'automatic' ? 'converter, planetary sets' : type === 'sequential' ? 'dog rings, actuators' : type === 'cvt' ? 'belt and pulleys' : 'simplest and cheapest'} />
     </div>
   );
 }

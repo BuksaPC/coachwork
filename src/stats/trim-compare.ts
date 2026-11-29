@@ -17,7 +17,6 @@ export interface TrimFigures {
   electric: boolean;
   /** L/100 km, or kWh/100 km for an electric trim. */
   consumption: number;
-  price: number;
   massKg: number;
   ratings: Partial<Record<RatingId, number>>;
 }
@@ -56,7 +55,6 @@ export function compareTrims(raw: CarDesign, trimId?: string): TrimFigures[] {
         lapTime: lap,
         electric: ev,
         consumption: ev ? s.economy.kwh100 : s.economy.l100,
-        price: s.cost.price,
         massKg: car.vehicle.massKg,
         ratings: Object.fromEntries(s.ratings.filter((r) => COMPARE_RATINGS.includes(r.id)).map((r) => [r.id, r.value]))
       };

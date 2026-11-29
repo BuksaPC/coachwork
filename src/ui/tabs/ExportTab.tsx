@@ -136,7 +136,7 @@ export function ExportTab() {
         <Field id="year" label="Year" type="number" value={meta.year} onInput={(v) => setMeta({ year: Math.round(+v) || meta.year })} />
         <Field id="bodyStyle" label="Body style" value={meta.bodyStyle} onInput={(bodyStyle) => setMeta({ bodyStyle })} />
       </div>
-      <label class="check" title="Warn about technology that did not exist in the model year, and adjust the safety and price estimates for the era. Off by default; never blocks."><input type="checkbox" data-testid="era-realism" checked={meta.eraRealism === true} onChange={(e) => setMeta({ eraRealism: (e.target as HTMLInputElement).checked })} /> Era realism (warn about technology newer than the year)</label>
+      <label class="check" title="Warn about technology that did not exist in the model year, and adjust the safety rating for the era. Off by default; never blocks."><input type="checkbox" data-testid="era-realism" checked={meta.eraRealism === true} onChange={(e) => setMeta({ eraRealism: (e.target as HTMLInputElement).checked })} /> Era realism (warn about technology newer than the year)</label>
 
       <h3 class="sub">Checks</h3>
       <ul class="issues" data-testid="checks">

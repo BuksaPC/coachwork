@@ -81,35 +81,8 @@ describe('legacy quality field', () => {
     expect((d as unknown as Record<string, unknown>).quality).toBeUndefined();
     expect((d.trims?.[0].overrides as Record<string, unknown>).quality).toBeUndefined();
     const out = computeStats(buildCar(resolveTrim(d), { quality: 'preview' }) as never);
-    expect(out.cost.price).toBeGreaterThan(0);
     expect(out.ratings.length).toBeGreaterThan(0);
     expect((out as unknown as Record<string, unknown>).quality).toBeUndefined();
-  });
-});
-
-describe('cost and price', () => {
-  it('is in a plausible range and scales with what is built', () => {
-    const sedan = stats(design('sedan')).s.cost, coupe = stats(design('coupe')).s.cost, supercar = stats(design('supercar')).s.cost;
-    expect(sedan.price).toBeGreaterThan(15e3);
-    expect(sedan.price).toBeLessThan(35e3);
-    expect(coupe.price).toBeGreaterThan(sedan.price);
-    expect(supercar.price).toBeGreaterThan(coupe.price);
-    expect(coupe.price).toBeGreaterThan(40e3);
-    expect(coupe.price).toBeLessThan(90e3);
-    const sum = Object.values(sedan.sections).reduce((t, x) => t + x.total, 0);
-    expect(sum).toBeCloseTo(sedan.partsCost, 3);
-  });
-  it('responds to materials, gearbox, suspension and drive layout', () => {
-    const base = stats(design('sedan')).s.cost;
-    const carbon = stats(design('sedan', (d) => { d.chassis['structure.material'] = 'carbon'; })).s.cost;
-    const dct = stats(design('sedan', (d) => { d.drivetrain['gearbox.type'] = 'dct'; })).s.cost;
-    const pushrod = stats(design('sedan', (d) => { d.chassis['front.suspension'] = 'pushrod'; d.chassis['rear.suspension'] = 'pushrod'; })).s.cost;
-    const awd = stats(design('sedan', (d) => { d.drivetrain['drive'] = 'AWD'; d.drivetrain['transfer.lowRange'] = true; })).s.cost;
-    expect(carbon.sections.body.total).toBeGreaterThan(base.sections.body.total * 2);
-    expect(carbon.price).toBeGreaterThan(base.price * 1.3);
-    expect(dct.sections.drivetrain.total).toBeGreaterThan(base.sections.drivetrain.total);
-    expect(pushrod.sections.suspension.total).toBeGreaterThan(base.sections.suspension.total * 2);
-    expect(awd.sections.drivetrain.total).toBeGreaterThan(base.sections.drivetrain.total);
   });
 });
 
@@ -156,5 +129,11 @@ describe('ratings', () => {
     expect(rating(sc, 'sportiness')).toBeGreaterThan(rating(h, 'sportiness') + 15);
     expect(rating(h, 'practicality')).toBeGreaterThan(rating(sc, 'practicality'));
     expect(rating(sc, 'prestige')).toBeGreaterThan(rating(h, 'prestige'));
+  });
+  it('a luxury interior rates higher prestige than a basic one', () => {
+    const basic = stats(design('sedan', (d) => { Object.assign(d.interior, { 'seats.front': 'bench', 'seats.rear': 'none', 'dash.gauges': 'none', 'dash.screen': false, 'console.show': false, 'floor.carpet': false }); })).s;
+    const luxury = stats(design('sedan', (d) => { Object.assign(d.interior, { 'seats.front': 'comfort', 'seats.rear': 'comfort', 'dash.gauges': 'digital', 'dash.screen': true, 'console.show': true, 'floor.carpet': true }); })).s;
+    expect(rating(luxury, 'prestige')).toBeGreaterThan(rating(basic, 'prestige') + 5);
+    expect(rating(luxury, 'comfort')).toBeGreaterThan(rating(basic, 'comfort'));
   });
 });

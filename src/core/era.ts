@@ -20,8 +20,3 @@ export function eraSafetyBonus(d: CarDesign): number {
   return Math.max(0, Math.min(15, (2010 - d.meta.year) * 0.25));
 }
 
-/** Price multiplier converting 2026 dollars to the model year's money: 3.5 % a year compounded, floored at 0.1. Never above 1. */
-export function eraCostIndex(d: CarDesign): number {
-  if (!eraOn(d)) return 1;
-  return Math.max(0.1, Math.min(1, Math.pow(1.035, -(2026 - d.meta.year))));
-}

@@ -10,7 +10,7 @@ and changed keys of `drivetrain`, `chassis`, `wheels`, `interior`, plus a whole 
   autosave use the stored design (`designStore.raw`), so undo/redo spans trim switches, adds and deletes.
 - Deleting a trim removes its overrides; the base trim cannot be deleted. "Reset to base" drops one section's overrides.
 - Summary: "Trims compared" (`src/stats/trim-compare.ts`) builds each trim and shows 0-100, top speed, lap time (first test
-  track), economy, price, mass and key ratings.
+  track), economy, mass and key ratings.
 
 ## BeamNG export
 The export builds the base trim with the union of every trim's engines (`exportDesign`) and writes one extra
