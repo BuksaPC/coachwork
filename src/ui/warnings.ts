@@ -16,6 +16,7 @@ const RULES: { area: string; tab: TabId; re: RegExp }[] = [
 ];
 
 export function classifyWarning(w: string): { area: string; tab: TabId } {
+  if (/^Era:/.test(w)) return { area: 'Era', tab: 'summary' };
   if (/^Body wheel clearance:/i.test(w)) return { area: 'Body', tab: 'body' };
   if (/^Wheel clearance from (line|morph|base sculpt)/i.test(w)) return { area: 'Body', tab: 'sculpt' };
   for (const r of RULES) if (r.re.test(w)) return { area: r.area, tab: r.tab };
@@ -30,7 +31,7 @@ export function groupWarnings(warnings: string[]): WarningGroup[] {
     if (!g.items.includes(w)) g.items.push(w);
     map.set(area, g);
   }
-  const order = [...RULES.map((r) => r.area), 'Other'];
+  const order = [...RULES.map((r) => r.area), 'Era', 'Other'];
   return [...map.values()].sort((a, b) => order.indexOf(a.area) - order.indexOf(b.area));
 }
 

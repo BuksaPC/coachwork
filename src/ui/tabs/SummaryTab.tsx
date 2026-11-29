@@ -9,6 +9,7 @@ import { AccelChart, BalanceChart, GgChart, RideTable, TractiveChart, Understeer
 import { KeyFigures, Stat, balanceWord, useAnalysis } from '../components/HandlingPanel';
 import { realismScore } from '../../core/proportions';
 import { specSheetText } from '../../analysis/spec-sheet';
+import { TrimCompare } from '../components/TrimCompare';
 import { StatsPanel, useStats } from '../components/StatsPanel';
 
 const mm = (m: number) => `${Math.round(m * 1000)} mm`;
@@ -88,6 +89,7 @@ export function SummaryTab() {
         <button class="btn" onClick={() => void copy()}>Copy spec sheet</button>
       </div>
 
+      <TrimCompare />
       <KeyFigures a={a} />
 
       {(() => {

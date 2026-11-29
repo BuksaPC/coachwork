@@ -1,3 +1,5 @@
+import { normalizeTrims, exportDesign } from './trims';
+import { eraWarnings } from './era';
 import { normalizeReferenceMeasurement } from './reference-calibration';
 import { normalizeQuality } from '../stats/quality';
 import { normalizeLines } from '../body/lines';
@@ -185,7 +187,8 @@ export function normalizeDesign(input: unknown): CarDesign {
     ...(d.exportQuality !== undefined ? { exportQuality: d.exportQuality === 'high' ? 'high' as const : 'standard' as const } : {}),
     paint: resolveParams(paintParamDefs, d.paint),
     ...(d.quality !== undefined && Object.keys(normalizeQuality(d.quality)).length ? { quality: normalizeQuality(d.quality) } : {}),
-    ...(Array.isArray(d.references) ? { references: normalizeReferences(d.references) } : {})
+    ...(Array.isArray(d.references) ? { references: normalizeReferences(d.references) } : {}),
+    ...normalizeTrims(d)
   };
 }
 
@@ -381,6 +384,8 @@ export interface BuildOptions {
 
 export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
   const quality = opts.quality ?? 'export';
+  // the export always builds the base trim with every trim's engine; each trim then becomes its own .pc (src/core/trims.ts)
+  if (quality === 'export') design = exportDesign(design);
   const warnings: string[] = [];
   const body = (buildBody as (d: CarDesign, o?: { quality: 'preview' | 'export' }) => ReturnType<typeof buildBody>)(design, { quality });
   warnings.push(...body.warnings);
@@ -427,5 +432,6 @@ export function buildCar(design: CarDesign, opts: BuildOptions = {}): BuiltCar {
   });
   warnings.push(...vehicle.issues.filter((i) => i.level === 'warning').map((i) => `${i.where}: ${i.message}`));
   warnings.push(...suspensionWarnings({ design, body, engine: active.spec, wheels, vehicle }));
+  warnings.push(...eraWarnings(design));
   return { design, body, engine: active.spec, engineVariants, wheels, meshes, accessoryMeshes, vehicle, warnings };
 }
