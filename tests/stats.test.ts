@@ -98,8 +98,6 @@ describe('cost and price', () => {
     expect(coupe.price).toBeLessThan(90e3);
     const sum = Object.values(sedan.sections).reduce((t, x) => t + x.total, 0);
     expect(sum).toBeCloseTo(sedan.partsCost, 3);
-    expect(sedan.developmentMonths).toBeGreaterThan(6);
-    expect(sedan.developmentMonths).toBeLessThan(40);
   });
   it('responds to materials, gearbox, suspension and drive layout', () => {
     const base = stats(design('sedan')).s.cost;
@@ -110,7 +108,6 @@ describe('cost and price', () => {
     expect(carbon.sections.body.total).toBeGreaterThan(base.sections.body.total * 2);
     expect(carbon.price).toBeGreaterThan(base.price * 1.3);
     expect(dct.sections.drivetrain.total).toBeGreaterThan(base.sections.drivetrain.total);
-    expect(dct.sections.drivetrain.engineeringHours).toBeGreaterThan(base.sections.drivetrain.engineeringHours);
     expect(pushrod.sections.suspension.total).toBeGreaterThan(base.sections.suspension.total * 2);
     expect(awd.sections.drivetrain.total).toBeGreaterThan(base.sections.drivetrain.total);
   });

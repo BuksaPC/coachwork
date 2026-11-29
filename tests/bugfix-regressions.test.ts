@@ -3,7 +3,6 @@ import { buildCar, createDefaultDesign, normalizeDesign } from '../src/core/pipe
 import { inputFromCar, simulateDrivetrain, topSpeedOf, plainDriveline, powerAt, TRACKS, trackDescription, trackLength, buildTrack } from '../src/analysis';
 import { fixtureAero, aeroOfFixtures } from '../src/analysis/aero';
 import { axleDims, rollBehaviour, staticRollCentre, type KinematicInput } from '../src/suspension/kinematics';
-import { formatHours } from '../src/stats';
 import { drivenTyreRadius } from '../src/ui/components/drivetrain-ui';
 import type { VehicleInput, AxleInput } from '../src/analysis/types';
 import type { CarDesign } from '../src/core/design';
@@ -80,12 +79,6 @@ describe('bugfix regressions', () => {
     const dl = { ...plainDriveline(v), type: 'cvt' as const };
     const t = topSpeedOf(v, dl);
     expect(t.limit).toBe('rev');
-  });
-
-  it('stats: engineering hours format sensibly', () => {
-    expect(formatHours(1117000)).toBe('1.1 M hours');
-    expect(formatHours(45000)).toBe('45k hours');
-    expect(formatHours(850)).toBe('850 hours');
   });
 
   it('laptime: track description length is derived from the track', () => {

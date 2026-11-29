@@ -1,7 +1,7 @@
 import { useMemo } from 'preact/hooks';
 import type { CarDesign } from '../../core/design';
 import { engineDetails } from '../../engine/sim';
-import { computeStats, formatHours, SECTIONS, SECTION_LABEL, type CarStats, type Rating, type StatsCar } from '../../stats';
+import { computeStats, SECTIONS, SECTION_LABEL, type CarStats, type Rating, type StatsCar } from '../../stats';
 import type { Analysis } from '../../analysis/types';
 
 const round100 = (n: number) => Math.round(n / 100) * 100;
@@ -68,7 +68,6 @@ export function StatsPanel({ stats, design }: { stats: CarStats; design: CarDesi
               </>
             )}
             <tr><th scope="row">Price estimate</th><td data-testid="price">{usd(c.price)} (unit cost {usd(c.unitCost)}, margin x{c.margin.toFixed(2)})</td></tr>
-            <tr><th scope="row">Engineering</th><td>{formatHours(c.engineeringHours)}, about {Math.round(c.developmentMonths)} months for 500 engineers</td></tr>
             <tr><th scope="row">Cost by section</th><td class="cost-sections">{SECTIONS.map((s) => <span key={s}>{SECTION_LABEL[s]} <b class="mono">{usd(c.sections[s].total)}</b></span>)}</td></tr>
           </tbody>
         </table>

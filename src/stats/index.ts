@@ -11,7 +11,7 @@ import { simulateEconomy, type Economy } from './fuel';
 import { eraCostIndex, eraSafetyBonus } from '../core/era';
 import { rate, type Rating } from './ratings';
 
-export { costOf, formatHours, SECTIONS, SECTION_LABEL, type Section, type CostResult, type SectionCost } from './cost';
+export { costOf, SECTIONS, SECTION_LABEL, type Section, type CostResult, type SectionCost } from './cost';
 export { simulateEconomy, FUELS, type Economy, type CycleResult } from './fuel';
 export { rate, overhangAngles, cargoLitres, type Rating, type Component, type RatingId, RATING_IDS } from './ratings';
 

@@ -1,5 +1,5 @@
 /**
- * Cost model: parts and manufacturing cost per section, engineering time and a price estimate, all from what is built.
+ * Cost model: parts and manufacturing cost per section, and a price estimate, all from what is built.
  * Plain formulas; every constant is documented in docs/stats.md. Currency is USD at 2026 levels, an estimate not a quote.
  */
 import type { CarLayout, EngineSpec } from '../core/contracts';
@@ -18,8 +18,6 @@ export interface SectionCost {
   manufacturing: number;
   /** material + manufacturing. */
   total: number;
-  /** Engineering effort, hours. */
-  engineeringHours: number;
 }
 
 export interface CostResult {
@@ -31,9 +29,6 @@ export interface CostResult {
   unitCost: number;
   margin: number;
   price: number;
-  engineeringHours: number;
-  /** Development time in months for a 500-engineer team. */
-  developmentMonths: number;
 }
 
 /** Planned production at 120 kW; faster cars sell fewer (units = 100000 / (kW/120)^1.5, never below 1500). */
@@ -42,7 +37,6 @@ export const plannedUnits = (kw: number) => Math.max(1500, PLANNED_UNITS / Math.
 /** Global calibration of the bottom-up part costs to 2026 supplier prices. */
 const COST_SCALE = 0.85;
 const ENGINEER_RATE = 85; // USD per hour, fully loaded
-const TEAM_HOURS_PER_MONTH = 500 * 150;
 
 export interface CostInput {
   design: CarDesign;
@@ -190,9 +184,9 @@ export function costOf(i: CostInput): CostResult {
   let parts = 0, hours = 0;
   for (const k of SECTIONS) {
     const mm = raw[k].m * COST_SCALE, ff = raw[k].f * COST_SCALE;
-    sections[k] = { material: mm, manufacturing: ff, total: mm + ff, engineeringHours: raw[k].h };
+    sections[k] = { material: mm, manufacturing: ff, total: mm + ff };
     parts += mm + ff;
-    hours += sections[k].engineeringHours;
+    hours += raw[k].h; // development effort: only feeds the amortisation in the price
   }
   const assemblyHours = 8 + (parts / 1000) * 1.1;
   const assembly = assemblyHours * 38 * 1.8;
@@ -201,14 +195,5 @@ export function costOf(i: CostInput): CostResult {
   const unitCost = parts * 1.03 + assembly + amortisation; // 3 % freight and warranty reserve
   const carbon = s(i.chassis['structure.material']) === 'carbon' ? 0.15 : 0;
   const margin = 1.3 + 0.004 * Math.max(0, i.peakKw - 100) + carbon;
-  return { sections, partsCost: parts, assembly, amortisation, unitCost, margin, price: unitCost * margin * 1.1, engineeringHours: hours, developmentMonths: hours / TEAM_HOURS_PER_MONTH };
-}
-
-/** Engineering effort for display: 850 hours, 12.4k hours, 1.1 M hours. */
-export function formatHours(h: number): string {
-  if (!Number.isFinite(h)) return '0 hours';
-  if (h >= 1e6) return `${(h / 1e6).toFixed(1)} M hours`;
-  if (h >= 1e4) return `${Math.round(h / 1e3)}k hours`;
-  if (h >= 1e3) return `${(h / 1e3).toFixed(1)}k hours`;
-  return `${Math.round(h)} hours`;
+  return { sections, partsCost: parts, assembly, amortisation, unitCost, margin, price: unitCost * margin * 1.1 };
 }

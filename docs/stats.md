@@ -26,7 +26,7 @@ USD, 2026 supplier prices, bottom-up per section; then everything x 0.85 (calibr
 - Suspension per axle: macpherson 240, double wishbone 520, multilink 640, torsion beam 170, solid axle coil 220 / leaf 190, pushrod 1400; air springs +900, hydropneumatic +1800, monotube +60, coilover +180, ARB +35; adaptive dampers +700.
 - Interior: 500 + 150 per m3 of cabin; seats (front x2, rear x1.5) by type; digital cluster +280, screen +360, console +90; shifter, wheel; cage 650 / 1800; carpet 70; belts and airbags 380.
 - Fixtures: sum of a per-type price (mirror counts twice) plus 150 harness.
-- Engineering hours (per section): body 180k x (1 + panels/20) x material; chassis 90k x structure; engine 220k + 25k/cyl + 60k/turbo (EV 240k + 1.2k/kWh); drivetrain by gearbox 30-190k; suspension 45k per axle x type factor; interior 110k+; fixtures 3k each + 10k. Development months = hours / (500 engineers x 150 h).
+- Development effort (per section, internal: only used for the price's development amortisation, not shown): body 180k x (1 + panels/20) x material; chassis 90k x structure; engine 220k + 25k/cyl + 60k/turbo (EV 240k + 1.2k/kWh); drivetrain by gearbox 30-190k; suspension 45k per axle x type factor; interior 110k+; fixtures 3k each + 10k.
 - Price: parts x 1.03 + assembly ((8 + 1.1 h per 1000 USD parts) x 38 USD x 1.8) + development (hours x 85 USD + tooling 1.6M x (6 + panels)) / planned units. Planned units = 100000 / (kW / 120)^1.5, at least 1500, so fast cars carry more amortisation. Margin = 1.3 + 0.004 x (kW - 100) (+0.15 carbon), then x 1.1 distribution. Typical results: 1.6 L sedan 22k, V8 coupe 52k, twin-turbo V8 supercar 97k.
 
 ## Ratings (`ratings.ts`)
