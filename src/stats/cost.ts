@@ -4,16 +4,21 @@
  */
 import type { CarLayout, EngineSpec } from '../core/contracts';
 import type { CarDesign } from '../core/design';
-import { costFactor, engFactor, qv, SECTIONS, type Quality, type Section } from './quality';
+
+export const SECTIONS = ['body', 'chassis', 'engine', 'drivetrain', 'suspension', 'interior', 'fixtures'] as const;
+export type Section = (typeof SECTIONS)[number];
+export const SECTION_LABEL: Record<Section, string> = {
+  body: 'Body', chassis: 'Chassis', engine: 'Engine', drivetrain: 'Drivetrain', suspension: 'Suspension', interior: 'Interior', fixtures: 'Fixtures'
+};
 
 export interface SectionCost {
   /** Raw materials and bought-in parts, USD. */
   material: number;
   /** Machining, forming, assembly of the section, USD. */
   manufacturing: number;
-  /** material + manufacturing, after the quality factor. */
+  /** material + manufacturing. */
   total: number;
-  /** Engineering effort, hours, after the quality factor. */
+  /** Engineering effort, hours. */
   engineeringHours: number;
 }
 
@@ -51,7 +56,6 @@ export interface CostInput {
   peakKw: number;
   doors: number;
   panelCount: number;
-  quality?: Quality;
 }
 
 const n = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -185,10 +189,8 @@ export function costOf(i: CostInput): CostResult {
   const sections = {} as Record<Section, SectionCost>;
   let parts = 0, hours = 0;
   for (const k of SECTIONS) {
-    const q = qv(i.quality, k);
-    const cf = costFactor(q);
-    const mm = raw[k].m * cf * COST_SCALE, ff = raw[k].f * cf * COST_SCALE;
-    sections[k] = { material: mm, manufacturing: ff, total: mm + ff, engineeringHours: raw[k].h * engFactor(q) };
+    const mm = raw[k].m * COST_SCALE, ff = raw[k].f * COST_SCALE;
+    sections[k] = { material: mm, manufacturing: ff, total: mm + ff, engineeringHours: raw[k].h };
     parts += mm + ff;
     hours += sections[k].engineeringHours;
   }
