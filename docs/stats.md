@@ -43,3 +43,14 @@ Each of drivability, sportiness, comfort, prestige, safety, practicality, utilit
 - Off-road: ground clearance (floor pan height), approach/departure angles (floor height over overhang minus 0.9 tyre radius, body assumed centred on the wheelbase), driven wheels (AWD 0.65, + low range 0.35), lockers/LSDs, axle articulation by suspension type, sidewall, torque, mass, frame.
 - Safety: structure type and material, crash strength, mass, ESC/TCS/ABS, braking distance, limit balance, CoG height, cage, front overhang.
 - Others: see the component list in `ratings.ts` (`rate`). Economy uses the simulated consumption and price; environmental uses CO2 (grid-inclusive for EVs), the engine's emissions index, mass, displacement and fuel.
+
+## Era realism (`src/core/era.ts`, `src/core/era-table.ts`)
+Optional, off by default (`meta.eraRealism`, checkbox in the Export tab). When on, `eraWarnings` adds one "Era: ..." build warning
+per technology the design uses that is newer than `meta.year` (it warns, never blocks). The date table is one data file,
+`era-table.ts`, one row per technology with a short source note (DCT 2003, CVT 1987, carbon-ceramic brakes 2001, ABS 1978, TCS 1987,
+ESC 1995, adaptive dampers 1983, torque vectoring 1996, turbo 1962, multi-turbo 1986, direct injection 1996, VVT 1980, VTEC-style lift
+1989, hybrids 1997/1999/2008, EV 1996, slim LED lamps 2004, ...). Not covered because the design has no parameter for them: air
+suspension and tyre construction (radial vs bias; the nearest proxy is the under-50-series tyre row).
+Two small stat nudges, both zero when the mode is off:
+- Safety rating: `+0.25 points per year before 2010`, up to +15 (older cars are judged against the era's lower expectations).
+- Price: shown in the model year's money, 2026 price x 1.035^-(2026-year), floored at 0.1. Ratings still use the 2026-dollar price.

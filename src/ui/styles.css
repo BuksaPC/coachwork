@@ -615,3 +615,22 @@ input[type='checkbox'] { accent-color: var(--accent); }
 /* Panels list: stack the id over its "kind · side" label so narrow panels don't wrap one letter per line. */
 [data-testid='panel-list'] .list-main { flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; flex: 1 1 auto; }
 [data-testid='panel-list'] .list-main .muted { overflow-wrap: anywhere; word-break: normal; white-space: normal; }
+
+/* Trims */
+.trimbar { display: flex; align-items: center; gap: 4px; }
+.trim-select, .trim-rename { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 4px 6px; font-size: 13px; max-width: 150px; color: var(--text); }
+.trimbar .btn.icon { padding: 3px 8px; }
+.trimbar .btn.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+.trim-notice { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); font-size: 12px; }
+.trim-notice.over { border-color: var(--accent); background: var(--accent-soft); }
+.trim-notice .btn { margin-left: auto; padding: 2px 8px; font-size: 12px; }
+.trim-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+.table-scroll { overflow-x: auto; }
+.trim-table { font-size: 12px; }
+.trim-table th, .trim-table td { padding: 3px 6px; }
+.trim-table td:not(.eng) { white-space: nowrap; }
+.trim-table .cur { background: var(--accent-soft); }
+.trim-table td.best { font-weight: 600; color: var(--ok); }
+@media (max-width: 900px) { .trim-select { max-width: 100px; } }
+.trim-shared { color: var(--warn); font-size: 11px; }
+.trim-notice { flex-wrap: wrap; }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { TrimBar, TrimNotice } from './components/TrimBar';
 import { BodyGallery } from './components/BodyGallery';
 import { Icon } from './components/icons';
 import { EngineFitNotice } from './components/EngineFitNotice';
@@ -62,6 +63,7 @@ export function App() {
       <aside class={`panel ${WIDE.includes(tab) ? 'wide' : ''}`} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         <h2 class="panel-title">{label}</h2>
         <div class="panel-body">
+          <TrimNotice tab={tab} />
           <View />
         </div>
       </aside>
@@ -76,7 +78,7 @@ function TopBar() {
   const [menu, setMenu] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const save = () => {
-    downloadBlob(JSON.stringify(designStore.design, null, 2), `${designStore.design.meta.vehicleId}.coachwork.json`, 'application/json');
+    downloadBlob(JSON.stringify(designStore.raw, null, 2), `${designStore.design.meta.vehicleId}.coachwork.json`, 'application/json');
     designStore.markSaved();
     notify('Design saved.');
   };
@@ -101,6 +103,7 @@ function TopBar() {
         onInput={(e) => designStore.update((d) => ({ ...d, meta: { ...d.meta, name: (e.target as HTMLInputElement).value } }), 'meta:name')}
         onBlur={() => designStore.endCoalesce()}
       />
+      <TrimBar />
       {dirty && <span class="dirty" title="Unsaved changes" aria-label="Unsaved changes" />}
       <button class="btn" aria-haspopup="dialog" onClick={() => setMenu(true)}>New car</button>
       {menu && <BodyGallery title="New car" onClose={() => setMenu(false)} onChoose={(id) => { designStore.reset(newCar(id), true); ui.patch({ selection: null }); setMenu(false); }} />}

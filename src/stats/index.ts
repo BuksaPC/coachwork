@@ -9,6 +9,7 @@ import type { Analysis } from '../analysis/types';
 import { costOf, type CostResult } from './cost';
 import { simulateEconomy, type Economy } from './fuel';
 import { qv, type Quality } from './quality';
+import { eraCostIndex, eraSafetyBonus } from '../core/era';
 import { rate, type Rating } from './ratings';
 
 export * from './quality';
@@ -53,5 +54,15 @@ export function computeStats(car: StatsCar, a: Analysis = analyseCar(car), emiss
     tyreRadius: car.wheels.front.radius, peakKw: spec.peakPower.kw, doors, panelCount: Math.max(panels.length, 8)
   });
   const ratings = rate({ a, design: d, layout: L, spec, wheels: car.wheels, chassis, drivetrain, interior, massKg: car.vehicle.massKg, doors, economy, cost, quality, emissionsIndex });
-  return { economy, cost, ratings, quality };
+  // Era realism (off unless design.meta.eraRealism): older cars are judged against lower safety expectations and the price is
+  // shown in the model year's money. Ratings use the 2026-dollar cost so the economy rating is unchanged.
+  const bonus = eraSafetyBonus(d);
+  const era = bonus ? ratings.map((r) => (r.id === 'safety' ? { ...r, value: Math.min(100, Math.round(r.value + bonus)) } : r)) : ratings;
+  return { economy, cost: scaleCost(cost, eraCostIndex(d)), ratings: era, quality };
+}
+
+function scaleCost(c: CostResult, k: number): CostResult {
+  if (k === 1) return c;
+  const sections = Object.fromEntries(Object.entries(c.sections).map(([n, v]) => [n, { ...v, material: v.material * k, manufacturing: v.manufacturing * k, total: v.total * k }])) as CostResult['sections'];
+  return { ...c, sections, partsCost: c.partsCost * k, assembly: c.assembly * k, amortisation: c.amortisation * k, unitCost: c.unitCost * k, price: c.price * k };
 }

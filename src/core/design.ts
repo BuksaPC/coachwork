@@ -23,6 +23,8 @@ export interface CarDesign {
     author: string;
     year: number;
     bodyStyle: string; // 'Coupe', 'Sedan', ... (BeamNG info.json "Body Style")
+    /** Optional era realism: warn about technology that did not exist in `year` and nudge safety/cost stats (src/core/era.ts). */
+    eraRealism?: boolean;
   };
   body: {
     /** Body-type template the cage topology comes from (src/body BODY_TYPES). */
@@ -59,6 +61,30 @@ export interface CarDesign {
   quality?: Record<string, number>;
   /** Tracing images shown in the editor only (src/ui/reference). Never read by the build or exported to BeamNG. */
   references?: ReferenceImage[];
+  /** Extra trims (src/core/trims.ts). The fields above are the base trim; absent = a single implicit trim. */
+  trims?: Trim[];
+  /** Id of the trim being edited/shown: absent or 'base' = the base trim. */
+  activeTrim?: string;
+  /** Display name of the base trim (default "Base"). */
+  baseTrimName?: string;
+}
+
+/** Sections a trim may override. Value sections hold only the changed keys; engines/fixtures hold the whole replacement list. */
+export interface TrimOverrides {
+  engines?: EngineVariant[];
+  activeEngine?: string;
+  drivetrain?: Values;
+  chassis?: Values;
+  wheels?: Values;
+  interior?: Values;
+  quality?: Record<string, number>;
+  fixtures?: FixtureInstance[];
+}
+
+export interface Trim {
+  id: string; // [a-z0-9_]+, never 'base'
+  name: string;
+  overrides: TrimOverrides;
 }
 
 export type ReferenceView = 'side' | 'front' | 'rear' | 'top';

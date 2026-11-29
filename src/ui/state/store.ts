@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CarDesign } from '../../core/design';
 import { normalizeDesign } from '../../core/pipeline';
+import { foldEdit, resolveTrim } from '../../core/trims';
 
 export class Store<T> {
   private listeners = new Set<() => void>();
@@ -54,40 +55,60 @@ export interface DesignState {
 const HISTORY_LIMIT = 200;
 const COALESCE_MS = 1200;
 
+/**
+ * The design store. `state.design` is the design of the active trim (src/core/trims.ts): for a design without trims or with
+ * the base trim active it is the stored design itself. History, saving and `raw` hold the stored design with all trims.
+ */
 export class DesignStore {
   readonly state: Store<DesignState>;
   private past: CarDesign[] = [];
   private future: CarDesign[] = [];
   private saved: CarDesign;
+  private current: CarDesign;
   private lastKey: string | null = null;
   private lastTime = 0;
   private revCounter = 0;
 
   constructor(initial: CarDesign, private now: () => number = () => Date.now()) {
     this.saved = initial;
-    this.state = new Store<DesignState>({ design: initial, rev: 0, canUndo: false, canRedo: false, dirty: false });
+    this.current = initial;
+    this.state = new Store<DesignState>({ design: resolveTrim(initial), rev: 0, canUndo: false, canRedo: false, dirty: false });
   }
 
+  /** The design of the active trim (what the editor shows and edits). */
   get design(): CarDesign {
     return this.state.get().design;
   }
 
-  private publish(design: CarDesign): void {
+  /** The stored design with every trim: what is saved, autosaved and undone. */
+  get raw(): CarDesign {
+    return this.current;
+  }
+
+  private publish(raw: CarDesign): void {
+    this.current = raw;
     this.state.set({
-      design,
+      design: resolveTrim(raw),
       rev: ++this.revCounter,
       canUndo: this.past.length > 0,
       canRedo: this.future.length > 0,
-      dirty: design !== this.saved
+      dirty: raw !== this.saved
     });
   }
 
   /**
-   * Replaces the design. Commits sharing the same `key` within a short window collapse into one undo step
-   * (slider drags, sculpt strokes).
+   * Replaces the design with an edited copy of `design`. While a non-base trim is active the change to its overridable
+   * sections is stored as that trim's overrides. Commits sharing the same `key` within a short window collapse into one
+   * undo step (slider drags, sculpt strokes).
    */
   commit(next: CarDesign, key?: string): void {
-    const cur = this.design;
+    if (next === this.design) return;
+    this.commitRaw(foldEdit(this.current, this.design, next), key);
+  }
+
+  /** Commits a change to the stored design itself (trim add/rename/delete/switch/reset). One undo step each. */
+  commitRaw(next: CarDesign, key?: string): void {
+    const cur = this.current;
     if (next === cur) return;
     const t = this.now();
     const coalesce = key !== undefined && key === this.lastKey && t - this.lastTime < COALESCE_MS && this.past.length > 0;
@@ -105,6 +126,11 @@ export class DesignStore {
     this.commit(fn(this.design), key);
   }
 
+  /** Edits the stored design (see commitRaw). */
+  updateRaw(fn: (d: CarDesign) => CarDesign, key?: string): void {
+    this.commitRaw(fn(this.current), key);
+  }
+
   /** Ends the current coalescing run, so the next change starts a new undo step. */
   endCoalesce(): void {
     this.lastKey = null;
@@ -113,7 +139,7 @@ export class DesignStore {
   undo(): void {
     const prev = this.past.pop();
     if (!prev) return;
-    this.future.push(this.design);
+    this.future.push(this.current);
     this.lastKey = null;
     this.publish(prev);
   }
@@ -121,7 +147,7 @@ export class DesignStore {
   redo(): void {
     const next = this.future.pop();
     if (!next) return;
-    this.past.push(this.design);
+    this.past.push(this.current);
     this.lastKey = null;
     this.publish(next);
   }
@@ -141,7 +167,7 @@ export class DesignStore {
   }
 
   markSaved(): void {
-    this.saved = this.design;
-    this.publish(this.design);
+    this.saved = this.current;
+    this.publish(this.current);
   }
 }

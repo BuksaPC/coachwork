@@ -195,11 +195,11 @@ export function startApp(): void {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       try {
-        localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(designStore.design));
+        localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(designStore.raw));
       } catch {
         try {
           // large reference images can exceed the storage quota: keep the car, drop the tracing images
-          localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(stripReferences(designStore.design)));
+          localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(stripReferences(designStore.raw)));
         } catch {
           /* storage unavailable */
         }
