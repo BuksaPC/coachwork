@@ -59,11 +59,14 @@ describe('blended live preview', () => {
 describe('fixture gizmo and pointer adapter', () => {
   it('translates in the surface frame and commits one undo per gizmo drag', async () => {
     const { anchor, gizmo, orbit, preview, begin, change, end } = setup();
+    vi.spyOn(app, 'projectPoint').mockImplementation(async (p) => ({ u: .4, v: .35, position: p, normal: [0, -1, 0], fixtureFrame: baseFrame }));
     const before = app.designStore.design; begin(); expect(gizmo.dragging).toBe(true); expect(orbit.enabled).toBe(false);
     anchor.position.x += .2; change(); anchor.position.z += .1; change();
     expect(app.designStore.design).toBe(before); expect(preview).toHaveBeenCalled();
-    await end(); expect(app.designStore.design.fixtures[0].localOffset?.[0]).toBeCloseTo(.2);
-    expect(app.designStore.design.fixtures[0].localOffset?.[1]).toBeCloseTo(.1);
+    await end(); await Promise.resolve(); await Promise.resolve();
+    // the dragged offset is converted to the nearest surface point: it never stays in mid-air
+    expect(app.designStore.design.fixtures[0].anchor).toEqual({ u: .4, v: .35 });
+    expect(app.designStore.design.fixtures[0].localOffset).toEqual([0, 0, 0]);
     app.designStore.undo(); expect(app.designStore.design).toBe(before); expect(app.designStore.state.get().canUndo).toBe(false);
     expect(orbit.enabled).toBe(true);
   });
@@ -99,10 +102,13 @@ describe('fixture gizmo and pointer adapter', () => {
     expect(app.designStore.design.fixtures[0].anchor).toEqual({ u: .4, v: .7 });
     expect(app.designStore.design.fixtures[0].values.fitOpening).toBe(false);
   });
-  it('Alt-drag stores local offset without projection, and cancellation or stale reply has no history', async () => {
-    setup(); const before = app.designStore.design; const project = vi.spyOn(app, 'projectPoint');
-    editor!.beginSurface('a', false, 0, 0); editor!.moveSurface(.5, .25, true); await editor!.endSurface();
-    expect(project).not.toHaveBeenCalled(); expect(app.designStore.design.fixtures[0].localOffset).toEqual([.5, .25, 0]);
+  it('Alt-drag (free) never leaves the body: it is projected to the nearest surface point, even when the ray misses', async () => {
+    setup(); const before = app.designStore.design;
+    const project = vi.spyOn(app, 'projectPoint').mockImplementation(async (p) => ({ u: .3, v: .6, position: p, normal: [0, -1, 0], fixtureFrame: { ...baseFrame, origin: p } }));
+    editor!.beginSurface('a', false, 0, 0); editor!.moveSurface(.5, .25, true); flush(); await Promise.resolve(); await editor!.endSurface();
+    expect(project).toHaveBeenCalled();
+    expect(app.designStore.design.fixtures[0].anchor).toEqual({ u: .3, v: .6 });
+    expect(app.designStore.design.fixtures[0].localOffset).toEqual([0, 0, 0]);
     app.designStore.undo(); expect(app.designStore.design).toBe(before);
     editor!.setState(before, 'a', baseFrame, true, 'translate');
     let resolve!: (p: Awaited<ReturnType<typeof app.projectPoint>>) => void;

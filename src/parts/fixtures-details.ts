@@ -1,7 +1,7 @@
 /** Body details: grilles, mirrors, handles, wipers, exhaust, plates, badges, vents and scoops. */
 import type { MaterialId } from '../core/mesh';
 import {
-  MB, PI2, bar, boxC, circlePoly, extrude, lathe, mRotX, mRotY, mRotZ, mTrans, mmul, sweep, rectSection, tube, circleSection,
+  MB, PI2, bar, boxC, circlePoly, extrude, lathe, mBasis, mRotX, mRotY, mRotZ, mTrans, mmul, sweep, rectSection, tube, circleSection,
   lerp, type P2, type V3
 } from './geom';
 import {
@@ -22,7 +22,7 @@ export const mirror = defFixture({
   anchor: { u: 0.36, v: 0.38 },
   conform: 0.02,
   params: [
-    cParam('style', 'Style', 'Mirror', 'classic', [['classic', 'Classic stalk'], ['aero', 'Aero blade'], ['door', 'Door-mounted']]),
+    cParam('style', 'Style', 'Mirror', 'classic', [['classic', 'Classic stalk'], ['aero', 'Aero blade'], ['door', 'Door-mounted'], ['camera', 'Camera pod (digital mirror)']]),
     mm('width', 'Width', 'Mirror', 0.08, 0.4, 0.2, 0.005),
     mm('height', 'Height', 'Mirror', 0.05, 0.3, 0.12, 0.005),
     mm('stalk', 'Stalk length', 'Mirror', 0.01, 0.2, 0.05, 0.005),
@@ -37,6 +37,16 @@ export const mirror = defFixture({
     const depth = w * 0.45;
     const zc = st + (bv(v, 'doorFrame') ? w * 0.5 : h / 2);
     const dir = s(v, 'style') === 'classic';
+    if (s(v, 'style') === 'camera') {
+      // Slim blade arm carrying a small rearward-facing camera pod with a dark lens.
+      const arm = Math.max(0.06, st + 0.05), r = Math.min(0.022, h * 0.2);
+      tube(k.m('trim_black'), [[0, 0, -0.01], [0, 0.01, arm * 0.5], [0, 0.02, arm]], 0.007, 8);
+      const pod = k.m(hm), lens = k.m('glass_tinted_optical');
+      const M = mmul(mTrans(0, -0.02, arm), mBasis([1, 0, 0], [0, 0, -1], [0, 1, 0]));
+      pod.at(M, () => lathe(pod, [[0, -0.02], [r, -0.02], [r, w * 0.4], [r * 0.7, w * 0.55], [0, w * 0.6]], { n: 20 }));
+      lens.at(M, () => lathe(lens, [[0, w * 0.6], [r * 0.7, w * 0.55], [r * 0.5, w * 0.58], [0, w * 0.61]], { n: 16 }));
+      return;
+    }
     // stalk
     if (s(v, 'style') === 'door') slabInto(k.m('trim_black'), 0, 0, -0.01, 0.05, 0.05, st + 0.02, 3, 0.012);
     else if (dir) tube(k.m('trim_black'), [[0, 0, -0.01], [0, 0.02, st * 0.5], [0, 0.03, zc]], 0.011, 8);

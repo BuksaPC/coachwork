@@ -8,7 +8,7 @@ import { resolveParams } from '../core/params';
 import { grille, side_intake, grilleOutline, resolveGrillePlacement } from './grille';
 import { headlight, taillight } from './fixtures-lights';
 import { housingOutline } from './lamp-housing';
-import { fixtureFrame, fixturePose, type FixtureFrame } from './fixture-transform';
+import { fixtureFrame, fixturePose, seatedPose, type FixtureFrame } from './fixture-transform';
 import { add, dot, mul, sub, type P2 } from './geom';
 
 export const integratedFixture = (f: FixtureInstance): boolean => (['headlight', 'taillight'].includes(f.type) && f.values.housing === true) || (['grille', 'side_intake'].includes(f.type) && f.values.cutIntoBody === true);
@@ -46,7 +46,7 @@ export function fixtureBodyOps(design: CarDesign, surface: BodySurface, cutAway:
     const width = (typeof v.width === 'number' ? v.width : 0.3) * Math.abs(f.scale[0] || 0.001);
     const height = (typeof v.height === 'number' ? v.height : 0.12) * Math.abs(f.scale[1] || 0.001);
     const loops = lamp ? [housingOutline(String(v.housingShape ?? 'teardrop'), width, height, v.housingPoints)] : grilleOutline(String(v.shape), width, height, v.radius as number, v.freeformPoints, v.splitGap as number);
-    const frame = fixturePose(fixtureFrame(surface, f.anchor.u, f.anchor.v), f);
+    const frame = seatedPose(surface, f.anchor.u, f.anchor.v, f).pose;
     const depth = (lamp ? (v.housingDepth as number ?? 0.065) : (v.cutDepth as number ?? 0.07)) * Math.abs(f.scale[2] || 0.001);
     const instances: { frame: FixtureFrame; suffix: string }[] = [{ frame, suffix: '' }];
     const vm = (1 - f.anchor.v) % 1;
@@ -92,7 +92,7 @@ export function placeIntegrated(meshes: MeshData[], surface: BodySurface, frame:
 export function terminateHoodLines(design: CarDesign, surface: BodySurface): CarDesign['body']['lines'] {
   const shield = design.fixtures.find((f) => f.type === 'grille' && f.values.cutIntoBody === true && f.values.terminateHoodLines === true);
   if (!shield) return design.body.lines;
-  const frame = fixturePose(fixtureFrame(surface, shield.anchor.u, shield.anchor.v), shield);
+  const frame = seatedPose(surface, shield.anchor.u, shield.anchor.v, shield).pose;
   if (frame.z[1] > -0.4) return design.body.lines;
   const w = (shield.values.width as number ?? 0.35) * shield.scale[0], h = (shield.values.height as number ?? 0.45) * shield.scale[1];
   return design.body.lines?.map((line) => {

@@ -11,22 +11,23 @@ import { splitLightMesh } from './light-meshes';
 import { LIGHT_TYPES } from './fixtures-lights';
 import { EXTRA_TYPES } from './fixtures-extra';
 import { UTILITY_TYPES } from './fixtures-utility';
+import { MODERN_TYPES } from './fixtures-modern';
 import type { FixtureType } from './fixture-lib';
 import { resolveGrillePlacement, resolveGrilleConform } from './grille';
 import { blendDefault, resolveBlend } from './fixture-blend';
-import { fixtureFrame, fixturePose, type FixtureFrame } from './fixture-transform';
+import { fixtureFrame, fixturePose, seatedPose, refineUV, type FixtureFrame } from './fixture-transform';
 export type { FixtureFrame } from './fixture-transform';
 import { RAD, add, clamp, dot, len, mScale, mul, norm, sub, applyMat, type V3 } from './geom';
 
 export type { FixtureType } from './fixture-lib';
 
-export const FIXTURE_TYPES: FixtureType[] = [...LIGHT_TYPES, ...DETAIL_TYPES, ...AERO_TYPES, ...EXTRA_TYPES, ...UTILITY_TYPES, bumper];
+export const FIXTURE_TYPES: FixtureType[] = [...LIGHT_TYPES, ...DETAIL_TYPES, ...AERO_TYPES, ...EXTRA_TYPES, ...UTILITY_TYPES, ...MODERN_TYPES, bumper];
 
 /**
  * Local frame of a fixture at surface parameters (u, v). Z = outward normal, Y = surface u direction (rearwards)
  * orthogonalised against Z; on end faces (normal mostly along the car's length) Y is "up the surface" instead.
  */
-export { fixtureFrame } from './fixture-transform';
+export { fixtureFrame, seatedPose, MAX_LIFT, MIN_LIFT } from './fixture-transform';
 
 const mirrorLocal = (m: MeshData): MeshData => applyMat(m, mScale(-1, 1, 1));
 
@@ -305,8 +306,8 @@ export function buildFixtures(design: CarDesign, surface: BodySurface, panels?: 
     // The saved anchor owns the instance: if it is cut away the whole installed fixture is gone. A cut-out that
     // affects only the generated mirror, however, removes just that copy.
     if (fixtureIsCutAway(design, surface, { u, v }, panels)) continue;
-    const base = fixtureFrame(surface, u, v);
-    const primary = integrated ? placeIntegrated(local, surface, fixturePose(base, inst), pocketDepth).map((m) => { const out = { ...m, name: `fx_${inst.id}_${suffix(m)}` }; out.normals = computeNormals(out); return out; }) : place(local, surface, fixturePose(base, inst), conform, (m) => `fx_${inst.id}_${suffix(m)}`, base, blend, blendDefault(inst.type, type.conform ?? 0).reach);
+    const { base, pose } = seatedPose(surface, u, v, inst);
+    const primary = integrated ? placeIntegrated(local, surface, pose, pocketDepth).map((m) => { const out = { ...m, name: `fx_${inst.id}_${suffix(m)}` }; out.normals = computeNormals(out); return out; }) : place(local, surface, pose, conform, (m) => `fx_${inst.id}_${suffix(m)}`, base, blend, blendDefault(inst.type, type.conform ?? 0).reach);
     out.push(...primary);
     const vm = (((1 - v) % 1) + 1) % 1;
     const vn = ((v % 1) + 1) % 1;
@@ -324,35 +325,7 @@ export function buildFixtures(design: CarDesign, surface: BodySurface, panels?: 
 type Vec = V3;
 const hitOf = (s: BodySurface, o: Vec, d: Vec): SurfacePoint | null => s.raycast(o, d);
 
-/**
- * The (u, v) a raycast reports can be a few cm off the actual hit position near the nose and tail, where the
- * parameterisation is degenerate. Refines it so pointAt(u, v) lands on the hit point.
- */
-export function refineUV(s: BodySurface, h: SurfacePoint): { u: number; v: number } {
-  let u = h.u,
-    v = h.v;
-  const P = h.position;
-  const err = (uu: number, vv: number) => {
-    const q = s.pointAt(clamp(uu, 0, 1), ((vv % 1) + 1) % 1).position;
-    return Math.hypot(q[0] - P[0], q[1] - P[1], q[2] - P[2]);
-  };
-  let e = err(u, v);
-  if (e < 0.004) return { u, v };
-  for (let step = 0.03; step > 1e-4 && e > 0.002; step *= 0.6)
-    for (let iter = 0, improved = true; improved && iter < 8; iter++) {
-      improved = false;
-      for (const [du, dv] of [[step, 0], [-step, 0], [0, step], [0, -step]]) {
-        const e2 = err(u + du, v + dv);
-        if (e2 < e) {
-          e = e2;
-          u = clamp(u + du, 0, 1);
-          v = (((v + dv) % 1) + 1) % 1;
-          improved = true;
-        }
-      }
-    }
-  return { u, v };
-}
+export { refineUV } from './fixture-transform';
 
 export interface Face {
   zLo: number;
