@@ -234,7 +234,7 @@ export function FixturesTab() {
             <button class="btn" onClick={() => { const r = duplicateFixture(design, selected.id); designStore.commit(r.design); ui.patch({ selection: { kind: 'fixture', id: r.id } }); }}>Duplicate</button>
             <button class="btn danger" onClick={() => { designStore.commit(removeFixture(design, selected.id)); ui.patch({ selection: null, hoverFixture: null }); }}>Delete</button>
           </div>
-          <p class="muted">Drag the part to slide over any body panel. Hold Alt while dragging for free 3D movement. Each drag is one undo step.</p>
+          <p class="muted">Drag the part to slide over any body panel; it always stays on the surface. Each drag is one undo step.</p>
           <div class="row-actions" role="toolbar" aria-label="Fixture gizmo">
             {(['translate', 'rotate', 'scale'] as const).map((mode) => <button class={`btn ${transform === mode ? 'primary' : ''}`} aria-pressed={transform === mode} onClick={() => ui.patch({ fixtureTransform: mode })}>{mode === 'translate' ? 'Offset gizmo' : mode === 'rotate' ? 'Rotate gizmo' : 'Scale gizmo'}</button>)}
           </div>
@@ -244,10 +244,10 @@ export function FixturesTab() {
           <Slider id="u" label="Position along car" value={selected.anchor.u} min={0} max={1} step={0.002} unit="%" scale={100} onChange={(u) => patch({ anchor: { ...selected.anchor, u } }, 'fx-u')} />
           <Slider id="v" label="Position around body" value={selected.anchor.v} min={0} max={1} step={0.002} unit="%" scale={100} onChange={(v) => patch({ anchor: { ...selected.anchor, v } }, 'fx-v')} />
           </details>
-          <Slider id="offset" label="Offset from surface" value={selected.offset} min={-0.1} max={0.3} step={0.002} unit="mm" scale={1000} onChange={(offset) => patch({ offset }, 'fx-o')} />
+          <Slider id="offset" label="Offset from surface" value={selected.offset} min={-0.1} max={0.08} step={0.002} unit="mm" scale={1000} onChange={(offset) => patch({ offset }, 'fx-o')} />
           <Slider id="blend" label="Blend into body" value={selected.blend ?? blendDefault(selected.type, type?.conform ?? 0).blend} min={0} max={1} step={0.01} unit="%" scale={100}
             onChange={(blend) => patch({ blend }, 'fx-blend')} />
-          {(['X', 'Y', 'Z'] as const).map((axis, i) => <Slider key={`offset${axis}`} id={`offset${axis}`} label={`Local offset ${axis}`} value={selected.localOffset?.[i] ?? 0} min={-5} max={5} step={0.001} unit="mm" scale={1000}
+          {(['X', 'Y'] as const).map((axis, i) => <Slider key={`offset${axis}`} id={`offset${axis}`} label={`Slide on body ${axis === 'X' ? 'across' : 'along'}`} value={selected.localOffset?.[i] ?? 0} min={-5} max={5} step={0.001} unit="mm" scale={1000}
             onChange={(v) => patch({ localOffset: [0, 1, 2].map((k) => k === i ? v : selected.localOffset?.[k] ?? 0) as [number, number, number] }, `fx-offset${i}`)} />)}
           {(['X', 'Y', 'Z'] as const).map((axis, i) => <Slider key={`rotation${axis}`} id={`rotation${axis}`} label={`Rotation ${axis}`} value={fixtureRotation(selected)[i]} min={-180} max={180} step={1} unit="°"
             onChange={(v) => { const r = fixtureRotation(selected).map((x, k) => k === i ? v : x) as [number, number, number]; patch({ rotation3: r, rotation: r[2] }, `fx-r${i}`); }} />)}

@@ -1,4 +1,4 @@
-import type { BodySurface } from '../core/contracts';
+import type { BodySurface, SurfacePoint } from '../core/contracts';
 /** Body-relative fixture transforms, shared by the builder and viewport. Angles use local XYZ Euler order. */
 import type { FixtureInstance } from '../core/design';
 import type { Vec3 } from '../core/mesh';
@@ -46,3 +46,58 @@ export function fixtureFrame(surface: BodySurface, u: number, v: number, rotatio
   }
   return { origin: add(p.position, mul(N, offset)), x: X, y: Y, z: N };
 }
+
+/**
+ * The (u, v) a raycast reports can be a few cm off the actual hit position near the nose and tail, where the
+ * parameterisation is degenerate. Refines it so pointAt(u, v) lands on the hit point.
+ */
+export function refineUV(s: BodySurface, h: SurfacePoint): { u: number; v: number } {
+  let u = h.u,
+    v = h.v;
+  const P = h.position;
+  const err = (uu: number, vv: number) => {
+    const q = s.pointAt(clamp(uu, 0, 1), ((vv % 1) + 1) % 1).position;
+    return Math.hypot(q[0] - P[0], q[1] - P[1], q[2] - P[2]);
+  };
+  let e = err(u, v);
+  if (e < 0.004) return { u, v };
+  for (let step = 0.03; step > 1e-4 && e > 0.002; step *= 0.6)
+    for (let iter = 0, improved = true; improved && iter < 8; iter++) {
+      improved = false;
+      for (const [du, dv] of [[step, 0], [-step, 0], [0, step], [0, -step]]) {
+        const e2 = err(u + du, v + dv);
+        if (e2 < e) {
+          e = e2;
+          u = clamp(u + du, 0, 1);
+          v = (((v + dv) % 1) + 1) % 1;
+          improved = true;
+        }
+      }
+    }
+  return { u, v };
+}
+
+
+/** The normal lift a fixture may carry (the "offset from surface" slider): a part is never left far off the panel. */
+export const MAX_LIFT = 0.08;
+export const MIN_LIFT = -0.1;
+
+/**
+ * The frame a fixture is built in, always seated on the body. A tangent `localOffset` slides the part over the panel
+ * by re-anchoring at the nearest surface point to the slid position (it follows curvature and crease changes, and
+ * never leaves the part floating in mid-air); its normal component is ignored and the `offset` lift is clamped.
+ */
+export function seatedPose(surface: BodySurface, u: number, v: number, inst: FixtureInstance): { base: FixtureFrame; pose: FixtureFrame } {
+  const lift = clamp(Number.isFinite(inst.offset) ? inst.offset : 0, MIN_LIFT, MAX_LIFT);
+  const o = inst.localOffset;
+  const seated = { ...inst, offset: lift, localOffset: undefined as FixtureInstance['localOffset'] };
+  let base = fixtureFrame(surface, u, v);
+  if (o && (Math.abs(o[0]) > 1e-6 || Math.abs(o[1]) > 1e-6)) {
+    const target = add(base.origin, add(mul(base.x, o[0]), mul(base.y, o[1])));
+    const sp = surface.project(target);
+    const uv = refineUV(surface, sp);
+    base = fixtureFrame(surface, uv.u, uv.v);
+  }
+  return { base, pose: fixturePose(base, seated) };
+}
+

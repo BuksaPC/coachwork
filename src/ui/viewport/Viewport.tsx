@@ -269,7 +269,7 @@ export function Viewport() {
       {st.tab === 'sculpt' && st.sculptMode === 'morph' && <div class="vp-hint">Paint, box or lasso the visible shell. Shift adds · Ctrl/⌘ subtracts · Drag gizmo handles to morph · X/Y/Z lock axes · Right-drag orbits.</div>}
       {st.tab === 'sculpt' && st.sculptMode === 'pillars' && <div class="vp-hint">Drag a pillar handle in the view plane; press X, Y or Z to lock an axis{st.axis ? ` (locked: ${st.axis.toUpperCase()})` : ''}. Right-drag orbits.</div>}
       {st.tab === 'sculpt' && st.sculptMode === 'lines' && <div class="vp-hint">{st.lineEdit.drawing ? 'Click on the body to add line points; Finish drawing or Escape to stop.' : 'Drag a gold line point to reshape the line. Right-drag orbits.'}</div>}
-      {st.tab === 'fixtures' && <div class="vp-hint">{st.placeMode ? 'Click the body to place the selected fixture. ' : 'Drag a fixture across the body. '}Alt-drag moves freely in 3D · Gizmo handles offset, rotate or scale · Escape cancels · Right-drag orbits.</div>}
+      {st.tab === 'fixtures' && <div class="vp-hint">{st.placeMode ? 'Click the body to place the selected fixture. ' : 'Drag a fixture across the body. '}Parts stay on the body · Gizmo handles slide, rotate or scale · Escape cancels · Right-drag orbits.</div>}
       {st.tab === 'panels' && st.holePlace && <div class="vp-hint">Click the body to place a {st.holePlace} hole.</div>}
       {st.tab === 'panels' && st.selection?.kind === 'hole' && !st.holePlace && <div class="vp-hint">Drag the highlighted hole outline to move it.</div>}
       </>}

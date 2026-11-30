@@ -2,7 +2,7 @@ import { facePlacementAnchor } from '../../parts/face-placement';
 import { simulateCycle } from '../../engine/cycle';
 /** Runs inside the worker (or on the main thread as a fallback): builds cars and answers queries about the last build. */
 import { resolveGrillePlacement } from '../../parts/grille';
-import { fixtureFrame, refineUV } from '../../parts/fixtures';
+import { fixtureFrame, refineUV, seatedPose } from '../../parts/fixtures';
 import { installFixture, installFixtureAt } from '../../parts/catalog';
 import { buildFixtures as buildFixtureMeshes } from '../../parts/fixtures';
 import * as bodyMod from '../../body';
@@ -51,7 +51,7 @@ export class BuildHost {
     }));
     const lite: BuiltLite = {
       design,
-      fixtureFrames: Object.fromEntries(design.fixtures.map((saved) => { const f = resolveGrillePlacement(design, car.body.surface, saved); return [f.id, fixtureFrame(car.body.surface, f.anchor.u, f.anchor.v)]; })),
+      fixtureFrames: Object.fromEntries(design.fixtures.map((saved) => { const f = resolveGrillePlacement(design, car.body.surface, saved); return [f.id, seatedPose(car.body.surface, Math.min(1, Math.max(0, f.anchor.u)), f.anchor.v, f).base]; })),
       meshes,
       body: {
         panels: car.body.panels,

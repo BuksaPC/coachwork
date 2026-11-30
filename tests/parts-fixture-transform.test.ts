@@ -1,3 +1,4 @@
+import { seatedPose as _sp } from '../src/parts/fixture-transform';
 import { describe, expect, it } from 'vitest';
 import type { FixtureInstance } from '../src/core/design';
 import { assertValidMesh } from '../src/core/mesh';
@@ -35,16 +36,24 @@ describe('body-relative fixture movement', () => {
       for (let i = 0; i < m.indices.length; i += 3) close([...r.indices.slice(i, i + 3)], [m.indices[i], m.indices[i + 2], m.indices[i + 1]]);
     });
   });
-  it('curvature never cancels explicit off-surface or tangent displacement', () => {
+  it('a fixture never floats: normal local offset is ignored, tangent offsets re-seat on the surface, lift is clamped', () => {
     const d = createDefaultDesign(), surface = mockSurface();
     const f: FixtureInstance = { ...instance, type: 'grille', mirror: false, offset: 0, rotation: 0, values: { curvature: 1 } };
     d.fixtures = [f]; const before = buildFixtures(d, surface);
-    d.fixtures = [{ ...f, offset: .25, localOffset: [.12, -.15, .3] }]; const after = buildFixtures(d, surface);
-    const frame = fixtureFrame(surface, f.anchor.u, f.anchor.v);
-    const delta = frame.x.map((v, k) => v * .12 + frame.y[k] * -.15 + frame.z[k] * .55);
-    before.forEach((mesh, j) => {
-      for (let i = 0; i < mesh.positions.length; i += 3) close([...after[j].positions.slice(i, i + 3)], [...mesh.positions.slice(i, i + 3)].map((v, k) => v + delta[k]));
-    });
+    // normal-only displacement in localOffset has no effect
+    d.fixtures = [{ ...f, localOffset: [0, 0, 3] }]; const up = buildFixtures(d, surface);
+    before.forEach((mesh, j) => { for (let i = 0; i < mesh.positions.length; i++) expect(up[j].positions[i]).toBeCloseTo(mesh.positions[i], 5); });
+    // a huge lift is clamped
+    d.fixtures = [{ ...f, offset: 5 }]; const lifted = buildFixtures(d, surface);
+    const maxZ = (ms: typeof before) => Math.max(...ms.map((m) => Math.max(...Array.from({ length: m.positions.length / 3 }, (_, i) => m.positions[i * 3 + 1]))));
+    expect(Math.abs(maxZ(lifted) - maxZ(before))).toBeLessThan(0.2);
+    // a far slide lands on the surface at the new place
+    const seatedPose = _sp;
+    const r = seatedPose(surface, f.anchor.u, f.anchor.v, { ...f, localOffset: [0.3, 0.2, 2] });
+    const plain = seatedPose(surface, f.anchor.u, f.anchor.v, f);
+    const moved = Math.hypot(...[0, 1, 2].map((k) => r.base.origin[k] - plain.base.origin[k]));
+    expect(moved).toBeGreaterThan(0.05); expect(moved).toBeLessThan(0.6);
+    close(r.pose.origin, r.base.origin); // seated: no normal displacement survives
   });
   it('persists transforms, deep-copies on duplicate and follows changed surface frames', () => {
     const d = createDefaultDesign(); d.fixtures = [{ ...instance, localOffset: [.1, -.2, .3], rotation3: [24, 8, -16] }];

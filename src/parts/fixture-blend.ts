@@ -24,12 +24,12 @@ export const BLEND_DEFAULTS: Record<string, BlendDefault> = {
   door_handle: wrap(0.06), license_plate: wrap(0.05), badge: wrap(0.04), fuel_filler: wrap(0.04), hood_pin: wrap(0.04),
   hood_scoop: wrap(0.12), naca_duct: wrap(0.06), fender_vent: wrap(0.06), louvres: wrap(0.08), window_louvres: wrap(0.08),
   fender_flare: wrap(0.12), side_skirt: wrap(0.1), running_board: wrap(0.06), wind_deflector: wrap(0.06),
-  grille: wrap(0.25), side_intake: wrap(0.25), bumper: wrap(0.3),
+  light_strip: wrap(0.06), illum_badge: wrap(0.04), glass_roof: wrap(0.08), grille: wrap(0.25), side_intake: wrap(0.25), bumper: wrap(0.3),
   // free-standing: only the mounting feet / base follow the panel
   spoiler: feet(0.05, 0.7), roof_rack: feet(0.04), roof_rails: feet(0.04), roof_box: feet(0.05), rear_ladder: feet(0.05), spare_wheel: feet(0.05),
   snorkel: feet(0.05), mirror: feet(0.04), antenna: feet(0.03), light_bar: feet(0.03), tow_hook: feet(0.04), exhaust_tip: feet(0.03),
   bull_bar: feet(0.05), nudge_bar: feet(0.04), bumper_guard: feet(0.04), tow_hitch: feet(0.03), mud_flap: feet(0.03), splitter: feet(0.04),
-  canard: feet(0.03), diffuser: feet(0.04), wiper: feet(0.03), driving_pod: feet(0.04), ditch_light: feet(0.04)
+  sensor_pod: feet(0.03), canard: feet(0.03), diffuser: feet(0.04), wiper: feet(0.03), driving_pod: feet(0.04), ditch_light: feet(0.04)
 };
 
 /** Default conform depth and blend for a fixture type (falls back to the type's own `conform`). */

@@ -10,6 +10,8 @@ import { commitFixtureGesture } from '../state/fixture-ops';
 
 type Transform = 'translate' | 'rotate' | 'scale';
 type Gesture = { design: CarDesign; fixture: FixtureInstance; frame: FixtureFrame; matrix: THREE.Matrix4; patch: Partial<FixtureInstance>; mirrored: boolean; startCursor?: Vec3; through?: Vec3; kind: 'gizmo' | 'surface'; targetFrame?: FixtureFrame };
+/** The host's frame is already seated on the body at the slid position, so the slide offset is not applied twice. */
+const seat = (f: FixtureInstance): FixtureInstance => ({ ...f, localOffset: [0, 0, 0] });
 const reflect = (v: Vec3, mirrored: boolean): Vec3 => mirrored ? [-v[0], v[1], v[2]] : v;
 const matrixOf = (f: FixtureFrame, fixture: FixtureInstance) => new THREE.Matrix4().fromArray(frameMatrix(fixturePose(f, fixture))).scale(new THREE.Vector3(...fixture.scale));
 
@@ -59,7 +61,7 @@ export class FixtureEditor {
   setState(design: CarDesign, id: string | null, frame: FixtureFrame | undefined, enabled: boolean, mode: Transform) {
     if (this.gesture && (!enabled || this.gesture.design !== design || this.gesture.fixture.id !== id || this.mode !== mode)) this.cancelDrag();
     const fixture = design.fixtures.find((f) => f.id === id);
-    this.current = enabled && fixture && frame ? { design, fixture, frame } : null;
+    this.current = enabled && fixture && frame ? { design, fixture: seat(fixture), frame } : null;
     this.mode = mode;
     if (!this.gesture) this.refresh();
   }
@@ -136,23 +138,16 @@ export class FixtureEditor {
     this.pointer = null;
     if (!g || g.kind !== 'surface' || !p) return;
     const seq = this.sequence + 1;
-    if (p.free) {
-      const cursor = this.dragPoint(p.x, p.y, g.through!);
-      if (!cursor) return;
-      this.sequence = seq;
-      const delta = reflect(cursor.map((v, i) => v - g.startCursor![i]) as Vec3, g.mirrored);
-      const origin = fixturePose(g.frame, g.fixture).origin.map((v, i) => v + delta[i]) as Vec3;
-      this.show({ localOffset: fixtureLocalOffset(g.frame, origin, g.fixture.offset) });
-      this.pending = Promise.resolve();
-    } else {
-      const hit = this.pickShell(p.x, p.y);
-      if (!hit) return;
-      this.sequence = seq;
-      this.pending = projectPoint(reflect(hit.point, g.mirrored)).then((sp) => {
-        if (!sp?.fixtureFrame || this.gesture !== g || seq !== this.sequence || designStore.design !== g.design) return;
-        this.show({ anchor: { u: sp.u, v: sp.v }, localOffset: [0, 0, 0], ...(g.fixture.values.shape === 'bodyOpening' ? { values: { ...g.fixture.values, fitOpening: false } } : {}) }, sp.fixtureFrame);
-      }).catch((e) => { if (this.gesture === g) notify(`Fixture placement failed: ${e instanceof Error ? e.message : e}`, 'error'); });
-    }
+    // Always stays on the body: raycast the shell under the cursor; on a miss use the nearest surface point to where
+    // the cursor is (a view-plane point through the fixture), never a free-floating position.
+    const hit = this.pickShell(p.x, p.y);
+    const target = hit?.point ?? this.dragPoint(p.x, p.y, g.through!);
+    if (!target) return;
+    this.sequence = seq;
+    this.pending = projectPoint(reflect(target, g.mirrored)).then((sp) => {
+      if (!sp?.fixtureFrame || this.gesture !== g || seq !== this.sequence || designStore.design !== g.design) return;
+      this.show({ anchor: { u: sp.u, v: sp.v }, localOffset: [0, 0, 0], ...(g.fixture.values.shape === 'bodyOpening' ? { values: { ...g.fixture.values, fitOpening: false } } : {}) }, sp.fixtureFrame);
+    }).catch((e) => { if (this.gesture === g) notify(`Fixture placement failed: ${e instanceof Error ? e.message : e}`, 'error'); });
   }
   async endSurface() { if (this.gesture?.kind === 'surface') await this.finish(); }
   private async finish() {
@@ -163,11 +158,20 @@ export class FixtureEditor {
     this.flushPointer();
     await this.pending;
     if (this.gesture !== g) { this.releasing = false; return; }
+    this.stopRefine();
+    if (g.kind === 'gizmo' && g.patch.localOffset) {
+      // A dragged offset never stays in mid-air: it becomes the nearest point on the body.
+      const origin = fixturePose(g.frame, { ...g.fixture, ...g.patch }).origin;
+      const sp = await projectPoint(origin).catch(() => null);
+      if (this.gesture !== g) { this.releasing = false; return; }
+      if (sp) g.patch = { ...g.patch, anchor: { u: sp.u, v: sp.v }, localOffset: [0, 0, 0] };
+      g.targetFrame = sp?.fixtureFrame ?? g.targetFrame;
+    }
     this.gesture = null; this.releasing = false; this.stopRefine();
     // Keep the preview until the rebuilt geometry arrives, avoiding a flash back on release.
     const changed = commitFixtureGesture(designStore, g.design, g.fixture.id, g.patch);
     if (!changed) this.preview(g.fixture.id, null);
-    if (changed) { const design = designStore.design; this.current = { design, fixture: design.fixtures.find((f) => f.id === g.fixture.id)!, frame: g.targetFrame ?? g.frame }; }
+    if (changed) { const design = designStore.design; this.current = { design, fixture: seat(design.fixtures.find((f) => f.id === g.fixture.id)!), frame: g.targetFrame ?? g.frame }; }
     this.orbit.enabled = true;
     this.refresh();
   }

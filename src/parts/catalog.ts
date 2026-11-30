@@ -89,6 +89,11 @@ add('front_lights', 'hl_projector_indicator', 'Projectors with indicators', 'Pro
 
 add('front_lights', 'hl_triple_round', 'Triple round cluster', 'Three chrome-ringed lamps in a shaped lens (2000s Italian style).', 'headlight', { style: 'triple_round', bezel: 'chrome', drl: false }, FL, { mirror: true, fit: { width: 0.25, height: 0.085 } });
 
+add('front_lights', 'hl_slim_projector', 'Slim projector', 'A narrow modern projector headlight with an LED daytime edge.', 'headlight', { style: 'projector', bezel: 'black' }, FL, { mirror: true, fit: { width: 0.15, height: 0.04 } });
+add('front_lights', 'hl_light_bar_front', 'Full-width light bar', 'A segmented LED bar spanning the whole nose.', 'light_strip', { style: 'bar', tone: 'white', height: 0.016, segments: 16 }, 'front0:0.66', { fit: { length: 0.74 } });
+add('front_lights', 'hl_drl_signature', 'LED DRL signature', 'Hooked daytime-running strip, one per side.', 'light_strip', { style: 'signature', tone: 'white', height: 0.014, hook: 0.045 }, 'front:0.62:0.8', { mirror: true, fit: { length: 0.16 } });
+add('front_lights', 'hl_drl_blade', 'LED DRL blade', 'Slim tapered daytime-running blade, one per side.', 'light_strip', { style: 'blade', tone: 'white', height: 0.02 }, 'front:0.62:0.8', { mirror: true, fit: { length: 0.17 } });
+
 // Rear lights
 const RL = 'rear:0.72:0.62';
 add('rear_lights', 'tl_round', 'Round single', 'One round lamp per side with a reverse lamp centre.', 'taillight', { style: 'round' }, RL, { mirror: true, fit: { width: 0.07, height: 0.07 } });
@@ -98,6 +103,8 @@ add('rear_lights', 'tl_strip', 'Thick strip', 'A broad horizontal strip lamp.', 
 add('rear_lights', 'tl_led_slim', 'Slim LED strip', 'A slender segmented LED line.', 'taillight', { style: 'strip', segments: 12 }, RL, { mirror: true, fit: { width: 0.17, height: 0.022 } });
 add('rear_lights', 'tl_bar_full', 'Full-width bar', 'One LED bar spanning the whole tail.', 'taillight', { style: 'bar', segments: 18 }, 'rear0:0.62', { fit: { width: 0.8, height: 0.026 } });
 add('rear_lights', 'tl_bar_tall', 'Full-width tall bar', 'A deep full-width light bar.', 'taillight', { style: 'bar', segments: 4 }, 'rear0:0.6', { fit: { width: 0.78, height: 0.045 } });
+add('rear_lights', 'tl_light_bar_rear', 'Full-width rear light bar', 'A red segmented LED bar across the whole tail.', 'light_strip', { style: 'bar', tone: 'red', height: 0.02, segments: 24 }, 'rear0:0.64', { fit: { length: 0.78 } });
+add('rear_lights', 'tl_modern_slim', 'Modern slim tail light', 'A slender wrapped LED tail light, one per side.', 'light_strip', { style: 'wrap', tone: 'red', height: 0.026 }, 'rear:0.66:0.64', { mirror: true, fit: { length: 0.2 } });
 add('rear_lights', 'tl_vertical', 'Vertical stack', 'Tall three-stage vertical lamps at the corners.', 'taillight', { style: 'vertical' }, 'rear:0.85:0.6', { mirror: true, fit: { width: 0.045, height: 0.17 } });
 
 add('rear_lights', 'tl_rect_segments', '1970s rectangular block', 'Horizontal red, amber and white segmented lenses.', 'taillight', { style: 'rect_segments' }, RL, { mirror: true, fit: { width: 0.19, height: 0.08 } });
@@ -120,6 +127,9 @@ add('indicators_fog', 'reverse_light', 'Reverse light', 'White reversing lamp lo
 add('indicators_fog', 'brake_light_high', 'High-mount brake light', 'Third brake light at the roof edge.', 'brakelight3', {}, 'roofedge:0.06', { fit: { width: 0.22 } });
 
 // Grilles
+add('plates_badges', 'grille_bar_lit', 'Illuminated grille bar', 'A glowing white light bar across the nose, grille-style.', 'light_strip', { style: 'bar', tone: 'white', height: 0.012, segments: 1 }, 'front0:0.5', { fit: { length: 0.36 } });
+add('plates_badges', 'badge_lit_ring', 'Illuminated badge', 'A glowing ring emblem on the nose.', 'illum_badge', { shape: 'ring', size: 0.09, tone: 'white' }, 'front0:0.88');
+add('plates_badges', 'badge_lit_rear', 'Illuminated rear badge', 'A glowing red ring emblem on the tail.', 'illum_badge', { shape: 'ring', size: 0.085, tone: 'red' }, 'rear0:0.8');
 const GR = 'front0:0.66';
 add('grilles', 'grille_mesh', 'Fine mesh', 'Rectangular grille with a woven mesh.', 'grille', { style: 'mesh', shape: 'rect', finish: 'chrome', frame: 0.018 }, GR, { fit: { width: 0.3 }, fitR: { height: 0.28 } });
 add('grilles', 'grille_honeycomb', 'Honeycomb', 'Trapezoid grille with hexagonal cells.', 'grille', { style: 'honeycomb', shape: 'trapezoid', finish: 'black', count: 14 }, GR, { fit: { width: 0.32 }, fitR: { height: 0.3 } });
@@ -162,6 +172,7 @@ add('spoilers', 'sp_pedestal', 'Pedestal wing', 'Wing on two plate pylons.', 'sp
 add('spoilers', 'sp_low_wing', 'Low wing', 'Compact low-profile wing.', 'spoiler', { style: 'pedestal', chord: 0.16, height: 0.07, endplates: false, thickness: 0.03, material: 'carbon' }, SW, { fit: { span: 0.66 } });
 add('spoilers', 'sp_swan', 'Swan-neck wing', 'Race wing hung from curved mounts.', 'spoiler', { style: 'swan', chord: 0.26, height: 0.16, endplates: true, material: 'carbon' }, SW, { fit: { span: 0.8 } });
 add('spoilers', 'sp_gt', 'GT wing', 'Big track wing with tall end plates.', 'spoiler', { style: 'swan', chord: 0.34, height: 0.24, angle: 11, endplates: true, endplateHeight: 0.2, thickness: 0.05, material: 'carbon' }, SW, { fit: { span: 0.88 } });
+add('spoilers', 'sp_active', 'Active rear wing', 'Pedestal wing that rises with speed (BeamNG active aero).', 'spoiler', { style: 'pedestal', chord: 0.24, height: 0.08, endplates: true, active: 'speed-raise', material: 'carbon' }, SW, { fit: { span: 0.76 } });
 add('spoilers', 'sp_biplane', 'Biplane wing', 'Two stacked wing elements.', 'spoiler', { style: 'biplane', chord: 0.26, height: 0.14, endplates: true, material: 'carbon' }, SW, { fit: { span: 0.8 } });
 
 // Diffusers
@@ -209,6 +220,7 @@ add('mirrors', 'mirror_classic_black', 'Classic, black', 'Classic mirror with a 
 add('mirrors', 'mirror_aero', 'Aero blade', 'Streamlined blade mount.', 'mirror', { style: 'aero', housing: 'body' }, 'mirror', PAIR);
 add('mirrors', 'mirror_aero_carbon', 'Carbon aero', 'Aero mirror in carbon.', 'mirror', { style: 'aero', housing: 'carbon' }, 'mirror', PAIR);
 add('mirrors', 'mirror_door', 'Door-mounted', 'Short base fitted directly on the door.', 'mirror', { style: 'door', housing: 'body' }, 'mirror', PAIR);
+add('mirrors', 'mirror_camera', 'Camera mirror', 'Slim arm with a rearward camera pod instead of a glass mirror.', 'mirror', { style: 'camera', housing: 'black', width: 0.12, height: 0.06, stalk: 0.04 }, 'mirror', PAIR);
 add('mirrors', 'mirror_small', 'Compact', 'Small, neat mirror.', 'mirror', { style: 'classic', housing: 'black', width: 0.14, height: 0.09, stalk: 0.04 }, 'mirror', PAIR);
 
 // Exhausts
@@ -226,6 +238,9 @@ add('roof', 'roof_light_bar', 'Light bar', 'Long LED bar on the windscreen heade
 add('roof', 'roof_light_bar_short', 'Short light bar', 'Compact four-segment bar.', 'light_bar', { segments: 4, length: 0.4 }, 'roof:-0.4');
 add('roof', 'roof_antenna_whip', 'Whip antenna', 'Thin whip mast.', 'antenna', { style: 'whip' }, 'roof:0.4');
 add('roof', 'roof_antenna_shark', 'Shark-fin antenna', 'Low fin housing.', 'antenna', { style: 'shark' }, 'roof:0.4');
+add('roof', 'roof_lidar', 'Lidar sensor pod', 'Spinning lidar puck on the roof, above the windscreen header.', 'sensor_pod', { style: 'lidar', radius: 0.07, height: 0.11 }, 'roof:-0.75');
+add('roof', 'roof_sensor_dome', 'Sensor dome', 'Low sensor dome on the roof.', 'sensor_pod', { style: 'dome', radius: 0.08, height: 0.07, glow: false }, 'roof:-0.75');
+add('roof', 'roof_glass_panel', 'Panoramic glass roof', 'A large tinted glass panel with a black surround.', 'glass_roof', { thickness: 0.014 }, 'roofglass');
 add('roof', 'roof_scoop', 'Roof scoop', 'Forward-facing scoop on the roof.', 'hood_scoop', { style: 'ramp', width: 0.3, length: 0.4, height: 0.06 }, 'roof:-0.2');
 add('roof', 'roof_box_slim_black', 'Slim roof box, black', 'Low aerodynamic cargo box in black.', 'roof_box', { length: 1.4, height: 0.2, material: 'black' }, 'roofbox', { fit: { width: 0.34 } });
 add('roof', 'roof_box_slim_body', 'Slim roof box, body colour', 'Low aerodynamic cargo box painted to match.', 'roof_box', { length: 1.4, height: 0.2, material: 'paint' }, 'roofbox', { fit: { width: 0.34 } });
@@ -377,6 +392,14 @@ function trailingEdge(c: Ctx, back: number): SurfacePoint | null {
   return null;
 }
 
+/** Rotation about the surface normal (deg) that turns the fixture's local +x toward the world direction `dir`. */
+function rotationToAlign(s: BodySurface, a: { u: number; v: number }, dir: V3): number {
+  const f = fixtureFrame(s, a.u, a.v);
+  const t = dir.map((x, i) => x - f.z[i] * (dir[0] * f.z[0] + dir[1] * f.z[1] + dir[2] * f.z[2])) as V3;
+  const tx = t[0] * f.x[0] + t[1] * f.x[1] + t[2] * f.x[2], ty = t[0] * f.y[0] + t[1] * f.y[1] + t[2] * f.y[2];
+  return Math.hypot(tx, ty) < 1e-6 ? 0 : (Math.atan2(ty, tx) * 180) / Math.PI;
+}
+
 type Placer = (c: Ctx, d: VariantDef, args: string[]) => Placed[];
 
 function endPlace(c: Ctx, front: boolean, xf: number, zf: number, d: VariantDef): Placed[] {
@@ -439,6 +462,17 @@ const PLACERS: Record<string, Placer> = {
   roof(c, _d, [f]) {
     const [lo, hi] = roofSpan(c);
     return at(down(c, 0, (lo + hi) / 2 + +f * (hi - lo) * 0.5));
+  },
+  roofglass(c) {
+    const [lo, hi] = roofSpan(c);
+    const y = (lo + hi) / 2;
+    let x = 0;
+    for (let xx = 0.04; xx < c.bw / 2; xx += 0.02) {
+      const h = down(c, xx, y);
+      if (!h || h.normal[2] < 0.82) break;
+      x = xx;
+    }
+    return at(down(c, 0, y), { offset: -0.004, values: { width: Math.max(0.3, 2 * (x - 0.1)), length: Math.max(0.4, (hi - lo) * 0.72) } });
   },
   roofbox(c, d) {
     const [lo, hi] = roofSpan(c);
@@ -625,7 +659,11 @@ const PLACERS: Record<string, Placer> = {
       if ((which === 'rear' && key === 'f') || (which === 'front' && key === 'r')) continue;
       let h: SurfacePoint | null = null;
       for (const k of [1.08, 0.95, 0.8]) h = h ?? flankNear(c, y + (key === 'r' ? 1 : 1) * R * k * (y > 0 ? Math.min(1, (c.s.bounds.max[1] - y) / (R * 1.4)) : 1), hubZ - R * 0.45);
-      if (h) out.push({ key, a: refineUV(c.s, h), mirror: d.mirror });
+      if (h) {
+        const a = refineUV(c.s, h);
+        // The flap hangs down (+x local); the surface u direction is vertical here, so aim local x at world down.
+        out.push({ key, a, mirror: d.mirror, rotation: rotationToAlign(c.s, a, [0, 0, -1]), values: { height: clamp(h.position[2] - c.s.bounds.min[2] - 0.1, 0.1, d.values.height ? Number(d.values.height) : 0.26) } });
+      }
     }
     return out;
   },
