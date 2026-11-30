@@ -14,6 +14,7 @@ import { allCurves } from '../state/blueprint-ops';
 import { session, sessionActions, setDraw, useSession } from '../state/blueprint-session';
 import { useStore } from '../state/store';
 import type { SceneController } from './scene';
+import { setupGuides } from '../../body/blueprint-setup';
 
 /** Plane coordinates of a stored handle: the rear view looks along -x, so its handles hold the negated plane value. */
 const planeH = (view: ReferenceView, h: number) => (view === 'rear' ? -h : h);
@@ -22,6 +23,8 @@ export function BlueprintViewerDraw({ scene, host }: { scene: SceneController | 
   const view = useSession((s) => s.view);
   const draw = useSession((s) => s.draw);
   const bp = useStore(designStore.state, (s) => s.design.body.blueprint);
+  const guideOn = useSession((s) => s.guideOn) === true;
+  const sg = useStore(designStore.state, (s) => setupGuides(s.design));
   const [, tick] = useState(0);
   const key = useRef('');
   const wasOrtho = useRef(ui.get().ortho);
@@ -38,6 +41,14 @@ export function BlueprintViewerDraw({ scene, host }: { scene: SceneController | 
     const t = setTimeout(() => requestView(`bp-${view}`), 60);
     return () => clearTimeout(t);
   }, [view]);
+
+  // the proportions card changed the car's size: frame it again (after the rebuild), unless a line is being drawn
+  const sizeKey = `${sg.length.toFixed(2)}:${sg.height.toFixed(2)}`;
+  useEffect(() => {
+    if (!guideOn || view !== 'side' || session.get().draw) return;
+    const t = setTimeout(() => requestView(`bp-${view}`), 450);
+    return () => clearTimeout(t);
+  }, [sizeKey, guideOn, view]);
 
   // follow the camera: redraw the overlay when it moves
   useEffect(() => {
@@ -95,6 +106,11 @@ export function BlueprintViewerDraw({ scene, host }: { scene: SceneController | 
   return (
     <div class="bp-viewer-draw" data-testid="bp-viewer-draw">
       <svg width="100%" height="100%" aria-hidden="true">
+        {guideOn && view === 'side' && <g data-testid="bp-viewer-setup-guides" fill="none" stroke="#5aa9ff" stroke-opacity="0.6" stroke-width="1" stroke-dasharray="2 4">
+          <path d={`M${pt(sg.frontLimit, 0)}L${pt(sg.frontLimit, sg.height)}L${pt(sg.rearLimit, sg.height)}L${pt(sg.rearLimit, 0)}`} />
+          <path d={`M${pt(sg.wheelF.h, 0)}L${pt(sg.wheelF.h, sg.height)}M${pt(sg.wheelR.h, 0)}L${pt(sg.wheelR.h, sg.height)}`} />
+          <path d={`M${pt(sg.frontLimit, 0)}L${pt(sg.rearLimit, 0)}`} stroke-opacity="0.9" stroke-dasharray="none" />
+        </g>}
         {curves.map((c) => <g key={c.id}>
           {half(c) && <path d={path(c, true)} fill="none" stroke={roleColor(c.id)} stroke-opacity="0.5" stroke-width="2" />}
           <path d={path(c, false)} fill="none" stroke="#0b0e12" stroke-opacity="0.6" stroke-width="4.5" />

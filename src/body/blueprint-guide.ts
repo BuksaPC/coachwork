@@ -19,13 +19,19 @@ export interface GuideStep {
   why: string;
   /** Click the three points of an arc instead of free points (wheel arches). */
   tool?: 'arc' | 'line';
+  /** Step 0: numbers instead of lines (wheelbase, tyre size, tracks, length, height). No roles to draw. */
+  setup?: boolean;
   /** Tiny example: path (100 x 44 box) of the line to draw, over a generic silhouette of the step's view. */
   example: Record<string, string>;
 }
 
 export const GUIDE_STEPS: GuideStep[] = [
+  { id: 'setup', title: 'Proportions', view: 'side', roles: [], setup: true, optional: true,
+    hint: 'Set the wheelbase, tyre size, tracks, length and height first. The wheels and the faint guide box follow, so every line you draw is in proportion.',
+    why: 'The wheelbase and tyre size fix where the wheels are; the length and height box tells you how big to draw the car.',
+    example: {} },
   { id: 'wheels', title: 'Wheels and wheelbase', view: 'side', roles: ['archF', 'archR'], tool: 'arc',
-    hint: 'Click the left end, the top and the right end of each wheel arch, front wheel first. The car\'s wheelbase and tyre size come from them.',
+    hint: 'The arch lips start on the wheels you set in Proportions: drag their handles, or draw them again (left end, top, right end; front wheel first). A redrawn line replaces the number.',
     why: 'Arch lips fix the axle positions (wheelbase), tyre size and the front and rear overhangs.',
     example: { archF: 'M12 34 Q22 16 32 34', archR: 'M68 34 Q78 16 88 34' } },
   { id: 'roofline', title: 'Roofline (side profile)', view: 'side', roles: ['top'],
