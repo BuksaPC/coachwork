@@ -82,7 +82,7 @@ export class SceneController {
   private ground: THREE.Mesh;
   private ring: THREE.Mesh;
   private sphere: THREE.Mesh;
-  private cagePts = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 8, sizeAttenuation: false, color: 0x7fd6c9, depthTest: false, transparent: true }));
+  private cagePts = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 6, sizeAttenuation: false, color: 0x7fd6c9, depthTest: false, transparent: true, opacity: 0.7 }));
   private cageSelPts = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 12, sizeAttenuation: false, color: 0xe9b86a, depthTest: false, transparent: true }));
   private pillarPts = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 14, sizeAttenuation: false, color: 0xe9b86a, depthTest: false, transparent: true }));
   private pillarHandles: PillarHandle[] = [];

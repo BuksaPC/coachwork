@@ -1,5 +1,5 @@
 import { calibrateAxis, referenceScales } from '../../core/reference-calibration';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ALL_BLUEPRINT_CURVES as BLUEPRINT_CURVES, autoTangent, blueprintBounds, curveDef, insertHandle, moveHandle, removeHandle, sampleCurve, surfaceCurves, toggleCorner } from '../../body/blueprint';
 import type { BlueprintCurve, BlueprintHandle, ReferenceImage, ReferenceView } from '../../core/design';
 import { buildStore, designStore, notify, ui } from '../state/app';
@@ -17,6 +17,7 @@ import { regionOutline, snapPlane, type Gray } from '../reference/image-trace';
 import { guideIn, worldOf, type WorldLink } from '../reference/linked-views';
 import { autoTrace, type TraceInput, type TraceResult } from '../state/blueprint-trace-ops';
 import { BlueprintDrawingTools, DisagreePanel, PackagingOverlay, InferenceReport, ToolButtons } from './BlueprintDrawingTools';
+import { useBlankBuild } from '../state/blueprint-blank';
 import type { BlueprintSolveResult } from '../../body/blueprint-solve';
 import { arcHandles, lineHandles, setTangent } from '../../body/blueprint-draw';
 import { disagreementsOf } from '../../body/blueprint-disagree';
@@ -26,7 +27,7 @@ import { EntryChoice, GuidePanel, StartOver } from './BlueprintGuide';
 import { cancelFit, runFit } from '../state/blueprint-fit-runner';
 import { StencilBar } from './BlueprintStencil';
 import { SetupGuideLines } from './BlueprintSetupGuides';
-import { undrawnRoles, GUIDE_STEPS, nextOpenStep } from '../../body/blueprint-guide';
+import { undrawnRoles, GUIDE_STEPS, nextOpenStep, roleTool } from '../../body/blueprint-guide';
 
 const VIEWS: { id: ReferenceView; label: string }[] = [{ id: 'side', label: 'Side' }, { id: 'top', label: 'Top' }, { id: 'front', label: 'Front' }, { id: 'rear', label: 'Rear' }];
 
@@ -128,7 +129,7 @@ export function BlueprintTab() {
     session.patch({ guideStep: GUIDE_STEPS.indexOf(step), guideOn: true });
     setSel(null); setHl(null); setRoleMsg(''); setPick(false); session.patch({ stencilPts: null });
     const next = undrawnRoles(step, drawnRoles(designStore.design.body.blueprint))[0];
-    if (next && !step.optional) startDraw(next, step.tool); else { setDraw(null); setView(step.view); }
+    if (next && !step.optional) startDraw(next, roleTool(step, next)); else { setDraw(null); setView(step.view); }
   };
   /** Guide: after a line is stored, carry on with the step's next missing line, else the next step that still needs lines. */
   const afterDrawn = (roleId: string) => {
@@ -138,13 +139,13 @@ export function BlueprintTab() {
     if (!cur || !cur.roles.includes(roleId)) return;
     const drawn = drawnRoles(designStore.design.body.blueprint);
     const more = undrawnRoles(cur, drawn)[0];
-    if (more && !cur.optional) { startDraw(more, cur.tool); return; }
+    if (more && !cur.optional) { startDraw(more, roleTool(cur, more)); return; }
     let n = g.guideStep + 1;
     while (n < GUIDE_STEPS.length && !undrawnRoles(GUIDE_STEPS[n], drawn).length) n++;
     if (n < GUIDE_STEPS.length) goStep(n); else setDraw(null);
   };
   /** Guide: draw (or redraw) one role. */
-  const drawRole = (role: string, step: typeof GUIDE_STEPS[number]) => { session.patch({ guideOn: true }); startDraw(role, step.tool); };
+  const drawRole = (role: string, step: typeof GUIDE_STEPS[number]) => { session.patch({ guideOn: true }); startDraw(role, roleTool(step, role)); };
   /** Gives the drawn points a role: stores the curve like an extracted one. */
   const assign = (roleId: string, replace: boolean, pts: BlueprintHandle[], dv: ReferenceView) => {
     let res: ReturnType<typeof addDrawnLine> | null = null;
@@ -167,7 +168,8 @@ export function BlueprintTab() {
     setRoleMsg('');
     if (draw.role) assign(draw.role, true, pts, view); else setDraw({ stage: 'assign', pts });
   };
-  useEffect(() => {
+  // a layout effect: Enter right after the last click must see that click's points, not the previous render's
+  useLayoutEffect(() => {
     if (!draw) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -324,8 +326,8 @@ export function BlueprintTab() {
         <div class="row-actions wrap bp-status">
           <span class="muted mono" data-testid="blueprint-strength">{fitting ? <><span class="spinner" aria-hidden="true" /> updating…</> : bp.fit ? `${auto ? 'Auto-fit' : 'Fit'} ${Math.round(bp.fit.strength * 100)}%` : 'Not fitted yet'}</span>
           <label class="check" title="Draw the line directly on the 3D car: the viewer switches to a flat orthographic view of this side"><input type="checkbox" data-testid="bp-viewer-draw-toggle" checked={viewerDraw} onChange={(e) => session.patch({ viewerDraw: e.currentTarget.checked })} />Draw in the 3D viewer</label>
-          <button class="btn small" data-testid="full-undo-inline" disabled={!canUndo} onClick={() => designStore.undo()} title="Undo (Ctrl+Z)">Undo</button>
-          <button class="btn small" disabled={!canRedo} onClick={() => designStore.redo()} title="Redo (Ctrl+Shift+Z)">Redo</button>
+          <button class="btn small" data-testid="full-undo-inline" disabled={!canUndo} onClick={() => designStore.undo()} title={canUndo ? 'Undo (Ctrl+Z)' : 'Nothing to undo yet'}>Undo</button>
+          <button class="btn small" disabled={!canRedo} onClick={() => designStore.redo()} title={canRedo ? 'Redo (Ctrl+Shift+Z)' : 'Nothing to redo: undo something first'}>Redo</button>
         </div>
         <FitInfo info={info} />
         {!full && renderEditor(view)}
@@ -381,10 +383,10 @@ export function BlueprintTab() {
           <label class="check"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.currentTarget.checked)} />Snap<Hint id="blueprint.snap" /></label>
           <label class="check"><input type="checkbox" checked={showBuilt} onChange={(e) => setShowBuilt(e.currentTarget.checked)} />Built car</label>
           <button class="btn" data-testid="full-undo" disabled={!canUndo} onClick={() => designStore.undo()} title="Undo the last curve edit (Ctrl+Z)">Undo</button>
-          <button class="btn" data-testid="full-redo" disabled={!canRedo} onClick={() => designStore.redo()} title="Redo (Ctrl+Shift+Z)">Redo</button>
+          <button class="btn" data-testid="full-redo" disabled={!canRedo} onClick={() => designStore.redo()} title={canRedo ? 'Redo (Ctrl+Shift+Z)' : 'Nothing to redo: undo something first'}>Redo</button>
           <button class="btn" disabled={busy || !refs.length} onClick={() => void traceViews()}>Auto-trace all</button>
           <button class={`btn ${draw?.stage === 'place' && !draw.tool ? 'on' : ''}`} data-testid="full-draw-line" aria-pressed={draw?.stage === 'place' && !draw.tool} title="Free line: click points in the highlighted view, then Finish (or double-click / Enter) and say what the line is" onClick={() => (draw ? cancelDraw() : startDraw())}>{draw?.stage === 'place' ? 'Cancel drawing' : 'Draw line'}<Hint id="blueprint.draw" /></button>
-          {draw?.stage === 'place' && <button class="btn" data-testid="full-draw-finish" disabled={draw.pts.length < (draw.tool === 'line' ? 2 : 3)} onClick={() => finishDraw()}>Finish line</button>}
+          {draw?.stage === 'place' && <button class="btn" data-testid="full-draw-finish" disabled={draw.pts.length < (draw.tool === 'line' ? 2 : 3)} title={draw.pts.length < (draw.tool === 'line' ? 2 : 3) ? `Place at least ${draw.tool === 'line' ? 2 : 3} points first` : 'Finish this line (or press Enter)'} onClick={() => finishDraw()}>Finish line</button>}
           <ToolButtons draw={draw} tangents={tangents} markers={markers} onTool={(t) => (draw?.tool === t ? cancelDraw() : startDraw(undefined, t))} setTangents={setTangents} setMarkers={setMarkers} testPrefix="full-" />
           <button class={`btn ${pick ? 'on' : ''}`} aria-pressed={pick} data-testid="full-pick" onClick={() => setPick(!pick)}>Click inside<Hint id="blueprint.clickInside" /></button>
           <select aria-label="Layout" value={fullLayout} onChange={(e) => setFullLayout(e.currentTarget.value as FullLayout)}><option value="grid">2 x 2</option><option value="row">Four across</option></select>
@@ -412,12 +414,14 @@ function FitInfo({ info, testid = 'blueprint-info' }: { info: string; testid?: s
   const rest = parts.filter((x) => !kept.includes(x) && !sliders.includes(x));
   const miss = /worst miss ([\d.]+) mm/.exec(info);
   const large = miss && +miss[1] > 50;
-  const head = rest.slice(0, 2).join(' ');
-  const more = [...rest.slice(2), ...kept, ...sliders];
+  // a fit result reads as one short sentence; the numbers and every relaxed area stay in the folded notes
+  const fitted = /^The car follows your lines/.test(rest[0] ?? '') && !!miss;
+  const head = fitted ? `The car follows your lines (worst miss ${Math.round(+miss![1])} mm).` : rest.slice(0, 2).join(' ');
+  const more = [...rest.slice(fitted ? 2 : 2), ...kept, ...sliders];
   return <div class="stack" data-testid={testid} role="status">
-    <p class={/held at the limit/.test(info) || large ? 'warn-text' : 'muted'}>{head}{kept.length > 0 ? ` The fit relaxed ${kept.length} area${kept.length === 1 ? '' : 's'} of your lines to keep the body clean (details below).` : ''}</p>
-    {large && <p class="warn-text">The body misses the drawing by more than 5 cm somewhere. Check that every view's image is calibrated and the lines belong to the same car, then Fit again.</p>}
-    {more.length > 0 && <details class="bp-more"><summary>{more.length} more note{more.length === 1 ? '' : 's'} (limits, relaxed areas, sliders changed)</summary><ul>{more.map((x, i) => <li key={i} class="muted">{x}</li>)}</ul></details>}
+    <p class={/held at the limit/.test(info) || large ? 'warn-text' : 'muted'}>{head}{kept.length > 0 ? ` ${kept.length} area${kept.length === 1 ? ' was' : 's were'} smoothed to keep the body clean.` : ''}</p>
+    {large && <p class="warn-text">The body is more than 5 cm from your lines somewhere: it gave way to stay smooth. Fewer, smoother points fit best, and every view should draw the same car.</p>}
+    {more.length > 0 && <details class="bp-more"><summary>{more.length} detail{more.length === 1 ? '' : 's'}: what was smoothed or limited</summary><ul>{more.map((x, i) => <li key={i} class="muted">{x}</li>)}</ul></details>}
   </div>;
 }
 
@@ -485,7 +489,9 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
   const bp = useStore(designStore.state, (s) => s.design.body.blueprint)!;
   const svg = useRef<SVGSVGElement>(null);
   const design = useStore(designStore.state, s => s.design);
-  const floors = useMemo(() => showPackaging && view === 'side' ? packageFloors(design) : [], [design, showPackaging, view]);
+  const blank = useBlankBuild();
+  // a blank build has no body yet, so no engine / head-room limits to show until one is fitted
+  const floors = useMemo(() => showPackaging && blank !== 'wheels' && view === 'side' ? packageFloors(design) : [], [design, showPackaging, view, blank]);
   const layout = useStore(buildStore, (s) => s.car?.body.layout);
   const setupOn = useSession((st) => st.guideOn) === true;
   const bounds = useMemo(() => blueprintBounds(designStore.design), [values, wheels]);
@@ -669,6 +675,8 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
     setVb({ view, x: q.x - (q.x - box.x) * f, y: q.y - (q.y - box.y) * f, w: box.w * f, h: box.h * f });
   };
   const startHandle = (e: PointerEvent, id: string, i: number) => {
+    // while a new line is being placed, or two stencil points are being picked, a click on an old handle is a click on the canvas
+    if (draw?.stage === 'place' || session.get().stencilPts) return;
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     drag.current = { kind: 'handle', id, i, last: 0 };
@@ -725,7 +733,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
             {mirrored(c) && <path d={pathOf(c, true)} class="bp-curve mirror" stroke={col} stroke-dasharray={dash} />}
             <path d={pathOf(c, false)} class="bp-halo" />
             <path d={pathOf(c, false)} class="bp-curve" stroke={col} stroke-dasharray={dash} />
-            <path d={pathOf(c, false)} class="bp-hit" onPointerDown={(e) => { if (draw?.stage === 'place') return; e.stopPropagation(); setSel(null); setHl(c.id); }} onDblClick={(e) => addAt(e, c)} />
+            <path d={pathOf(c, false)} class="bp-hit" onPointerDown={(e) => { if (draw?.stage === 'place' || session.get().stencilPts) return; e.stopPropagation(); setSel(null); setHl(c.id); }} onDblClick={(e) => addAt(e, c)} />
             {c.points.map((p, i) => {
               const x = toPlane(view, p.h), y = -p.v, on = sel?.id === c.id && sel.i === i, r = unit * (on ? 5.5 : 4);
               return p.corner
@@ -762,7 +770,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
         {!assist.fullscreen && <>
         <button class={`btn small ${draw?.stage === 'place' ? 'on' : ''}`} data-testid="blueprint-draw-line" aria-pressed={draw?.stage === 'place'} title="Place points over the stencil or grid, then say what the line is"
           onClick={() => { if (draw) onCancelDraw(); else { assist.onActivate(view); onStartDraw(); } }}>{draw?.stage === 'place' ? 'Cancel drawing' : 'Draw line'}<Hint id="blueprint.draw" /></button>
-        {draw?.stage === 'place' && <button class="btn small" data-testid="blueprint-draw-finish" disabled={draw.pts.length < (draw.tool === 'line' ? 2 : 3)} onClick={() => onFinishDraw()}>Finish line</button>}
+        {draw?.stage === 'place' && <button class="btn small" data-testid="blueprint-draw-finish" disabled={draw.pts.length < (draw.tool === 'line' ? 2 : 3)} title={draw.pts.length < (draw.tool === 'line' ? 2 : 3) ? `Place at least ${draw.tool === 'line' ? 2 : 3} points first` : 'Finish this line (or press Enter)'} onClick={() => onFinishDraw()}>Finish line</button>}
         </>}
         <button class="btn small" onClick={() => setVb(null)}>Reset view</button>
         <details class="bp-more bp-tools" data-testid="blueprint-draw-tools">

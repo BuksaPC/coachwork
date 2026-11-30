@@ -4,7 +4,7 @@ import { roleInfo } from '../src/body/blueprint-roles';
 import { addDrawnLine } from '../src/ui/state/blueprint-ops';
 import { startFromBlank } from '../src/body/blueprint-start';
 import { createDefaultDesign } from '../src/core/pipeline';
-import { calibrateStencil, fitSize, stencilOf } from '../src/ui/reference/stencil';
+import { calibrateStencil, calibrateStencilToWheels, fitSize, stencilOf } from '../src/ui/reference/stencil';
 import { planeToPixel } from '../src/core/reference-calibration';
 import { newReference } from '../src/ui/reference/reference';
 
@@ -59,6 +59,19 @@ describe('stencil', () => {
     const back = { h: cal.offset[0] + (pa.x - cal.width / 2) * patch.scale!, v: cal.offset[1] - (pa.y - cal.height / 2) * patch.scale! };
     expect(back.h).toBeCloseTo(a.h, 6); expect(back.v).toBeCloseTo(a.v, 6);
     expect(qa.x).toBeCloseTo(pa.x, 6);
+  });
+  it('wheelbase calibration also puts the clicked wheel centres on the car wheels', () => {
+    const r = newReference({ name: 'a', dataUrl: 'x', width: 1000, height: 500, view: 'side' }, 'r1');
+    const a = { h: -0.4, v: 0.9 }, b = { h: 0.7, v: 0.95 }; // the two wheel centres, as they appear before calibrating
+    const front = { h: -1.42, v: 0.33 }, rear = { h: 1.42, v: 0.33 };
+    const patch = calibrateStencilToWheels(r, a, b, front, rear)!, cal = { ...r, ...patch };
+    const pa = planeToPixel(r, a.h, a.v), pb = planeToPixel(r, b.h, b.v);
+    const at = (p: { x: number; y: number }) => ({ h: cal.offset[0] + (p.x - cal.width / 2) * patch.scale!, v: cal.offset[1] - (p.y - cal.height / 2) * patch.scale! });
+    expect(at(pa).h).toBeCloseTo(front.h, 6); expect(at(pb).h).toBeCloseTo(rear.h, 6);
+    expect((at(pa).v + at(pb).v) / 2).toBeCloseTo(0.33, 6);
+    // clicked right wheel first: the left one is still the front wheel
+    const swapped = { ...r, ...calibrateStencilToWheels(r, b, a, front, rear)! };
+    expect(swapped.offset[0]).toBeCloseTo(cal.offset[0], 6);
   });
   it('refuses bad input', () => {
     const r = newReference({ name: 'a', dataUrl: 'x', width: 1000, height: 500, view: 'side' }, 'r1');

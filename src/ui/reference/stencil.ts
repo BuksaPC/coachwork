@@ -55,3 +55,21 @@ export function calibrateStencil(r: ReferenceImage, a: { h: number; v: number },
   const k = metres / along;
   return { scale: k, scaleX: k, scaleY: k, offset: [a.h - (pa.x - r.width / 2) * k * fx, a.v + (pa.y - r.height / 2) * k * fy] };
 }
+
+/**
+ * Side stencil calibrated on the wheelbase: besides the scale, the picture moves so the two clicked wheel centres land on the
+ * car's wheel centres (`front` and `rear` plane positions: h along the car, v the wheel-centre height). The left click is the
+ * front wheel. Without this the user has to nudge the offsets by hand after every calibration.
+ */
+export function calibrateStencilToWheels(r: ReferenceImage, a: { h: number; v: number }, b: { h: number; v: number }, front: { h: number; v: number }, rear: { h: number; v: number }): Partial<ReferenceImage> | null {
+  const metres = Math.abs(rear.h - front.h), base = calibrateStencil(r, a, b, metres);
+  if (!base) return null;
+  const s = referenceScales(r), fx = r.flipX ? -1 : 1, fy = r.flipY ? -1 : 1;
+  const px = (p: { h: number; v: number }) => ({ x: r.width / 2 + (p.h - r.offset[0]) / (s.x * fx), y: r.height / 2 + (r.offset[1] - p.v) / (s.y * fy) });
+  const k = base.scale ?? 1, off = base.offset ?? r.offset;
+  const plane = (q: { x: number; y: number }) => ({ h: off[0] + (q.x - r.width / 2) * k * fx, v: off[1] - (q.y - r.height / 2) * k * fy });
+  const pa = plane(px(a)), pb = plane(px(b));
+  const left = pa.h <= pb.h ? pa : pb, right = pa.h <= pb.h ? pb : pa;
+  const dh = front.h - left.h, dv = (front.v + rear.v) / 2 - (left.v + right.v) / 2;
+  return { ...base, offset: [off[0] + dh, off[1] + dv] };
+}
