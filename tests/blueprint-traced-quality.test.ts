@@ -30,21 +30,33 @@ describe('traced bodies: outer-skin quality', () => {
     expect(fitted.size).toBe(3);
   }, 900000);
 
-  it.each(CARS)('%s: no dents, creases or folds, and a bonnet / roof as smooth as the presets', (n) => {
+  // measured per car after the tail is evened out (blueprint-even.ts): sedan / hatch tails sit in the preset range (3.5 - 7), the SUV's
+  // squared tail corner stays tighter than the preset SUV (6.8) but well inside the all-preset range (3 - 48)
+  const LIMITS = {
+    sedan: { tail: 4.5, tailMax: 10, roof: 10, ripples: 1, top: 14 },
+    hatch: { tail: 4.5, tailMax: 12, roof: 14, ripples: 1, top: 13 },
+    suv: { tail: 16, tailMax: 45, roof: 22, ripples: 2, top: 45 }
+  } as const;
+  it.each(CARS)('%s: no dents, creases or folds, and a bonnet / roof / tail as smooth as the presets', (n) => {
     const { q } = fitted.get(n) ?? (() => { const f = fitDesign(load(n)); return { q: surfaceQuality(f.design) }; })();
+    const L = LIMITS[n];
     expect(q.defects, 'defect checker (dents, creases, folds, intersections)').toBe(0);
-    expect(q.ripples, 'waviness patches left (all under 5 mm amplitude)').toBeLessThanOrEqual(2);
+    // waviness that is already in the plain slider body of these low-belt cars (over the front / rear arch) is not the fit's
+    expect(q.ripples, 'waviness patches left (all under 5 mm amplitude)').toBeLessThanOrEqual(L.ripples);
     expect(q.hood.p95Jump).toBeLessThan(4);      // presets 1.7 - 2.9
     expect(q.hood.maxJump).toBeLessThan(10);     // presets 2.6 - 4.4
-    expect(q.roof.p95Jump).toBeLessThan(24);     // presets 16 - 23 (a rounded roof)
+    expect(q.roof.p95Jump).toBeLessThan(L.roof); // presets 16 - 23 (a rounded roof)
     expect(q.roof.maxJump).toBeLessThan(28);
+    expect(q.tail.p95Jump, 'rear deck / hatch (presets 3.5 - 7)').toBeLessThan(L.tail);
+    expect(q.tail.maxJump, 'no kink under the rear glass').toBeLessThan(L.tailMax);
+    expect(q.nose.p95Jump, 'nose follows the drawn hood slope; the 25 presets span 15 - 32').toBeLessThan(29);
     expect(q.hood.dents).toBeLessThanOrEqual(2);
     expect(q.roof.dents).toBeLessThanOrEqual(1);
   }, 900000);
 
   it.each(CARS)('%s: the fit still follows the drawn roofline (smoothness costs only graceful fidelity)', (n) => {
     const { q } = fitted.get(n) ?? { q: surfaceQuality(fitDesign(load(n)).design) };
-    expect(q.topRms).toBeLessThan(50);           // mm RMS to the drawn profile
+    expect(q.topRms).toBeLessThan(LIMITS[n].top); // mm RMS to the drawn profile
   }, 900000);
 
   it('the user is told in plain words what was adjusted, never with internal keys', () => {

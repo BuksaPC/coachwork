@@ -60,6 +60,9 @@ describe('real-car body-shape regressions', () => {
     const c = buildCage(bodyPreset(type), {});
     const hash = createHash('sha256');
     for (const data of [c.pos, c.sharpU, c.sharpV]) hash.update(new Uint8Array(data.buffer));
+    // cabover_truck's baseline was re-recorded on purpose (fit-quality2): its 0.45 m front overhang is shorter than its wheel arch, which
+    // folded the nose stations back over the fender (nose normals turning 170 degrees); buildCage now keeps a corner run ahead of the arch.
+    // Every other preset is byte-identical to the old baseline.
     expect(hash.digest('hex')).toBe(legacyCages[type as keyof typeof legacyCages]);
   });
 

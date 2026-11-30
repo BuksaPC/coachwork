@@ -12,10 +12,14 @@ import { inferBlueprintGlobals, type InferredSetting } from './blueprint-infer';
 import { constrainOffsets } from './blueprint-regularize';
 import { blueprintCreases } from './blueprint-resolution';
 import { cleanPass } from './blueprint-clean';
+import { evenStations, tailWindow } from './blueprint-even';
 import { linesToCuts } from './panel-lines';
 import { resolveDrawing, resolveWithBody } from './blueprint-resolve';
 import { saneEnds } from './blueprint-ends';
 import { isSmooth, roughness } from './blueprint-smooth';
+import { blueprintDefects } from './blueprint-defects';
+import { buildShape } from './build';
+import { regionMetrics } from './surface-metrics';
 
 export interface BlueprintSolveResult extends BlueprintFitResult {
   /** Global slider values inferred from the drawing, including the existing cabin-pin solve. */
@@ -56,6 +60,31 @@ function stationYOf(d: CarDesign): (s: number) => number {
   return (s) => cage.pos[(s * RING + ROW.roof) * 3 + 1];
 }
 
+/**
+ * The packed tail stations kink under the rear glass when each moves on its own (blueprint-even.ts). Kept only when it leaves
+ * the surface no worse: no new defect, and a tail at least as smooth.
+ */
+function evenTail(cage: ReturnType<typeof buildCage>, offsets: number[], strength: number, design: CarDesign): void {
+  const withFit = (o: number[]): CarDesign => ({ ...design, body: { ...design.body, blueprint: { ...design.body.blueprint!, enabled: true, fit: { offsets: o, strength } } } });
+  const tailOf = (o: number[]) => regionMetrics(buildShape(withFit(o), 2).grid, ['tail']).tail.p95Jump;
+  const before = tailOf(offsets);
+  if (before < TAIL_SMOOTH) return;
+  // the fewest passes that bring the tail into the range of the presets: the move off the drawn lines stays as small as possible
+  let best: { o: number[]; tail: number } | null = null;
+  for (const passes of [3, 6, 10]) {
+    const trial = offsets.slice();
+    evenStations(cage, trial, strength, [tailWindow(passes)]);
+    const tail = tailOf(trial);
+    if (tail >= before || (best && tail >= best.tail)) continue;
+    best = { o: trial, tail };
+    if (tail < TAIL_SMOOTH) break;
+  }
+  // and never at the price of a new dent, crease or fold
+  if (best && blueprintDefects(withFit(best.o)).defects.length <= blueprintDefects(withFit(offsets)).defects.length) offsets.splice(0, offsets.length, ...best.o);
+}
+/** 95th-percentile normal change (degrees) of the rear deck / hatch under which the tail counts as smooth (the presets sit at 3.5 - 7). */
+const TAIL_SMOOTH = 4;
+
 /** One solve; `resolve` settles contradictory lines and unsafe end shapes first (see solveBlueprint for when that is used). */
 export function solveBlueprintMode(design: CarDesign, floors: PackageFloor[] | ((design: CarDesign) => PackageFloor[]), quick: boolean, resolve: boolean): { design: CarDesign; result: BlueprintSolveResult } {
   const drawn = design.body.blueprint!;
@@ -93,6 +122,7 @@ export function solveBlueprintMode(design: CarDesign, floors: PackageFloor[] | (
   const stored = fittedBp.curves.map((c) => { const o = drawn.curves.find((x) => x.id === c.id); return o && (c.id === 'belt' || c.id === 'rocker') ? { ...c, points: o.points } : c; });
   const clean = quick ? null : cleanPass({ ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } }, cage, offsets, r.fit.strength, resolve);
   if (clean) r.warnings.push(...clean.warnings);
+  if (!quick) evenTail(cage, offsets, r.fit.strength, { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } });
   const fit = { ...r.fit, offsets, ...(resolve ? { resolved: true } : {}) };
   // the stored design keeps the lines as drawn; the fit is what the relaxed copy produced
   let solved = { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored, fit } } };
