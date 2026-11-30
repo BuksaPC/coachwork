@@ -5,8 +5,8 @@ import { chassisParamDefs, drivetrainParamDefs } from '../beamng';
 import { axleValues } from '../beamng/params';
 import { analyseAxleSuspension } from '../suspension/model';
 import type { DriveType } from '../beamng/params';
-import { electricDrive } from '../beamng/electric';
-import { interp } from './model';
+import { electricDrive, separateAxleMotor } from '../beamng/electric';
+import { motorTorqueAt } from '../engine/hybrid';
 import { AIR_DENSITY, aeroOfFixtures, bodyCdA, type AeroFixture } from './aero';
 import { fixtureOfMesh, fixtureRearShare } from '../beamng/fixtures';
 import type { MeshData } from '../core/mesh';
@@ -101,9 +101,10 @@ export function inputFromCar(car: CarLike): VehicleInput {
   const driveCfg = dt.drive as DriveType;
   let drive = electricDrive(spec, driveCfg);
   const hyb = spec.hybrid;
-  const axleHybrid = hyb && hyb.placement !== 'crank' && hyb.motorTorqueCurve?.length && !spec.electric ? hyb : undefined;
-  // a motor on the other axle from the combustion drive makes the car all-wheel drive
-  if (axleHybrid && drive !== 'AWD' && (drive === 'FWD') !== (axleHybrid.placement === 'front_axle')) drive = 'AWD';
+  // a motor on the axle the combustion drive does NOT power is a separate branch and makes the car all-wheel drive;
+  // on a combustion-driven axle it is folded into the crank torque (same rule as the BeamNG export)
+  const axleHybrid = hyb && hyb.motorTorqueCurve?.length && !spec.electric && separateAxleMotor(hyb, drive) ? hyb : undefined;
+  if (axleHybrid) drive = 'AWD';
   const gbType = String(dt['gearbox.type']);
   const fd = num(dt['gearbox.finalDrive'], 3.7);
   let boxRatios: number[];
@@ -124,7 +125,7 @@ export function inputFromCar(car: CarLike): VehicleInput {
   // hybrid motor on the crank adds to the torque curve
   let torque = spec.torqueCurve;
   const h = spec.hybrid;
-  if (h && h.placement === 'crank' && h.motorTorqueCurve?.length) torque = torque.map(([r, t]) => [r, t + interp(h.motorTorqueCurve, r)] as [number, number]);
+  if (h && !axleHybrid && h.motorTorqueCurve?.length) torque = torque.map(([r, t]) => [r, t + motorTorqueAt(h, r)] as [number, number]);
   const peakRpm = spec.peakTorque.rpm;
   const aero = aeroFromFixtures(car);
   const compound = compoundOf(String(d.wheels['tire.compound'] ?? 'standard'));

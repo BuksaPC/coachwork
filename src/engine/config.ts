@@ -136,6 +136,33 @@ export function syncBoreStroke(values: Record<string, ParamValue>, sizing?: 'dis
   };
 }
 
+const BORE_STROKE_IDS = new Set(['bottom.bore', 'bottom.stroke', 'layout.cylinders', 'layout.type']);
+const DISPLACEMENT_IDS = new Set(['bottom.displacement', 'bottom.ratio']);
+
+/**
+ * Applies one edit to an engine's values and keeps the four size numbers (displacement, bore/stroke ratio, bore, stroke)
+ * consistent. Editing bore, stroke or cylinders makes displacement follow (pi/4 x bore^2 x stroke x cylinders);
+ * editing displacement or the bore/stroke ratio rescales bore and stroke. The mode that was edited last is recorded in
+ * 'bottom.sizing' so the simulation and the UI agree on which numbers are the inputs.
+ */
+export function setEngineValue(values: Record<string, ParamValue>, id: string, value: ParamValue): Record<string, ParamValue> {
+  const next = { ...values, [id]: value };
+  const mode = id === 'bottom.sizing' ? value as 'displacement' | 'boreStroke' : BORE_STROKE_IDS.has(id) ? 'boreStroke' : DISPLACEMENT_IDS.has(id) ? 'displacement' : undefined;
+  if (!mode || next['layout.type'] === 'rotary' || next.type === 'electric') return next;
+  // start from a consistent triple in the OLD mode, so the number the user did not touch is what they last saw
+  const base = id === 'layout.type' ? next : { ...syncBoreStroke(values), [id]: value };
+  return syncBoreStroke(base, mode);
+}
+
+/** Size numbers as the user should see them: always consistent, whichever mode the values were saved in. */
+export function withSyncedSize(values: Record<string, ParamValue>): Record<string, ParamValue> {
+  if (values['layout.type'] === 'rotary' || values.type === 'electric') return values;
+  try {
+    const s = syncBoreStroke(values);
+    return { ...values, 'bottom.bore': s['bottom.bore'], 'bottom.stroke': s['bottom.stroke'], 'bottom.displacement': s['bottom.displacement'], 'bottom.ratio': s['bottom.ratio'] };
+  } catch { return values; }
+}
+
 export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
   let v = resolveParams(engineParamDefs, values);
   const notes: string[] = [];

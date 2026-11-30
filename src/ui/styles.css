@@ -628,3 +628,49 @@ input[type='checkbox'] { accent-color: var(--accent); }
 @media (max-width: 900px) { .trim-select { max-width: 100px; } }
 .trim-shared { color: var(--warn); font-size: 11px; }
 .trim-notice { flex-wrap: wrap; }
+
+/* ---- engine-ux: Engine tab with a live graph beside the settings ---- */
+.panel.xwide { width: 780px; }
+@media (max-width: 1250px) { .panel.xwide { width: 420px; } }
+.engine-tab { container-type: inline-size; }
+.engine-grid { display: flex; flex-direction: column; gap: 10px; }
+.engine-main { min-width: 0; }
+.engine-sections { flex-wrap: wrap; }
+.engine-sections button { flex: 1 1 auto; }
+.preset-note { display: block; margin-top: 4px; font-size: 12px; color: var(--ok, #6fcf97); }
+/* narrow panel: the chart sticks to the top of the panel, the feasibility list follows it */
+.engine-live { display: contents; }
+.engine-live .chart-wrap { order: -2; position: sticky; top: 0; z-index: 6; background: var(--surface-1); box-shadow: 0 6px 10px -6px rgba(0,0,0,0.6); }
+.engine-live .feasibility { order: -1; }
+.engine-live .chart-box svg.chart { max-height: 120px; }
+.engine-live .legend, .engine-live .chart-chips, .engine-live .live-readout, .engine-live .feas-detail, .engine-live .feas-fix { display: none; }
+.engine-live .feas-list { max-height: 96px; overflow-y: auto; }
+@container (min-width: 640px) {
+  .engine-grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; align-items: start; }
+  .engine-main { grid-column: 1; grid-row: 1; }
+  .engine-live { display: flex; flex-direction: column; gap: 8px; grid-column: 2; grid-row: 1; position: sticky; top: 0; z-index: 6; max-height: calc(100vh - 110px); overflow-y: auto; scrollbar-width: thin; }
+  .engine-live .chart-wrap { order: 0; position: static; box-shadow: none; }
+  .engine-live .feasibility { order: 1; }
+  .engine-live .chart-box svg.chart { max-height: none; }
+  .engine-live .legend, .engine-live .chart-chips { display: flex; }
+  .engine-live .feas-detail, .engine-live .feas-fix { display: inline; }
+  .engine-live .feas-list { max-height: none; overflow: visible; }
+  .engine-live .live-readout { display: grid; }
+}
+.live-readout { grid-template-columns: repeat(2, 1fr); gap: 2px 10px; margin: 6px 0 2px; font-size: 12px; }
+.live-readout div { display: flex; justify-content: space-between; gap: 6px; border-bottom: 1px dashed var(--line); padding: 1px 0; }
+.live-readout dt { color: var(--text-dim); margin: 0; }
+.live-readout dd { margin: 0; text-align: right; }
+.feasibility { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--surface-1); }
+.feasibility.bad { border-color: #c94a4a; }
+.feasibility.warn { border-color: #c9962f; }
+.feas-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.feas-head .sub { margin: 0 6px 0 0; }
+.badge.bad { background: #5a1f1f; color: #ffb4ad; }
+.feas-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.feas-item { display: flex; gap: 8px; align-items: flex-start; }
+.feas-dot { flex: none; width: 10px; height: 10px; margin-top: 3px; border-radius: 50%; }
+.feas-item.bad .feas-dot { background: #ef5555; box-shadow: 0 0 0 2px rgba(239,85,85,0.25); }
+.feas-item.warn .feas-dot { background: #e0a73a; box-shadow: 0 0 0 2px rgba(224,167,58,0.25); }
+.feas-detail, .feas-fix { color: var(--text-dim); }
+.feas-go { margin-left: 6px; font-size: 12px; }

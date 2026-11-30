@@ -11,6 +11,18 @@ export function electricDrive(spec: EngineSpec, combustionDrive: DriveType): Dri
   return !spec.electric ? combustionDrive : spec.electric.placement === 'both' ? 'AWD' : spec.electric.placement === 'front' ? 'FWD' : 'RWD';
 }
 
+/**
+ * A hybrid e-axle is its own drivetrain branch only on an axle the combustion drive does not already power
+ * (a second shaft onto the same wheel is not valid in BeamNG). A motor placed on a combustion-driven axle is folded into
+ * the crank torque instead, in both the export and the analysis, so the two always agree.
+ */
+export function separateAxleMotor(h: EngineSpec['hybrid'], combustionDrive: DriveType): 'F' | 'R' | undefined {
+  if (!h || h.placement === 'crank') return undefined;
+  const axle = h.placement === 'front_axle' ? 'F' : 'R';
+  const driven = combustionDrive === 'AWD' || (combustionDrive === 'FWD' ? 'F' : 'R') === axle;
+  return driven ? undefined : axle;
+}
+
 export function buildElectricEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineSpec, meshes: MeshData[]): EngineBuild {
   const e = spec.electric!;
   const { vid, layout } = ctx;

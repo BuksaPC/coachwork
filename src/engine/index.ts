@@ -7,7 +7,7 @@ export { destructionSweep } from './destruction';
 export { buildEngineMeshes } from './build';
 export { createEngineSound, buildFiringWaveform } from './sound';
 export type { EngineSoundController } from './sound';
-export { resolveCfg, syncBoreStroke, convertFuel, FUELS } from './config';
+export { resolveCfg, syncBoreStroke, setEngineValue, withSyncedSize, convertFuel, FUELS } from './config';
 export type { FuelChoice } from './config';
 
 export { simulateCycle, cycleInputKey } from './cycle';

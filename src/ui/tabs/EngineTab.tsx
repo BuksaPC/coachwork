@@ -11,13 +11,34 @@ import { bodyParamDefs } from '../../body';
 import { createEngineSound, type EngineSoundController } from '../../engine/sound';
 import { defaultsOf } from '../../core/params';
 import { EngineChart, engineBoostCurve, hybridCombinedCurve } from '../components/charts';
-import { ENGINE_ESSENTIALS, EnginePreview, EngineSummary, SizeReadout } from '../components/EngineExtras';
+import { EnginePreview, EngineSummary, SizeReadout } from '../components/EngineExtras';
+import { engineFeasibility, type FeasibilityItem } from '../../engine/feasibility';
+import { inputFromCar, simulateDrivetrain, topSpeedOf, plainDriveline, type CarLike } from '../../analysis';
+import { simulateEconomy } from '../../stats';
+import { chassisParamDefs } from '../../beamng';
+import { separateAxleMotor } from '../../beamng/electric';
+import type { DriveType } from '../../beamng/params';
+import { resolveParams } from '../../core/params';
 import { ValuesPanel } from '../components/ValuesPanel';
 import { buildStore, designStore, ui } from '../state/app';
 import { uniqueId } from '../state/design-ops';
 import { withValue } from '../state/design-ops';
 import { useStore } from '../state/store';
 import { optionalExport } from '../state/optional';
+
+/** Settings sub-tabs, most used first. Groups not listed here (Calibration) stay hidden. */
+const SECTIONS = [
+  { id: 'size', label: 'Layout & Size', groups: ['Layout', 'Bottom end', 'Rotating assembly'] },
+  { id: 'top', label: 'Top end', groups: ['Top end', 'Cams'] },
+  { id: 'induction', label: 'Induction', groups: ['Induction', 'Intake', 'Nitrous'] },
+  { id: 'fuel', label: 'Fuel & Ignition', groups: ['Fuel & ignition', 'Fuel system', 'Diesel', 'Ignition'] },
+  { id: 'exhaust', label: 'Exhaust', groups: ['Exhaust'] },
+  { id: 'tune', label: 'Tune & Limits', groups: ['ECU', 'Lubrication & cooling'] },
+  { id: 'hybrid', label: 'Hybrid', groups: ['Hybrid'] },
+  { id: 'motor', label: 'Motor & Drive', groups: ['Electric drive'], electric: true },
+  { id: 'battery', label: 'Battery', groups: ['Traction battery'], electric: true }
+] as const;
+type SectionId = (typeof SECTIONS)[number]['id'];
 
 export function EngineTab() {
   const design = useStore(designStore.state, (s) => s.design);
@@ -27,6 +48,8 @@ export function EngineTab() {
   const [unit, setUnit] = useState<'kW' | 'hp'>('kW');
   const [showBoost, setShowBoost] = useState(true);
   const [showHybrid, setShowHybrid] = useState(true);
+  const [section, setSection] = useState<SectionId>('size');
+  const [note, setNote] = useState('');
   const editId = design.engines.some((e) => e.id === editId0) ? (editId0 as string) : design.activeEngine;
   const variant = design.engines.find((e) => e.id === editId) ?? design.engines[0];
   // Simulated right here (a few ms) so the chart follows the edited variant without waiting for the full car build.
@@ -61,10 +84,40 @@ export function EngineTab() {
   };
   const rename = (name: string) => designStore.update((d) => ({ ...d, engines: d.engines.map((e) => (e.id === variant.id ? { ...e, name } : e)) }), `rename:${variant.id}`);
 
+  const electricMode = variant.values.type === 'electric';
+  const sections = SECTIONS.filter((x) => ('electric' in x ? electricMode : !electricMode));
+  const current = sections.find((x) => x.id === section) ?? sections[0];
+  const isDefaultName = (n: string) => n === 'New engine' || /^engine/i.test(n) || ENGINE_PRESETS.some((x) => x.label === n);
+  const applyPreset = (p: (typeof ENGINE_PRESETS)[number]) => {
+    designStore.update((d) => ({ ...d, engines: d.engines.map((x) => (x.id === variant.id ? { ...x, name: isDefaultName(x.name) ? p.label : x.name, values: { ...defaultsOf(engineParamDefs), ...p.values } } : x)) }));
+    designStore.endCoalesce();
+    setNote(`Applied "${p.label}": every setting of this engine was replaced (Undo restores the previous one).`);
+  };
+  // Car-level result for the live panel: the car mass and tyres come from the last build, the engine from the live edit.
+  const vehicle = useMemo(() => {
+    if (!car || !spec) return undefined;
+    try {
+      const input = inputFromCar({ ...(car as unknown as CarLike), design, engine: spec });
+      const result = simulateDrivetrain(input);
+      const eco = simulateEconomy(input, spec, { tankL: Number(resolveParams(chassisParamDefs, design.chassis)['fuel.tankLitres']) || 55 });
+      return { result, eco, top: topSpeedOf(input, input.driveline ?? plainDriveline(input)).speed };
+    } catch { return undefined; }
+  }, [car, design, spec]);
+  const drive = String(design.drivetrain.drive ?? 'RWD');
+  const items = useMemo(() => {
+    if (!spec) return [];
+    const list = engineFeasibility(spec, variant.values);
+    const h = spec.hybrid;
+    if (h && h.placement !== 'crank' && !separateAxleMotor(h, drive as DriveType)) {
+      list.push({ level: 'warn', label: `The ${h.placement === 'front_axle' ? 'front' : 'rear'} e-axle motor sits on an axle the ${drive} combustion drive already powers`, detail: 'It is exported and analysed as crank assist, not as a separate axle.', fix: 'Put the motor on the other axle for e-AWD, or set the placement to crank.', section: 'hybrid' });
+    }
+    return list;
+  }, [spec, variant.values, drive]);
+
   return (
-    <div class="stack" data-testid="engine-tab">
+    <div class="engine-tab" data-testid="engine-tab"><div class="engine-grid">
+      <div class="engine-main stack">
       {spec && <EngineSummary spec={spec} layout={String(variant.values['layout.type'] ?? 'inline')} gearbox={String(design.drivetrain['gearbox.type'] ?? 'manual')} />}
-      {!spec?.electric && <EnginePreview values={variant.values} />}
       <ul class="list" data-testid="engine-list">
         {design.engines.map((e) => (
           <li key={e.id} class={e.id === variant.id ? 'sel' : ''}>
@@ -103,58 +156,44 @@ export function EngineTab() {
         <span>Name</span>
         <input type="text" value={variant.name} onInput={(e) => rename((e.target as HTMLInputElement).value)} onBlur={() => designStore.endCoalesce()} />
       </label>
-      {ENGINE_PRESETS.length > 0 && (
-        <label class="field">
-          <span>Apply preset to this engine</span>
-          <select aria-label="Apply preset" value="" onChange={(e) => {
-            const p = ENGINE_PRESETS.find((x) => x.id === (e.target as HTMLSelectElement).value);
-            if (p) designStore.update((d) => ({ ...d, engines: d.engines.map((x) => (x.id === variant.id ? { ...x, values: { ...defaultsOf(engineParamDefs), ...p.values } } : x)) }));
-            (e.target as HTMLSelectElement).value = '';
-          }}>
-            <option value="">Choose preset…</option>
-            {ENGINE_PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>{p.label}</option>
-            ))}
-          </select>
-        </label>
-      )}
+      <label class="field">
+        <span>Apply preset to this engine</span>
+        <select aria-label="Apply preset" data-testid="apply-preset" value="" onChange={(e) => {
+          const el = e.target as HTMLSelectElement;
+          const p = ENGINE_PRESETS.find((x) => x.id === el.value);
+          if (p) applyPreset(p);
+          el.value = '';
+        }}>
+          <option value="">Choose preset…</option>
+          {ENGINE_PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>{p.label}</option>
+          ))}
+        </select>
+        {note && <span class="preset-note" role="status" data-testid="preset-note">{note}</span>}
+      </label>
+      <div class="seg" role="radiogroup" aria-label="Powertrain type" data-testid="powertrain-type">
+        {[['combustion', 'Combustion / hybrid'], ['electric', 'Pure electric']].map(([id, label]) => (
+          <button key={id} role="radio" aria-checked={electricMode === (id === 'electric')} class={electricMode === (id === 'electric') ? 'on' : ''} onClick={() => designStore.update((d) => withValue(d, { kind: 'engine', id: variant.id }, 'type', id))}>{label}</button>
+        ))}
+      </div>
+
+      <div class="seg engine-sections" role="tablist" aria-label="Engine settings section" data-testid="engine-sections">
+        {sections.map((x) => (
+          <button key={x.id} role="tab" aria-selected={current.id === x.id} class={current.id === x.id ? 'on' : ''} data-section={x.id} onClick={() => setSection(x.id)}>{x.label}</button>
+        ))}
+      </div>
+      <ValuesPanel key={current.id} defs={engineParamDefs} target={{ kind: 'engine', id: variant.id }} id="engine-params" openFirst={2} filter={(d) => (current.groups as readonly string[]).includes(d.group)}
+        afterParam={(d) => (d.id === 'bottom.stroke' ? <SizeReadout key="size-readout" values={variant.values} /> : null)} derived={spec?.derived} groupPresets={engineGroupPresets} />
 
       <Installation variantName={variant.name} electric={spec?.electric} />
-
+      {!spec?.electric && <EnginePreview values={variant.values} />}
       {spec ? (
         <>
-          {spec.failure && <EngineFailure analysis={spec.failure} values={variant.values} />}
-          <div class="chart-wrap">
-            <div class="chart-head">
-              <h3 class="sub">Torque and power</h3>
-              <div class="seg small" role="radiogroup" aria-label="Power unit">
-                {(['kW', 'hp'] as const).map((u) => (
-                  <button key={u} role="radio" aria-checked={unit === u} class={unit === u ? 'on' : ''} onClick={() => setUnit(u)}>{u}</button>
-                ))}
-              </div>
-            </div>
-            {(engineBoostCurve(spec) || hybridCombinedCurve(spec)) && (
-              <div class="chips chart-chips" role="group" aria-label="Chart overlays">
-                {engineBoostCurve(spec) && <button class="chip" aria-pressed={showBoost} onClick={() => setShowBoost(!showBoost)}>Boost (bar)</button>}
-                {hybridCombinedCurve(spec) && <button class="chip" aria-pressed={showHybrid} onClick={() => setShowHybrid(!showHybrid)}>Hybrid torque</button>}
-              </div>
-            )}
-            <EngineChart spec={spec} detailed={detailed} unit={unit} showBoost={showBoost} showHybrid={showHybrid} />
-            <div class="legend">
-              <span class="lg torque">Torque (Nm)</span><span class="lg power">Power ({unit})</span>
-              {showBoost && engineBoostCurve(spec) && <span class="lg boost">Boost (0 to {Math.max(...engineBoostCurve(spec)!.map((p) => p[1])).toFixed(2)} bar, own scale)</span>}
-              {showHybrid && hybridCombinedCurve(spec) && <span class="lg hybrid">Engine + motor torque</span>}
-            </div>
-          </div>
+          {spec.failure && <details data-testid="engine-failure-details"><summary>Failure analysis and dyno to destruction</summary><EngineFailure analysis={spec.failure} values={variant.values} /></details>}
           <DetailedDynoPanel key={variant.id} variant={variant} spec={spec} />
           <Stats spec={spec} unit={unit} />
           <Reference spec={spec} />
           {!spec.electric && <FuelConversion variantId={variant.id} values={variant.values} />}
-          {(spec.warnings.length > 0 || !!spec.nvh?.warnings.length) && (
-            <details><summary>Other engine warnings ({new Set([...spec.warnings, ...(spec.nvh?.warnings ?? [])]).size})</summary><ul class="warnings" data-testid="engine-warnings">
-              {[...new Set([...spec.warnings, ...(spec.nvh?.warnings ?? [])])].map((w, i) => (<li key={i}>{w}</li>))}
-            </ul></details>
-          )}
         </>
       ) : (
         <div class="empty">Building engine…</div>
@@ -166,8 +205,92 @@ export function EngineTab() {
         </button>
       </div>
       {spec && <SoundPreview spec={spec} values={variant.values} />}
-      <ValuesPanel defs={engineParamDefs} target={{ kind: 'engine', id: variant.id }} id="engine-params" openFirst={2} essentials={ENGINE_ESSENTIALS} afterParam={(d) => ((variant.values['bottom.sizing'] ?? 'boreStroke') === 'displacement' ? d.id === 'bottom.ratio' : d.id === 'bottom.stroke') ? <SizeReadout key="size-readout" values={variant.values} /> : null} derived={spec?.derived} groupPresets={engineGroupPresets} />
-    </div>
+      </div>
+      <aside class="engine-live" data-testid="engine-live" aria-label="Live power and torque">
+        {spec ? (
+          <>
+            <div class="chart-wrap">
+              <div class="chart-head">
+                <h3 class="sub">Torque and power</h3>
+                <div class="seg small" role="radiogroup" aria-label="Power unit">
+                  {(['kW', 'hp'] as const).map((u) => (
+                    <button key={u} role="radio" aria-checked={unit === u} class={unit === u ? 'on' : ''} onClick={() => setUnit(u)}>{u}</button>
+                  ))}
+                </div>
+              </div>
+              {(engineBoostCurve(spec) || hybridCombinedCurve(spec)) && (
+                <div class="chips chart-chips" role="group" aria-label="Chart overlays">
+                  {engineBoostCurve(spec) && <button class="chip" aria-pressed={showBoost} onClick={() => setShowBoost(!showBoost)}>Boost (bar)</button>}
+                  {hybridCombinedCurve(spec) && <button class="chip" aria-pressed={showHybrid} onClick={() => setShowHybrid(!showHybrid)}>Hybrid torque</button>}
+                </div>
+              )}
+              <EngineChart spec={spec} detailed={detailed} unit={unit} showBoost={showBoost} showHybrid={showHybrid} />
+              <div class="legend">
+                <span class="lg torque">Torque (Nm)</span><span class="lg power">Power ({unit})</span>
+                {showBoost && engineBoostCurve(spec) && <span class="lg boost">Boost (0 to {Math.max(...engineBoostCurve(spec)!.map((p) => p[1])).toFixed(2)} bar, own scale)</span>}
+                {showHybrid && hybridCombinedCurve(spec) && <span class="lg hybrid">Engine + motor torque</span>}
+              </div>
+              <LiveReadout spec={spec} unit={unit} vehicle={vehicle} />
+            </div>
+            <Feasibility items={items} onGo={(id) => setSection(id as SectionId)} electric={electricMode} />
+          </>
+        ) : <div class="empty">Building engine…</div>}
+      </aside>
+    </div></div>
+  );
+}
+
+type Vehicle = { result: { t0to100?: number; t0to60mph?: number }; eco: { rangeKm: number; kwh100: number; l100: number }; top: number };
+
+/** Peak numbers and the car-level result, directly under the live chart. */
+function LiveReadout({ spec, unit, vehicle }: { spec: EngineSpec; unit: 'kW' | 'hp'; vehicle?: Vehicle }) {
+  const k = unit === 'hp' ? 1.34102 : 1;
+  const cells: [string, string][] = [
+    ['Power', `${(spec.peakPower.kw * k).toFixed(0)} ${unit} @ ${Math.round(spec.peakPower.rpm)}`],
+    ['Torque', `${spec.peakTorque.nm.toFixed(0)} Nm @ ${Math.round(spec.peakTorque.rpm)}`]
+  ];
+  if (!spec.electric) cells.push(['Displacement', `${spec.displacementL.toFixed(2)} L`], ['Redline', `${Math.round(spec.redlineRPM)} rpm`]);
+  cells.push(['Engine mass', `${Math.round(spec.massKg)} kg`]);
+  if (vehicle) {
+    cells.push(['0-100 km/h', vehicle.result.t0to100 ? `${vehicle.result.t0to100.toFixed(1)} s` : 'not reached'], ['Top speed', `${Math.round(vehicle.top * 3.6)} km/h`]);
+    cells.push(spec.electric ? ['Range', `${Math.round(vehicle.eco.rangeKm)} km`] : ['Fuel use', `${vehicle.eco.l100.toFixed(1)} L/100 km`]);
+  }
+  return (
+    <dl class="live-readout mono" data-testid="live-readout">
+      {cells.map(([k2, v]) => <div key={k2}><dt>{k2}</dt><dd>{v}</dd></div>)}
+    </dl>
+  );
+}
+
+/** What is impossible or doubtful about the current settings: red = will not work, amber = doubtful. */
+function Feasibility({ items, onGo, electric }: { items: FeasibilityItem[]; onGo(section: string): void; electric: boolean }) {
+  const bad = items.filter((i) => i.level === 'bad').length;
+  const warn = items.length - bad;
+  const known = new Set<string>(SECTIONS.map((x) => x.id));
+  return (
+    <section class={`feasibility ${bad ? 'bad' : warn ? 'warn' : 'ok'}`} data-testid="feasibility" aria-label="Feasibility">
+      <div class="feas-head" role="status">
+        <h3 class="sub">Feasibility</h3>
+        {bad > 0 && <span class="badge bad" data-testid="feas-bad">{bad} impossible or failing</span>}
+        {warn > 0 && <span class="badge warn" data-testid="feas-warn">{warn} to check</span>}
+        {items.length === 0 && <span class="badge ok">Nothing wrong found</span>}
+      </div>
+      {items.length > 0 && (
+        <ul class="feas-list">
+          {items.map((i) => (
+            <li key={i.label} class={`feas-item ${i.level}`} data-level={i.level}>
+              <span class="feas-dot" aria-hidden="true" />
+              <div>
+                <strong>{i.label}</strong>
+                {i.detail && <span class="feas-detail"> {i.detail}</span>}
+                {i.fix && <span class="feas-fix"> Fix: {i.fix}</span>}
+                {i.section && known.has(i.section) && !(electric && !['motor', 'battery'].includes(i.section)) && <button class="link-btn feas-go" onClick={() => onGo(i.section!)}>Go to settings</button>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

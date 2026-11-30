@@ -273,3 +273,37 @@ test('dragging a catalogue card onto the car installs it at the drop point (one 
   await page.getByTestId('install-hl_rect').click();
   await expect.poll(async () => (await fixtures()).length).toBe(1);
 });
+
+test('engine tab: apply preset, bore/stroke drive displacement, live graph and feasibility', async ({ page }) => {
+  await load(page);
+  await page.getByRole('tab', { name: 'Engine' }).click();
+  const summary = page.getByTestId('engine-summary');
+  await page.getByLabel('Apply preset').selectOption('i4_na_1_6');
+  await expect(summary).toContainText('1.60 L');
+  await expect(page.getByTestId('preset-note')).toContainText('Applied');
+  await expect(page.getByLabel('Cylinders value')).toHaveValue('4');
+  const d0 = await page.getByTestId('torque-path').getAttribute('d');
+  await page.getByLabel('Bore value').fill('95');
+  await page.getByLabel('Bore value').press('Enter');
+  await expect(summary).toContainText('2.28 L');
+  await expect(page.getByLabel('Displacement value')).toHaveValue('2.28');
+  expect(await page.getByTestId('torque-path').getAttribute('d')).not.toBe(d0);
+  await page.getByLabel('Displacement value').fill('3');
+  await page.getByLabel('Displacement value').press('Enter');
+  await expect(summary).toContainText('3.00 L');
+  // sections and the live panel beside them
+  await page.getByRole('tab', { name: 'Induction' }).click();
+  await expect(page.getByTestId('engine-params')).toContainText('Induction type');
+  await page.getByLabel('Redline / rev limiter value').count();
+  await page.getByRole('tab', { name: 'Tune & Limits' }).click();
+  await page.getByLabel('Redline / rev limiter value').fill('14000');
+  await page.getByLabel('Redline / rev limiter value').press('Enter');
+  await expect(page.getByTestId('feas-bad')).toBeVisible();
+  await expect(page.getByTestId('engine-live')).toBeVisible();
+  // pure electric: motor and battery sections replace the combustion ones
+  await page.getByRole('radio', { name: 'Pure electric' }).click();
+  await expect(page.getByRole('tab', { name: 'Motor & Drive' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Battery' }).click();
+  await expect(page.getByTestId('engine-params')).toContainText('Battery capacity');
+  await expect(page.getByTestId('live-readout')).toContainText('Range');
+});

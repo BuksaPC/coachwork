@@ -253,7 +253,7 @@ export function simulateEngine(values: Values): EngineSpec {
       systemPeakNm = 0;
       for (const [rpm, iceNm] of torqueCurve) {
         if (rpm > redline) continue;
-        const motorNm = rpm <= baseRpm ? c.motorNm : Math.min(c.motorNm, c.motorKw * 9549 / Math.max(1, rpm));
+        const motorNm = rpm > c.motorMaxRpm ? 0 : rpm <= baseRpm ? c.motorNm : Math.min(c.motorNm, c.motorKw * 9549 / Math.max(1, rpm));
         const totalNm = iceNm + motorNm * assist;
         systemPeakNm = Math.max(systemPeakNm, totalNm);
         systemPeakKw = Math.max(systemPeakKw, totalNm * rpm / 9549);

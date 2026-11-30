@@ -50,9 +50,9 @@ export const engineParamDefs: ParamDef[] = [
 
   // ------------------------------------------------------------------------------------------------- Bottom end
   choice({ id: 'bottom.sizing', label: 'Size engine by', group: 'Bottom end', default: 'boreStroke', options: opt('displacement:Total displacement + bore/stroke ratio', 'boreStroke:Bore and stroke'),
-    help: 'In displacement mode bore and stroke are derived (use syncBoreStroke() when switching modes)', visible: isRecip }),
-  num({ id: 'bottom.displacement', label: 'Displacement', group: 'Bottom end', min: 0.05, max: 20, step: 0.01, default: 2.0, unit: 'L', softMin: 0.6, softMax: 8.5, visible: (v) => isRecip(v) && g(v, 'bottom.sizing') === 'displacement' }),
-  num({ id: 'bottom.ratio', label: 'Bore / stroke ratio', group: 'Bottom end', min: 0.55, max: 2, step: 0.01, default: 1.0, softMin: 0.75, softMax: 1.3, help: '<1 long-stroke (torque), >1 oversquare (revs)', visible: (v) => isRecip(v) && g(v, 'bottom.sizing') === 'displacement' }),
+    help: 'Which size inputs you edited last. Bore, stroke and cylinders always give displacement = pi/4 x bore^2 x stroke x cylinders; editing displacement rescales bore and stroke.', visible: () => false }),
+  num({ id: 'bottom.displacement', label: 'Displacement', group: 'Bottom end', min: 0.05, max: 20, step: 0.01, default: 2.0, unit: 'L', softMin: 0.6, softMax: 8.5, help: 'Total swept volume. Follows bore x stroke x cylinders; typing a new value rescales bore and stroke (keeping the bore/stroke ratio).', visible: isRecip }),
+  num({ id: 'bottom.ratio', label: 'Bore / stroke ratio', group: 'Bottom end', min: 0.55, max: 2, step: 0.01, default: 1.0, softMin: 0.75, softMax: 1.3, help: '<1 long-stroke (torque), >1 oversquare (revs). Editing it keeps displacement and reshapes bore and stroke.', visible: isRecip }),
   num({ id: 'bottom.bore', label: 'Bore', group: 'Bottom end', min: 0.03, max: 0.2, step: 0.0005, default: 0.086, unit: 'mm', displayScale: 1000, softMin: 0.055, softMax: 0.115, visible: isRecip }),
   num({ id: 'bottom.stroke', label: 'Stroke', group: 'Bottom end', min: 0.03, max: 0.25, step: 0.0005, default: 0.086, unit: 'mm', displayScale: 1000, softMin: 0.045, softMax: 0.11, visible: isRecip }),
   num({ id: 'bottom.deck', label: 'Deck height', group: 'Bottom end', min: 0.1, max: 0.45, step: 0.001, default: 0.225, unit: 'mm', displayScale: 1000, softMin: 0.17, softMax: 0.32,
@@ -177,7 +177,7 @@ export const engineParamDefs: ParamDef[] = [
 ];
 
 // Stable section ordering; all controls for a subsystem appear together in generic parameter panels.
-const groupOrder = ['Powertrain', 'Electric drive', 'Traction battery', 'Layout', 'Bottom end', 'Top end', 'Cams', 'Intake', 'Induction', 'Fuel & ignition', 'Fuel system', 'Diesel', 'Ignition', 'Exhaust', 'Rotating assembly', 'Lubrication & cooling', 'ECU', 'Hybrid', 'Calibration'];
+const groupOrder = ['Powertrain', 'Electric drive', 'Traction battery', 'Layout', 'Bottom end', 'Rotating assembly', 'Top end', 'Cams', 'Induction', 'Intake', 'Nitrous', 'Fuel & ignition', 'Fuel system', 'Diesel', 'Ignition', 'Exhaust', 'ECU', 'Lubrication & cooling', 'Hybrid', 'Calibration'];
 for (const def of engineParamDefs) {
   if (def.id === 'type' || def.id.startsWith('electric.') || def.id.startsWith('reference.')) continue;
   const visible = def.visible;
@@ -186,4 +186,12 @@ for (const def of engineParamDefs) {
 engineParamDefs.sort((a, b) => groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group));
 
 /** One-click matched starting points per Engine-tab group. */
-export const engineGroupPresets: import('../core/params').GroupPreset[] = detailedGroupPresets;
+const hybPreset = (label: string, help: string, values: V): import('../core/params').GroupPreset => ({ group: 'Hybrid', label, help, values });
+export const engineGroupPresets: import('../core/params').GroupPreset[] = [
+  ...detailedGroupPresets,
+  hybPreset('None', 'Pure combustion.', { 'hybrid.kind': 'none' }),
+  hybPreset('Mild 48 V', '14 kW belt starter-generator on the crank with a small 48 V battery.', { 'hybrid.kind': 'mild', 'hybrid.power': 14, 'hybrid.torque': 60, 'hybrid.maxRpm': 12000, 'hybrid.battery': 0.5, 'hybrid.voltage': 48, 'hybrid.chemistry': 'nmc', 'hybrid.regen': 0.4, 'hybrid.strategy': 'balanced' }),
+  hybPreset('Full, crank motor', '60 kW motor at the gearbox input (P2) with a 1.5 kWh pack.', { 'hybrid.kind': 'full', 'hybrid.placement': 'crank', 'hybrid.power': 60, 'hybrid.torque': 200, 'hybrid.maxRpm': 12000, 'hybrid.battery': 1.5, 'hybrid.voltage': 300, 'hybrid.chemistry': 'nimh', 'hybrid.regen': 0.6, 'hybrid.strategy': 'balanced' }),
+  hybPreset('Plug-in, rear e-axle', '100 kW rear electric axle and a 14 kWh pack (e-AWD on a front-driven car).', { 'hybrid.kind': 'plugin', 'hybrid.placement': 'rear_axle', 'hybrid.power': 100, 'hybrid.torque': 280, 'hybrid.maxRpm': 14000, 'hybrid.battery': 14, 'hybrid.voltage': 360, 'hybrid.chemistry': 'nmc', 'hybrid.regen': 0.65, 'hybrid.strategy': 'assist' }),
+  hybPreset('Plug-in, front e-axle', '100 kW front electric axle and a 14 kWh pack (e-AWD on a rear-driven car).', { 'hybrid.kind': 'plugin', 'hybrid.placement': 'front_axle', 'hybrid.power': 100, 'hybrid.torque': 280, 'hybrid.maxRpm': 14000, 'hybrid.battery': 14, 'hybrid.voltage': 360, 'hybrid.chemistry': 'nmc', 'hybrid.regen': 0.65, 'hybrid.strategy': 'assist' })
+];
