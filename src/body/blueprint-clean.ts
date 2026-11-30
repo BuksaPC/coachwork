@@ -13,6 +13,30 @@ import { bandFalloff, constrainOffsets } from './blueprint-regularize';
 const MAX_ROUNDS = 8;
 export interface CleanReport { rounds: number; remaining: number; warnings: string[] }
 
+/**
+ * The nose and tail end stations are traced from only a plan outline and one front / rear section, so their offsets fight each
+ * other and the end faces crumple. Relax them towards their neighbours (rows along the ring and stations along the car), more
+ * strongly towards the tips: a plain end face beats a traced one that wrinkles.
+ */
+export function fairEnds(offsets: number[], reach = 15, passes = 24): void {
+  const w = (s: number) => (s < reach ? 1 - (s / reach) ** 2 : s > NS - 1 - reach ? 1 - ((NS - 1 - s) / reach) ** 2 : 0);
+  for (let pass = 0; pass < passes; pass++) {
+    const prev = offsets.slice();
+    for (let s = 1; s < NS - 1; s++) {
+      const a = w(s);
+      if (a <= 0) continue;
+      for (let k = 1; k < KH - 1; k++) {
+        const i = (s * KH + k) * 3;
+        for (let c = 0; c < 3; c++) {
+          // mostly along the car (waves between stations), a little round the section
+          const along = (prev[i - KH * 3 + c] + prev[i + KH * 3 + c]) / 2, round = (prev[i - 3 + c] + prev[i + 3 + c]) / 2;
+          offsets[i + c] = Math.round((prev[i + c] + (along - prev[i + c]) * 0.7 * a + (round - prev[i + c]) * 0.25 * a) * 1e5) / 1e5;
+        }
+      }
+    }
+  }
+}
+
 export function cleanPass(design: CarDesign, cage: Cage, offsets: number[], strength: number): CleanReport {
   const bp = design.body.blueprint!;
   const withFit = () => ({ ...design, body: { ...design.body, blueprint: { ...bp, enabled: true, fit: { offsets, strength } } } });
@@ -73,6 +97,9 @@ export function cleanPass(design: CarDesign, cage: Cage, offsets: number[], stre
   // there trades fidelity for a smooth surface, as the product rule asks.
   if (remaining) {
     const bad = (o: number[]) => blueprintDefects({ ...design, body: { ...design.body, blueprint: { ...bp, enabled: true, fit: { offsets: o, strength } } } }).defects.filter((d) => d.kind !== 'ripple');
+    // a defect that survived the local relaxing is usually a crumpled nose / tail: fair the end stations first, keep it if it helps
+    const faired = offsets.slice(); fairEnds(faired); constrainOffsets(cage, faired, strength, false);
+    if (bad(faired).length < bad(offsets).length) offsets.splice(0, offsets.length, ...faired);
     let cur = bad(offsets), keep = offsets.slice();
     for (let round = 0; round < 6 && cur.length; round++) {
       const trial = keep.slice(), gain = Math.min(0.95, 0.5 + 0.1 * round);

@@ -6,6 +6,8 @@ import { createDefaultDesign } from '../src/core/pipeline';
 import type { ReferenceView } from '../src/core/design';
 import { addDrawnLine, fitDesign, seedArchLines, startBlankKeepingParts } from '../src/ui/state/blueprint-ops';
 import { lineHandles } from '../src/body/blueprint-draw';
+import { engineMissOf, fitEngineUnderBonnet, keptFixtureNames, raiseBonnetLine, removeAllFixtures } from '../src/ui/state/blueprint-finish';
+import { buildCar } from '../src/core/pipeline';
 
 // A sedan traced by a newcomer in the guided order (plane coordinates), the way the Playwright walkthrough draws it.
 const SEDAN: [string, ReferenceView, number[][]][] = [
@@ -39,4 +41,20 @@ describe('blueprint polish', () => {
     expect(hard.map((x) => `${x.kind} ${x.area}`)).toEqual([]);
     expect(fit.design.body.blueprint!.fit!.strength).toBeGreaterThan(0.5);
   }, 120000);
+  it('the finish card fixes a bonnet drawn lower than the engine, and lists / removes kept fixtures', () => {
+    let d = seedArchLines(applyProportions(startBlankKeepingParts(createDefaultDesign()), PROPORTION_PRESETS[1].p));
+    for (const [id, v, pts] of SEDAN) {
+      const handles = (id === 'wsSide' || id === 'rwSide') ? lineHandles(pts.map(([h, vv]) => ({ h, v: vv }))) : pts.map(([h, vv]) => ({ h, v: vv }));
+      d = addDrawnLine(d, id, handles, v, true).design;
+    }
+    d = fitDesign(d).design;
+    const miss = (x: typeof d) => engineMissOf(buildCar({ ...x, fixtures: [] }, { quality: 'preview' }).warnings, x);
+    const before = miss(d);
+    expect(before).toBeGreaterThan(0.01);
+    const after = fitEngineUnderBonnet(d);
+    expect(raiseBonnetLine(d).body.blueprint!.curves.find((c) => c.id === 'top')!.points[1].v).toBeGreaterThan(d.body.blueprint!.curves.find((c) => c.id === 'top')!.points[1].v);
+    expect(miss(fitDesign(after).design)).toBeLessThan(before);
+    expect(keptFixtureNames(d).length).toBe(new Set(d.fixtures.map((f) => f.type)).size);
+    expect(removeAllFixtures(d).fixtures).toEqual([]);
+  }, 180000);
 });

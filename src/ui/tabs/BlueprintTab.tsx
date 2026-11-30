@@ -232,8 +232,10 @@ export function BlueprintTab() {
     setInfo(`Line is now ${roleInfo(to)?.label}.${designStore.design.body.blueprint?.live === false ? ' Press Fit to apply it.' : ''}`);
   };
 
+  // while the guide builds a car, the top / front / rear canvases show the body built so far as a faint ghost to draw against
+  const blankMode = useBlankBuild();
   const renderEditor = (v: ReferenceView) => (
-    <Editor key={v} view={v} sel={sel} setSel={setSel} onFit={(k, q) => doFit(k ?? 'bp:live', q)} layout={layout} refs={refs} values={values} wheels={wheels} showBuilt={showBuilt} showPackaging={showPackaging}
+    <Editor key={v} view={v} sel={sel} setSel={setSel} onFit={(k, q) => doFit(k ?? 'bp:live', q)} layout={layout} refs={refs} values={values} wheels={wheels} showBuilt={showBuilt || (session.get().guideOn === true && v !== 'side' && blankMode !== 'wheels')} showPackaging={showPackaging}
       selId={selId} setHl={setHl} draw={draw} setDraw={setDraw} onStartDraw={(tool) => startDraw(undefined, tool)} onFinishDraw={finishDraw} onCancelDraw={cancelDraw} drawMsg={draw?.stage === 'place' && v === view ? roleMsg : ''} assist={assist(v)} />
   );
 
@@ -481,6 +483,17 @@ function Handle({ sel, setSel, onFit }: { sel: { id: string; i: number } | null;
   );
 }
 
+const GLASS_ROLES = new Set(['wsSide', 'rwSide', 'dloF', 'dloR', 'dloQ']);
+let capNoted = false;
+/** Height of the drawn roofline (the 'top' line) at a position along the car, or null without one or outside it. */
+export function roofHeightAt(bp: import('../../core/design').BodyBlueprint | undefined, h: number): number | null {
+  const top = bp?.curves.find((c) => c.id === 'top');
+  if (!top) return null;
+  const s = sampleCurve(top.points, 30);
+  for (let i = 1; i < s.length; i++) if ((s[i - 1][0] - h) * (s[i][0] - h) <= 0 && s[i][0] !== s[i - 1][0]) return s[i - 1][1] + ((s[i][1] - s[i - 1][1]) * (h - s[i - 1][0])) / (s[i][0] - s[i - 1][0]);
+  return null;
+}
+
 interface EditorProps { view: ReferenceView; assist: Assist; sel: { id: string; i: number } | null; setSel(s: { id: string; i: number } | null): void; onFit(key?: string, quick?: boolean): void; layout: unknown; refs: ReferenceImage[]; values: unknown; wheels: unknown; showBuilt?: boolean; showPackaging?: boolean; selId: string | null; setHl(id: string | null): void; draw: DrawState | null; setDraw(d: DrawState | null): void; onStartDraw(tool?: 'line' | 'arc'): void; onFinishDraw(dropLast?: boolean, pts?: BlueprintHandle[]): void; onCancelDraw(): void; drawMsg: string }
 
 function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBuilt, showPackaging, selId, setHl, draw: drawAll, setDraw, onStartDraw, onFinishDraw, onCancelDraw, drawMsg }: EditorProps) {
@@ -571,7 +584,12 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
     const h = fromPlane(view, pl.h);
     designStore.update((d) => {
       const cur = d.body.blueprint && allCurves(d.body.blueprint).find((x) => x.id === c.id);
-      return cur ? patchCurve(d, moveHandle(cur, i, h, pl.v)) : d;
+      if (!cur) return d;
+      // glass lines stay under the roof line: a window dragged above it would be a hole in the air
+      const cap = GLASS_ROLES.has(c.id) ? roofHeightAt(d.body.blueprint, h) : null;
+      const v = cap !== null && pl.v > cap - 0.01 ? cap - 0.01 : pl.v;
+      if (v !== pl.v && !capNoted) { capNoted = true; notify('Glass stays under the roofline: raise the roofline first.'); }
+      return patchCurve(d, moveHandle(cur, i, h, v));
     }, `bp:drag:${c.id}:${i}`);
     if (bp.live !== false && commit) onFit(`bp:drag:${c.id}:${i}`, true);
   };
@@ -675,6 +693,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
     setVb({ view, x: q.x - (q.x - box.x) * f, y: q.y - (q.y - box.y) * f, w: box.w * f, h: box.h * f });
   };
   const startHandle = (e: PointerEvent, id: string, i: number) => {
+    capNoted = false;
     // while a new line is being placed, or two stencil points are being picked, a click on an old handle is a click on the canvas
     if (draw?.stage === 'place' || session.get().stencilPts) return;
     e.stopPropagation();

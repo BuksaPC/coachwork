@@ -373,8 +373,12 @@ export function blueprintGlass(g: GridLike, bp: BodyBlueprint | undefined, holes
     replace((n) => n.startsWith('glass_side_') || n.startsWith('glass_quarter_'));
     const proj = new ViewProjector(g, 'side', (ST.cowl - 4) * f, ST.tailTop * f, ROW.char * f, half);
     for (const id of sideCurves) {
-      const left = projectLoop(proj, curveOf(bp, id)!);
-      if (!left) continue;
+      const raw = projectLoop(proj, curveOf(bp, id)!);
+      if (!raw) continue;
+      // side glass ends at the roof rail: a window line drawn close to the roof line would otherwise reach the crown and cut the
+      // roof away (and zigzag where its points land off the visible patch)
+      const vRail = g.vs[Math.min(V - 1, Math.round((ROW.rail + 0.4) * f))];
+      const left = raw.map(([u, v]) => [u, Math.min(v, vRail)] as UV);
       for (const side of ['L', 'R'] as const) {
         const loop = side === 'L' ? left : mirrorLoop(left);
         const c = centroid(loop);
