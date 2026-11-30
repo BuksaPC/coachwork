@@ -196,6 +196,11 @@ export class SceneController {
         this.dirty = false;
         this.syncReferenceVisibility();
         if (this.photo.active) this.photo.suppress();
+        // the near-orthographic camera sits far away: a 600 m depth range would z-fight (dark scribbles on the doors),
+        // so the planes hug the car (a few metres around the orbit target) there
+        const far = this.camera.fov < 5 ? this.camera.position.distanceTo(this.controls.target) : 0;
+        const near = far ? Math.max(0.05, far - 8) : 0.05, farPlane = far ? far + 8 : 600;
+        if (this.camera.near !== near || this.camera.far !== farPlane) { this.camera.near = near; this.camera.far = farPlane; this.camera.updateProjectionMatrix(); }
         this.renderer.render(this.scene, this.camera);
       }
     };
@@ -796,7 +801,18 @@ export class SceneController {
       low: [0.8, -0.72, 0.06]
     };
     const d = new THREE.Vector3(...(dirs[preset] ?? dirs.front34)).normalize();
-    const toPos = c.clone().addScaledVector(d, dist);
+    // straight-on views: the whole car must fit the viewport's width as well as its height (a long car in a wide-ish panel
+    // was cropped at the nose and tail by the size-based distance above)
+    const axisView = /^(bp-)?(side|front|rear|top)$/.exec(preset)?.[2];
+    let fit = dist;
+    if (axisView) {
+      const ext = { x: max[0] - min[0], y: max[1] - min[1], z: max[2] - min[2] };
+      const [w, h, depth] = axisView === 'side' ? [ext.y, ext.z, ext.x] : axisView === 'top' ? [ext.x, ext.y, ext.z] : [ext.x, ext.z, ext.y];
+      const k = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+      fit = Math.max(w * 1.12 / (2 * k * Math.max(0.5, this.camera.aspect)), h * 1.2 / (2 * k)) + depth / 2;
+      if (this.blankMode !== 'off') fit *= 1.15;
+    }
+    const toPos = c.clone().addScaledVector(d, axisView ? fit : dist);
     this.startTween(toPos, c, instant);
   }
 

@@ -4,6 +4,38 @@ import { GUIDE_STEPS, stepDone, undrawnRoles, type GuideStep } from '../../body/
 import type { BodyBlueprint, ReferenceView } from '../../core/design';
 import { BLUEPRINT_TEMPLATES, drawnRoles } from '../state/blueprint-ops';
 import { SetupCard } from './BlueprintSetup';
+import { designStore, buildStore, notify } from '../state/app';
+import { useStore } from '../state/store';
+import { engineMissOf, fitEngineUnderBonnet, keptFixtureNames, raiseBonnetLine, removeAllFixtures } from '../state/blueprint-finish';
+
+/** Shown once every required line is drawn: the choices a finished blank build still leaves (engine under the bonnet, old fixtures). */
+export function FinishCard() {
+  const design = useStore(designStore.state, (st) => st.design);
+  const car = useStore(buildStore, (st) => st.car);
+  const miss = car ? engineMissOf(car.warnings, design) : 0;
+  const names = keptFixtureNames(design);
+  if (!(miss > 0.01) && !names.length) return null;
+  const cm = Math.round(miss * 100);
+  return (
+    <div class="bp-finish stack" data-testid="bp-finish">
+      {miss > 0.01 && <div class="stack" data-testid="bp-finish-engine">
+        <strong>The bonnet is {cm} cm lower than the engine</strong>
+        <span class="muted">The engine would poke through. Pick one:</span>
+        <div class="row-actions wrap">
+          <button class="btn small primary" data-testid="finish-fit-engine" onClick={() => designStore.update((d) => fitEngineUnderBonnet(d))}>Smaller engine and raise the bonnet to fit</button>
+          <button class="btn small" data-testid="finish-raise-bonnet" onClick={() => designStore.update((d) => raiseBonnetLine(d))}>Only raise the bonnet</button>
+          <span class="muted">Or leave it for now: the Engine tab can fix it later.</span>
+        </div>
+      </div>}
+      {names.length > 0 && <div class="stack" data-testid="bp-finish-fixtures">
+        <strong>Kept from your old car</strong>
+        <span class="muted">{names.join(', ')}. They sit on the new body; check them in Fixtures.</span>
+        <div class="row-actions"><span class="chip" data-testid="finish-keep">Keeping all</span>
+          <button class="btn small" data-testid="finish-remove-fixtures" onClick={() => designStore.update(removeAllFixtures)}>Remove all</button></div>
+      </div>}
+    </div>
+  );
+}
 
 /** The first thing the Blueprint tab shows without a blueprint: two clear ways to begin. */
 export function EntryChoice({ onBlank, onCurrent, busy }: { onBlank(): void; onCurrent(): void; busy?: boolean }) {
@@ -91,6 +123,7 @@ export function GuidePanel({ bp, step, drawingRole, onGo, onDrawRole, onClose, o
         </div>
         <StepExample step={cur} role={drawingRole && cur.roles.includes(drawingRole) ? drawingRole : todo[0] ?? cur.roles[0]} />
       </div>}
+      {left === 0 && <FinishCard />}
       {!cur.setup && <div class="row-actions wrap">
         {cur.roles.map((r) => <button key={r} class={`btn small ${drawingRole === r ? 'on' : ''}`} data-testid={`guide-draw-${r}`} onClick={() => onDrawRole(r, cur)} title={drawn.has(r) ? 'Draw this line again (replaces it)' : 'Draw this line'}>
           <span class="bp-dot" style={{ background: roleColor(r) }} />{drawn.has(r) ? '\u2713 ' : ''}{roleInfo(r)?.short ?? r}</button>)}
