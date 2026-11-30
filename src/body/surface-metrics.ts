@@ -51,3 +51,29 @@ export function regionMetrics(grid: SurfaceGrid, only?: RegionName[]): RegionMet
   }
   return out;
 }
+
+/**
+ * Concave step of the centre profile at the tail cap, in degrees (largest turn at one vertex).
+ *
+ * The tail cap (last station) is a ring collapsed onto the centre plane, so the profile over the top of the tailgate runs down
+ * the centre column and on over the cap ring: one polyline in the centre plane. When the fit lifts the tailgate but the cap stays
+ * where the slider body put it, the profile falls steeply into the cap and turns rearwards in one vertex; the whole ring fans
+ * out of that point, so it reads as a round dimple (a bullseye in the Zebra view) just below the rear glass. A smooth tail
+ * turns convexly there (presets: 0, a rounded deck edge) or at most a few degrees concavely.
+ */
+export function tailCapConcavity(grid: SurfaceGrid, stations = 4, ring = 14): number {
+  const { U, V, pos } = grid, top = V / 2;
+  const P = (i: number, j: number): [number, number] => [pos[(i * V + j) * 3 + 1], pos[(i * V + j) * 3 + 2]];
+  const pts: [number, number][] = [];
+  for (let i = U - 1 - stations; i < U; i++) pts.push(P(i, top));
+  for (let d = 1; d <= ring; d++) pts.push(P(U - 1, top - d));
+  let worst = 0;
+  for (let k = 1; k < pts.length - 1; k++) {
+    const a = pts[k - 1], b = pts[k], c = pts[k + 1];
+    const u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]];
+    const lu = Math.hypot(u[0], u[1]), lv = Math.hypot(v[0], v[1]);
+    if (lu < 1e-7 || lv < 1e-7 || u[0] * v[1] - u[1] * v[0] <= 0) continue; // convex turns are a rounded edge, not a dimple
+    worst = Math.max(worst, Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (lu * lv)))) * 180 / Math.PI);
+  }
+  return worst;
+}

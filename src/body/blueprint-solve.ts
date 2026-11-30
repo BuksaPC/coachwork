@@ -12,14 +12,14 @@ import { inferBlueprintGlobals, type InferredSetting } from './blueprint-infer';
 import { constrainOffsets } from './blueprint-regularize';
 import { blueprintCreases } from './blueprint-resolution';
 import { cleanPass } from './blueprint-clean';
-import { evenStations, tailWindow } from './blueprint-even';
+import { evenStations, followTailCap, TAIL_CAP_FOLLOW, tailWindow } from './blueprint-even';
 import { linesToCuts } from './panel-lines';
 import { resolveDrawing, resolveWithBody } from './blueprint-resolve';
 import { saneEnds } from './blueprint-ends';
 import { isSmooth, roughness } from './blueprint-smooth';
 import { blueprintDefects } from './blueprint-defects';
 import { buildShape } from './build';
-import { regionMetrics } from './surface-metrics';
+import { regionMetrics, tailCapConcavity } from './surface-metrics';
 
 export interface BlueprintSolveResult extends BlueprintFitResult {
   /** Global slider values inferred from the drawing, including the existing cabin-pin solve. */
@@ -82,6 +82,24 @@ function evenTail(cage: ReturnType<typeof buildCage>, offsets: number[], strengt
   // and never at the price of a new dent, crease or fold
   if (best && blueprintDefects(withFit(best.o)).defects.length <= blueprintDefects(withFit(offsets)).defects.length) offsets.splice(0, offsets.length, ...best.o);
 }
+/**
+ * The dimple at the tail cap pole (see followTailCap): the cap follows the last station's lift by whichever fraction leaves the
+ * profile into the pole smoothest. Smoothness beats fidelity: the cap is not drawn, only the tailgate above it.
+ */
+export const TAIL_CAP_OK = 6;
+function closeTailCap(offsets: number[], strength: number, design: CarDesign): void {
+  const withFit = (o: number[]): CarDesign => ({ ...design, body: { ...design.body, blueprint: { ...design.body.blueprint!, enabled: true, fit: { offsets: o, strength } } } });
+  const turn = (o: number[]) => tailCapConcavity(buildShape(withFit(o), 2).grid);
+  const before = turn(offsets);
+  if (before <= TAIL_CAP_OK) return;
+  let best: { o: number[]; t: number } | null = null;
+  for (const f of TAIL_CAP_FOLLOW) {
+    const o = followTailCap(offsets, f), t = turn(o);
+    if (!best || t < best.t) best = { o, t };
+    if (t <= TAIL_CAP_OK) break;
+  }
+  if (best && best.t < before && blueprintDefects(withFit(best.o)).defects.length <= blueprintDefects(withFit(offsets)).defects.length) offsets.splice(0, offsets.length, ...best.o);
+}
 /** 95th-percentile normal change (degrees) of the rear deck / hatch under which the tail counts as smooth (the presets sit at 3.5 - 7). */
 const TAIL_SMOOTH = 4;
 
@@ -123,6 +141,7 @@ export function solveBlueprintMode(design: CarDesign, floors: PackageFloor[] | (
   const clean = quick ? null : cleanPass({ ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } }, cage, offsets, r.fit.strength, resolve);
   if (clean) r.warnings.push(...clean.warnings);
   if (!quick) evenTail(cage, offsets, r.fit.strength, { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } });
+  if (!quick) closeTailCap(offsets, r.fit.strength, { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } });
   const fit = { ...r.fit, offsets, ...(resolve ? { resolved: true } : {}) };
   // the stored design keeps the lines as drawn; the fit is what the relaxed copy produced
   let solved = { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored, fit } } };
