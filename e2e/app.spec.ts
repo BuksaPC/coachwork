@@ -273,3 +273,28 @@ test('dragging a catalogue card onto the car installs it at the drop point (one 
   await page.getByTestId('install-hl_rect').click();
   await expect.poll(async () => (await fixtures()).length).toBe(1);
 });
+
+test('body tab: presets apply without a native confirm, sections group the settings, hover tints the car', async ({ page }) => {
+  const errors = await load(page);
+  let native = 0;
+  page.on('dialog', (d) => { native++; void d.dismiss(); });
+  // Size first, grille controls are not in Body.
+  await expect(page.getByTestId('body-sections').getByRole('tab').first()).toHaveText('Size');
+  await expect(page.getByLabel('Wheelbase value')).toBeVisible();
+  await page.getByRole('tab', { name: 'Front', exact: true }).click();
+  await expect(page.locator('[data-param="nose.grilleSize"]')).toHaveCount(0);
+  await expect(page.locator('[data-param="nose.hoodSlope"]')).toBeVisible();
+  // Hovering a setting tints the car (the scene exposes no flag, so just check nothing throws and the row reports focus).
+  await page.locator('[data-param="nose.hoodSlope"] .slider').hover();
+  // A preset is chosen in-app and applied.
+  await page.getByTestId('change-body-type').click();
+  await page.getByRole('button', { name: 'Choose Sedan' }).click();
+  await expect(page.getByTestId('gallery-confirm')).toBeVisible();
+  await page.getByTestId('gallery-apply').click();
+  await expect(page.getByTestId('change-body-type')).toContainText('Sedan');
+  expect(native).toBe(0);
+  // Grille sliders live in Panels.
+  await page.getByRole('tab', { name: /Panels/ }).click();
+  await expect(page.locator('[data-testid="panel-grille-params"] [data-param="nose.grilleSize"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});

@@ -96,6 +96,12 @@ export class SceneController {
   private car: BuiltLite | null = null;
   private tween: { t0: number; dur: number; fromPos: THREE.Vector3; toPos: THREE.Vector3; fromT: THREE.Vector3; toT: THREE.Vector3 } | null = null;
   private framed = false;
+  /** Blue region tint for the setting being hovered/dragged (shares the body geometry; only uniforms change, no rebuild). */
+  private hlGroup = new THREE.Group();
+  private hlPairs: { src: THREE.Mesh; tint: THREE.Mesh }[] = [];
+  private hlMat = regionTintMaterial();
+  private hlTarget = 0;
+  private hlLevel = 0;
 
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -119,7 +125,8 @@ export class SceneController {
     fill.position.set(6, 3, 3);
     const rim = new THREE.DirectionalLight(0xffffff, 0.5);
     rim.position.set(0, 7, 4);
-    this.scene.add(key, fill, rim, this.root, this.overlay, this.holeLines, this.ghost, this.blended);
+    this.hlGroup.renderOrder = 6;
+    this.scene.add(key, fill, rim, this.root, this.overlay, this.hlGroup, this.holeLines, this.ghost, this.blended);
 
     this.grid = new THREE.GridHelper(20, 40, 0x3b4452, 0x262d37);
     this.grid.rotation.x = Math.PI / 2;
@@ -183,6 +190,7 @@ export class SceneController {
     const loop = () => {
       this.raf = requestAnimationFrame(loop);
       this.stepTween();
+      this.stepHighlight();
       if (this.controls.update()) this.dirty = true;
       if (this.dirty) {
         this.dirty = false;
@@ -214,6 +222,7 @@ export class SceneController {
     this.lines.dispose();
     this.fixtures.dispose();
     this.surfaceDiagnostic.dispose();
+    this.hlMat.dispose();
     this.paintTexture?.dispose();
     for (const r of this.refMeshes.values()) this.disposeRef(r.mesh);
     for (const m of [...this.mats.values(), ...this.xmats.values()]) m.dispose();
@@ -324,6 +333,7 @@ export class SceneController {
     }
     this.refreshMaterials();
     this.updateCage();
+    this.syncHighlightMeshes();
     const b = car.body.bounds;
     const sx = b.max[0] - b.min[0] || 2,
       sy = b.max[1] - b.min[1] || 4;
@@ -374,6 +384,53 @@ export class SceneController {
       const hit = this.opts.highlightParts.includes(String(mesh.userData.part)) || this.opts.highlightNames.includes(instanceOfMesh(this.car?.design.fixtures ?? [], mesh.name)?.id ?? '');
       if (hit) this.overlay.add(new THREE.Mesh(mesh.geometry, mat));
     }
+    this.dirty = true;
+  }
+
+  /** Tints the given body regions blue (null fades it out). Cheap: uniforms only. */
+  setRegionHighlight(regions: RegionSet | null) {
+    if (regions && regions.length) {
+      const m = this.hlMat.uniforms;
+      const side = { both: 0, outer: 1, centre: 2 } as const;
+      regions.slice(0, 2).forEach((r, i) => {
+        (m.uBox.value as THREE.Vector4[])[i].set(r.u[0], r.u[1], r.h[0], r.h[1]);
+        (m.uSide.value as number[])[i] = side[r.side ?? 'both'];
+      });
+      m.uCount.value = Math.min(2, regions.length);
+      this.hlTarget = 1;
+    } else this.hlTarget = 0;
+    this.dirty = true;
+  }
+
+  private syncHighlightMeshes() {
+    for (const p of this.hlPairs) this.hlGroup.remove(p.tint);
+    this.hlPairs = [];
+    const b = this.car?.body.bounds;
+    if (b) {
+      const u = this.hlMat.uniforms;
+      (u.uMin.value as THREE.Vector3).set(b.min[0], b.min[1], b.min[2]);
+      (u.uSize.value as THREE.Vector3).set(Math.max(1e-3, Math.abs(b.max[0]) , Math.abs(b.min[0])), Math.max(1e-3, b.max[1] - b.min[1]), Math.max(1e-3, b.max[2] - b.min[2]));
+    }
+    for (const mesh of this.meshes.values()) {
+      if (!/^(body|hood|trunk|roof|glass|door_|bumper_|fender_)/.test(String(mesh.userData.part))) continue;
+      const tint = new THREE.Mesh(mesh.geometry, this.hlMat);
+      tint.renderOrder = 6;
+      tint.frustumCulled = false;
+      tint.visible = false;
+      this.hlGroup.add(tint);
+      this.hlPairs.push({ src: mesh, tint });
+    }
+  }
+
+  private stepHighlight() {
+    if (this.hlLevel === this.hlTarget && this.hlLevel === 0) return;
+    const rate = this.hlTarget > this.hlLevel ? 0.28 : 0.07; // quick in, slow fade out
+    this.hlLevel += (this.hlTarget - this.hlLevel) * (REDUCED ? 1 : rate);
+    if (Math.abs(this.hlTarget - this.hlLevel) < 0.01) this.hlLevel = this.hlTarget;
+    const u = this.hlMat.uniforms;
+    u.uLevel.value = this.hlLevel;
+    u.uTime.value = performance.now() / 1000;
+    for (const p of this.hlPairs) p.tint.visible = this.hlLevel > 0 && p.src.visible;
     this.dirty = true;
   }
 
@@ -946,4 +1003,50 @@ function radialTexture(stops: [number, string][]): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+type RegionSet = import('./param-region').Region[];
+
+/** Translucent blue tint masked to a box in body-fraction space (u nose 0..tail 1, h floor 0..roof 1, optional side filter). */
+function regionTintMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    side: THREE.FrontSide,
+    uniforms: {
+      uBox: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+      uSide: { value: [0, 0] },
+      uCount: { value: 0 },
+      uMin: { value: new THREE.Vector3() },
+      uSize: { value: new THREE.Vector3(1, 1, 1) },
+      uLevel: { value: 0 },
+      uTime: { value: 0 }
+    },
+    vertexShader: 'varying vec3 vP; varying vec3 vN; void main(){ vP = position; vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform vec4 uBox[2]; uniform float uSide[2]; uniform int uCount; uniform vec3 uMin; uniform vec3 uSize; uniform float uLevel; uniform float uTime;
+      varying vec3 vP; varying vec3 vN;
+      float band(float x, float a, float b) { float e = 0.07; return smoothstep(a - e, a + e, x) * (1.0 - smoothstep(b - e, b + e, x)); }
+      void main(){
+        float u = (vP.y - uMin.y) / uSize.y;
+        float h = (vP.z - uMin.z) / uSize.z;
+        float lat = abs(vP.x) / uSize.x;
+        float m = 0.0;
+        for (int i = 0; i < 2; i++) {
+          if (i >= uCount) break;
+          float s = 1.0;
+          if (uSide[i] > 1.5) s = 1.0 - smoothstep(0.0, 0.35, lat);
+          else if (uSide[i] > 0.5) s = smoothstep(0.45, 0.8, lat);
+          m = max(m, band(u, uBox[i].x, uBox[i].y) * band(h, uBox[i].z, uBox[i].w) * s);
+        }
+        float pulse = 0.88 + 0.12 * sin(uTime * 5.0);
+        float rim = 0.65 + 0.35 * (1.0 - abs(vN.z));
+        float a = m * uLevel * 0.55 * pulse * rim;
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(0.22, 0.55, 1.0, a);
+      }`
+  });
 }

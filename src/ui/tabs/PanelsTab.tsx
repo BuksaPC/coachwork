@@ -1,3 +1,4 @@
+import { isGrilleParam } from './body-sections';
 import { PocketFacePlacement } from '../components/PocketFacePlacement';
 import { useState } from 'preact/hooks';
 import { bodyParamDefs } from '../../body';
@@ -97,6 +98,8 @@ export function PanelsTab() {
 
       <h3 class="sub">Door count and panel options</h3>
       <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="panel-body-params" filter={(d) => /door|panel|gap|hood|trunk|hatch/i.test(`${d.id} ${d.label} ${d.group}`)} empty="No door or panel options in the body module yet." />
+      <h3 class="sub">Grille and intake openings</h3>
+      <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="panel-grille-params" filter={isGrilleParam} />
       <p class="muted">Select a panel and press Delete to remove it; removed panels remain restorable.</p>
     </div>
   );

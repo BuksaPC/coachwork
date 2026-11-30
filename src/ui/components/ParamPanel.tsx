@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import { helpFor } from '../help-text';
 import type { ChoiceParam, GroupPreset, NumberParam, ParamDef, ParamValue } from '../../core/params';
 import { CHOICE_TILES } from './choice-tiles';
@@ -26,6 +26,8 @@ interface Props {
   essentials?: string[];
   /** Extra content rendered right under a param's row (e.g. a live readout under bore/stroke). */
   afterParam?: (def: ParamDef) => ComponentChildren;
+  /** Fired with the param id while a row is hovered, focused or being dragged, and with null when that ends. */
+  onFocusParam?(id: string | null): void;
 }
 
 export const ESSENTIALS_GROUP = 'Essentials';
@@ -93,7 +95,7 @@ export function decimalsFor(step: number, scale = 1): number {
 }
 export const fmt = (v: number, d: number) => v.toFixed(d);
 
-export function ParamPanel({ defs: rawDefs, essentials, values, onChange, onEnd, empty, searchFrom = 8, id = 'params', openFirst = Infinity, derived, groupPresets, onChangeMany, afterParam }: Props) {
+export function ParamPanel({ defs: rawDefs, essentials, values, onChange, onEnd, empty, searchFrom = 8, id = 'params', openFirst = Infinity, derived, groupPresets, onChangeMany, afterParam, onFocusParam }: Props) {
   const defs = useMemo(() => withEssentials(rawDefs, essentials), [rawDefs, essentials]);
   const [query, setQuery] = useState('');
   const [advanced, setAdvanced] = useState(false);
@@ -174,7 +176,7 @@ export function ParamPanel({ defs: rawDefs, essentials, values, onChange, onEnd,
                 })}
               </div>
             )}
-            {open && g.defs.map((d) => [<ParamRow key={d.id} def={d} value={values[d.id]} derived={derived?.[d.id]} onChange={onChange} onEnd={onEnd} />, afterParam?.(d)])}
+            {open && g.defs.map((d) => [<ParamRow key={d.id} def={d} value={values[d.id]} derived={derived?.[d.id]} onChange={onChange} onEnd={onEnd} onFocusParam={onFocusParam} />, afterParam?.(d)])}
           </section>
         );
       })}
@@ -182,7 +184,7 @@ export function ParamPanel({ defs: rawDefs, essentials, values, onChange, onEnd,
   );
 }
 
-function ParamRow({ def, value, derived, onChange, onEnd }: { def: ParamDef; value: ParamValue | undefined; derived?: number; onChange(id: string, v: ParamValue): void; onEnd?(): void }) {
+function ParamRow({ def, value, derived, onChange, onEnd, onFocusParam }: { onFocusParam?(id: string | null): void; def: ParamDef; value: ParamValue | undefined; derived?: number; onChange(id: string, v: ParamValue): void; onEnd?(): void }) {
   const v = value ?? resetValueOf(def);
   const changed = v !== resetValueOf(def);
   const reset = () => {
@@ -191,10 +193,24 @@ function ParamRow({ def, value, derived, onChange, onEnd }: { def: ParamDef; val
   };
   const [tipOpen, setTipOpen] = useState(false);
   const tip = helpFor(def);
+  // Hover, keyboard focus and drags all report the row; a drag keeps it until the pointer is released.
+  const state = useRef({ over: false, focus: false, drag: false });
+  const report = () => { const s = state.current; onFocusParam?.(s.over || s.focus || s.drag ? def.id : null); };
+  const track = onFocusParam ? {
+    onPointerEnter: () => { state.current.over = true; report(); },
+    onPointerLeave: () => { state.current.over = false; report(); },
+    onFocusIn: () => { state.current.focus = true; report(); },
+    onFocusOut: () => { state.current.focus = false; report(); },
+    onPointerDown: () => {
+      state.current.drag = true; report();
+      const up = () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); state.current.drag = false; report(); };
+      window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    }
+  } : {};
   let badge = false;
   if (def.kind === 'number' && typeof v === 'number') badge = (def.softMin !== undefined && v < def.softMin) || (def.softMax !== undefined && v > def.softMax);
   return (
-    <div class={`param ${def.kind}`} data-param={def.id}>
+    <div class={`param ${def.kind}`} data-param={def.id} {...track}>
       <div class="param-head">
         <label class="param-label" for={`p-${def.id}`}>
           {def.label}

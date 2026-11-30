@@ -1,3 +1,4 @@
+import { paramFocus, regionForParam } from './param-region';
 import { attachPaintEditor } from './paint-editor';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { editSelection } from '../../body/select-morph';
@@ -58,6 +59,8 @@ export function Viewport() {
         if (seq === refineSeq && scene.hasFixturePreview && r.meshes.length) scene.setFixtureBlended(fixture.id, r.meshes, delta);
       }).catch(() => undefined);
     };
+    // Hover/drag a Body or Sculpt control: tint the area it changes (src/ui/viewport/param-region.ts).
+    const stopFocus = paramFocus.subscribe(() => { const id = paramFocus.get().id; scene.setRegionHighlight(id ? regionForParam(id) : null); });
     const cleanupPaint = attachPaintEditor(scene);
     const cleanup = attachInteractions(scene);
     const cur = buildStore.get().car;
@@ -65,6 +68,7 @@ export function Viewport() {
     return () => {
       setDropHost(null);
       scene.onRefine = null;
+      stopFocus();
       cleanupPaint();
       cleanup();
       scene.dispose();
