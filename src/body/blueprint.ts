@@ -381,7 +381,7 @@ export interface PackageFloor { y0: number; y1: number; z: number; label: string
 
 /** The undeformed cage's level-2 surface per cage object: curveTargets asks for it on every measuring pass of a fit. */
 const restSurface = new WeakMap<Cage, ReturnType<typeof refine>>();
-export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Float64Array }, floors: PackageFloor[] = [], hit?: Set<string>): Targets {
+export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Float64Array }, floors: PackageFloor[] = [], hit?: Set<string>, holdCabin = false): Targets {
   const N = NS * KH, t: Targets = { x: new Float64Array(N), z: new Float64Array(N), nx: new Float64Array(N), nz: new Float64Array(N) };
   // Exact curve samples outrank falloff bands; outline samples outrank crossing sections.
   const priorityX = new Uint8Array(N), priorityZ = new Uint8Array(N);
@@ -412,8 +412,12 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
   const band = (s: number, row: number, dx: number | null, dz: number | null, section = false) => {
     let lo = -1, hi = KH;
     if (dz !== null && !section) for (const r of heightRows) { if (r < row && r > lo) lo = r; if (r > row && r < hi) hi = r; }
-    for (let ss = Math.max(0, s - 3); ss <= Math.min(NS - 1, s + 3); ss++) {
-      const along = bandFalloff((ss - s) / 3.5);
+    // A section drawn once through the cabin describes the whole greenhouse cross-section: a band of only a few stations
+    // would pinch the roof sides into a dent at that one station, so it holds over the cabin and fades out beyond it.
+    const cabin = holdCabin && section && s >= ST.header && s <= ST.roofEnd;
+    const lo0 = cabin ? ST.header - 3 : Math.max(0, s - 3), hi0 = cabin ? ST.roofEnd + 3 : Math.min(NS - 1, s + 3);
+    for (let ss = lo0; ss <= hi0; ss++) {
+      const along = cabin ? (ss < ST.header ? bandFalloff((ST.header - ss) / 3.5) : ss > ST.roofEnd ? bandFalloff((ss - ST.roofEnd) / 3.5) : 1) : bandFalloff((ss - s) / 3.5);
       for (let k = 0; k < KH; k++) {
         if (ss === s && k === row) continue;
         if ((k <= lo || k >= hi) && ss >= ST.fArch0) continue; // (the nose cap keeps its full band: bumper seams sit there)
@@ -423,8 +427,10 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
         const w = along * cross;
         if (w < 0.01) continue;
         const scaleX = Math.min(1, Math.abs(P[(ss * RING + k) * 3]) / Math.max(0.05, Math.abs(P[a])));
+        // inside the cabin the drawn section is held as firmly at every station as at its own (equal, not a lone pinch)
+        const held = cabin && ss >= ST.header && ss <= ST.roofEnd && ss !== s;
         add(ss, k, dx === null ? null : baseCo(ss, k, 0) + dx * w * scaleX,
-          dz === null ? null : baseCo(ss, k, 2) + dz * w, 0.35 * w, 1);
+          dz === null ? null : baseCo(ss, k, 2) + dz * w, held ? 1 : 0.35 * w, held ? 2 : 1);
       }
     }
   };
@@ -528,12 +534,12 @@ export interface BlueprintFitResult {
 
 /** Fits the slider cage of `design` to its blueprint curves (ignores any stored fit, sculpt, morphs and lines). */
 const KNOT_TOL = 0.003;
-export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], quick = false): BlueprintFitResult {
+export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], quick = false, holdCabin = false): BlueprintFitResult {
   const curves = (design.body.blueprint?.curves ?? []).filter((c) => c.visible !== false);
   const cage = buildCage(design.body.values, design.wheels);
   if (design.body.blueprint) blueprintCreases(cage, design.body.blueprint);
   const clamped = new Set<string>();
-  const tg0 = curveTargets(curves, cage, undefined, floors, clamped);
+  const tg0 = curveTargets(curves, cage, undefined, floors, clamped, holdCabin);
   const N = NS * KH;
   const wx = new Float32Array(N), wz = new Float32Array(N);
   let constrained = 0;
@@ -552,7 +558,7 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], qui
   };
   const needX = new Float64Array(N), needZ = new Float64Array(N);
   const measure = (g: { pos: Float64Array }, learn: boolean) => {
-    const tg = curveTargets(curves, cage, g, floors, clamped);
+    const tg = curveTargets(curves, cage, g, floors, clamped, holdCabin);
     let res = 0;
     for (let s = 0; s < NS; s++) for (let k = 0; k < KH; k++) {
       const i = s * KH + k;
@@ -600,7 +606,7 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], qui
   const final = fitted(strength);
   if (design.body.blueprint && !quick) blueprintDetail(final, cage, { ...design.body.blueprint, enabled: true, fit: { offsets, strength } });
   const residual = constrained ? measure(final, false) : 0;
-  return { fit: { offsets, strength: Math.round(strength * 1000) / 1000 }, residual, folds, constrained, warnings: [...clamped].map((l) => `The profile top asks for less height than the ${l} allows; it was held at the limit.`) };
+  return { fit: { offsets, strength: Math.round(strength * 1000) / 1000 }, residual, folds, constrained, warnings: [...clamped].map((l) => `The roofline you drew is lower than the ${l} fits under, so it was held at the lowest height that works.`) };
 }
 
 /** Wheelbase-based scale for a design's side image: re-export for the tab (see src/ui/reference). */
@@ -629,7 +635,7 @@ export function normalizeBlueprint(input: unknown): BodyBlueprint | undefined {
     !!c && typeof c.id === 'string' && !!curveDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
   ).map((c) => ({ ...c, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}), ...tOf(p) })) }));
   const f = b.fit;
-  const fit = f && Array.isArray(f.offsets) && f.offsets.length === NS * KH * 3 && f.offsets.every(fin) ? { offsets: f.offsets, strength: fin(f.strength) ? Math.min(1, Math.max(0, f.strength)) : 1, ...(typeof f.sig === 'string' ? { sig: f.sig } : {}) } : undefined;
+  const fit = f && Array.isArray(f.offsets) && f.offsets.length === NS * KH * 3 && f.offsets.every(fin) ? { offsets: f.offsets, strength: fin(f.strength) ? Math.min(1, Math.max(0, f.strength)) : 1, ...(typeof f.sig === 'string' ? { sig: f.sig } : {}), ...(f.resolved === true ? { resolved: true } : {}) } : undefined;
   const panelLines: BlueprintCurve[] = rawLines.filter((c): c is BlueprintCurve =>
     !!c && typeof c.id === 'string' && !!panelLineDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
   ).map((c) => ({ id: c.id, view: panelLineDef(c.id)!.view, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}), ...tOf(p) })), ...(c.visible === false ? { visible: false } : {}) }));

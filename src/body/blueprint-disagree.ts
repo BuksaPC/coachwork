@@ -23,7 +23,7 @@ export interface Disagreement {
 }
 
 const SECTION_NAME: Record<string, [string, string]> = { secF: ['front section', 'at the nose'], secM: ['mid section', 'at the doors'], secR: ['rear section', 'at the tail'] };
-const OUTLINE_NAME: Record<string, string> = { top: 'Profile top', shoulder: 'Shoulder line', belt: 'Beltline', rocker: 'Rocker line', rail: 'Roof rail', sill: 'Sill', plan: 'Plan half-width', roofPlan: 'Roof plan half-width' };
+const OUTLINE_NAME: Record<string, string> = { top: 'Roofline', shoulder: 'Shoulder line', belt: 'Beltline', rocker: 'Sill line', rail: 'Roof rail', sill: 'Sill', plan: 'Plan half-width', roofPlan: 'Roof plan half-width' };
 const plane = (view: ReferenceView, x: number) => (view === 'rear' ? -x : x);
 
 /** Slack (m) along the section for where the fit will actually land a row's vertex: it snaps to the nearest section point, so the slider cage's x / z at the vertex is only a starting guess. */
