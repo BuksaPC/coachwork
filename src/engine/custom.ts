@@ -44,7 +44,7 @@ export const customizationDefs: ParamDef[] = [
   ch('exh.catType', 'Catalyst substrate', 'Exhaust', ['oem', 'high_flow', 'none'], v => Number(v['exh.cats']) > 0),
   n('fuel.injectorSize', 'Injector reference flow', 'Fuel system', 30, 2500, 700, 'cc/min', v => v['fuel.system'] !== 'carb'),
   n('fuel.injectorCount', 'Injectors (0 = automatic)', 'Fuel system', 0, 32, 0, '', v => v['fuel.system'] !== 'carb'),
-  n('fuel.pressure', 'Injector differential pressure', 'Fuel system', 1, 8, 3, 'bar', v => spark(v) && v['fuel.system'] !== 'carb'),
+  n('fuel.pressure', 'Injector differential pressure (flow reference)', 'Fuel system', 1, 8, 3, 'bar', v => spark(v) && v['fuel.system'] !== 'carb'),
   n('fuel.pump', 'Fuel pump capacity', 'Fuel system', 10, 1500, 400, 'L/h'),
   n('fuel.lambda', 'WOT target lambda multiplier', 'Fuel system', 0.65, 1.3, 1, 'λ'),
   n('diesel.railPressure', 'Common-rail pressure', 'Diesel', 300, 3000, 1800, 'bar', diesel),

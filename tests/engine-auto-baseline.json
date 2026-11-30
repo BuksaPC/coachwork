@@ -81,35 +81,35 @@
   },
   {
     "name": "i4_mild_hybrid_1_5",
-    "sha256": "a07698bcff7ab292b7c7d2ac25503269dc39de3b1e0d6dda109b14d576a44f33"
+    "sha256": "6451f93a19d186bf3d80ffbeabe080a2b571a69ce7a933a2420d90607133db77"
   },
   {
     "name": "i4_full_hybrid_2_0",
-    "sha256": "0c40e64405903640916da9da1e44dd9cfd2db52d823f45656cc37d714feedbc7"
+    "sha256": "1ae5eccd496ec86708a94e39e699256a10f4516ea4f21ae26fc629541c331956"
   },
   {
     "name": "i4_plugin_hybrid_2_0",
-    "sha256": "d0c0bd463fd4dadcdff9886ae7898d504d6015320890b7d7a72b62fe920b05ac"
+    "sha256": "2165e1e8e1fc7d9897dd91ca4304f2d871aae6eccffee1b9844f9715c5ad704b"
   },
   {
     "name": "ev_leaf",
-    "sha256": "971da098858d2d133c752f13ee10ff27138eb4e59737d31da79cea330266e673"
+    "sha256": "e845cda2065c09c5bc90ee6d4028c6337ad6ed43da09a6b361904ea361c8c3a7"
   },
   {
     "name": "ev_ioniq5_rwd",
-    "sha256": "85187d698e98501f2f67f55a72a3037a1aa7d9eaff1000d21b336fb5ca631e0b"
+    "sha256": "f535834ed35994813ac5c5adf6874464d3c772a9120e57bd8da3efc54f2c1a9c"
   },
   {
     "name": "ev_ioniq5_awd",
-    "sha256": "867b27ceb5b9536121973b2dc46259fc5ce2df1134f45c71d5afb586cfe4e8cf"
+    "sha256": "ba6a52fa17ba03033794da4f8c699d4d9ee83bdb6b49a663d25a9ceecff34b3c"
   },
   {
     "name": "ev_taycan4s",
-    "sha256": "f6911fd4636d03d67c22687a35ab7c73524d497f8e7ed1db3f9e00db35b52fad"
+    "sha256": "adb068300a7d88643b2ec0c9dc28b58f4ade139170d577506e670a8271dd909b"
   },
   {
     "name": "ev_mache",
-    "sha256": "881fc4633671e90233a98725b401666409f3263ed62aa89fb51e24d4c5113e34"
+    "sha256": "0df2b917e6d5d7cb0b92fc2d763d4ec6282c23acfdb13eafa5e319f33414a9ad"
   },
   {
     "name": "VW 1.4 TSI EA211 150 PS I4",

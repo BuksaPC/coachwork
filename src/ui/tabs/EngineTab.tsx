@@ -269,6 +269,7 @@ function LiveReadout({ spec, unit, vehicle }: { spec: EngineSpec; unit: 'kW' | '
   ];
   if (!spec.electric) cells.push(['Displacement', `${spec.displacementL.toFixed(2)} L`], ['Redline', `${Math.round(spec.redlineRPM)} rpm`]);
   cells.push(['Engine mass', `${Math.round(spec.massKg)} kg`]);
+  if (spec.hybrid) cells.push(['Battery mass', `${Math.round(spec.hybrid.batteryMassKg)} kg`]);
   if (vehicle) {
     cells.push(['0-100 km/h', vehicle.result.t0to100 ? `${vehicle.result.t0to100.toFixed(1)} s` : 'not reached'], ['Top speed', `${Math.round(vehicle.top * 3.6)} km/h`]);
     cells.push(spec.electric ? ['Range', `${Math.round(vehicle.eco.rangeKm)} km`] : ['Fuel use', `${vehicle.eco.l100.toFixed(1)} L/100 km`]);
@@ -351,7 +352,10 @@ function Stats({ spec, unit }: { spec: EngineSpec; unit: 'kW' | 'hp' }) {
     ['Motor power', `${spec.hybrid.motorKw.toFixed(0)} kW`],
     ['Motor torque', `${spec.hybrid.motorNm.toFixed(0)} Nm`],
     ['Battery', `${spec.hybrid.batteryKWh.toFixed(1)} kWh`],
+    ['Battery mass', `${Math.round(spec.hybrid.batteryMassKg)} kg`, `separate from the ${Math.round(spec.massKg)} kg engine`],
     ['EV range', `${spec.hybrid.evRangeKm.toFixed(0)} km`],
+    ['Assist', `${Math.round((spec.hybrid.assistScale ?? 1) * 100)} %`, `${spec.hybrid.strategy ?? 'balanced'} strategy`],
+    ['Pack current', `${Math.round(spec.hybrid.peakCurrentA ?? 0)} A`, `at ${spec.hybrid.batteryVoltage.toFixed(0)} V`],
     ['System power', `${spec.hybrid.systemPeakKw.toFixed(0)} kW`],
     ['System torque', `${spec.hybrid.systemPeakNm.toFixed(0)} Nm`]
   );

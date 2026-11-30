@@ -161,6 +161,12 @@ export interface EngineSpec {
   fuel: string;
   /** Brake specific fuel consumption at peak efficiency, g/kWh. */
   bsfcMin: number;
+  /** Selected fuel's lower heating value, MJ/kg, so exports convert BSFC to efficiency with the right fuel. */
+  fuelLhvMJkg?: number;
+  /** Selected block material; the BeamNG export maps iron and CGI to its iron thermal model. */
+  blockMaterial?: 'iron' | 'aluminium' | 'cgi' | 'magnesium';
+  /** Mass of the removable nitrous system inside massKg (the export carries it on the bottle node, not the engine). */
+  nitrousMassKg?: number;
   massKg: number;
   /** Bounding box of the engine assembly in engine-local coordinates (crank along Y, bottom at z=0). */
   size: Vec3;
@@ -196,6 +202,8 @@ export interface EngineSpec {
     antiLag: boolean;
     /** Boost / power map multiplier the driver can switch in game (e.g. 'eco', 'sport'), if any. */
     maps?: { name: string; torqueScale: number }[];
+    /** Name of the map selected in the editor; the export starts on it. */
+    activeMap?: string;
   };
   /** Nitrous oxide system, when fitted. */
   nitrous?: {
@@ -205,6 +213,8 @@ export interface EngineSpec {
     bottleKg: number;
     /** Activates above this rpm and wide-open throttle. */
     minRpm: number;
+    /** Mass of the whole system (hardware plus filled bottle), kg. */
+    massKg?: number;
   };
   /** Fuel use estimate at a steady 100 km/h and in a mixed cycle, L/100 km (kg/100 km for CNG). */
   fuelUse?: { cruise100: number; mixed: number };
@@ -242,6 +252,8 @@ export interface ElectricSpec {
   electricalEfficiency: number;
   regen: number;
   reductionRatio: number;
+  /** Pack current at peak power of all motors, A (P / V). */
+  peakCurrentA?: number;
 }
 
 export interface HybridSpec {
@@ -263,6 +275,20 @@ export interface HybridSpec {
   systemPeakNm: number;
   /** Motor torque curve [motor rpm, Nm] for the BeamNG electricMotor device. */
   motorTorqueCurve: [number, number][];
+  /** Motor torque curve scaled by assistScale: the torque the chart, analysis, economy and export use. */
+  assistTorqueCurve?: [number, number][];
+  /** Strategy that produced the maps below. */
+  strategy?: 'assist' | 'balanced' | 'charge' | 'ev';
+  /** 0..1 share of the motor curve the strategy and battery let the system use at full throttle (chart, analysis, export). */
+  assistScale?: number;
+  /** Share of part-load driving the strategy may do on the battery alone (economy). */
+  evShare?: number;
+  /** Battery energy the assist and EV driving can draw, kWh. */
+  usableKWh?: number;
+  /** Mass of the e-axle motor, inverter and reducer, inside the engine mass; exported at its axle. 0 for a crank motor. */
+  axleMotorMassKg?: number;
+  /** Pack current at peak motor power, A. */
+  peakCurrentA?: number;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

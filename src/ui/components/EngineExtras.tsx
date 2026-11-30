@@ -36,7 +36,7 @@ export function SizeReadout({ values }: { values: Record<string, string | number
       <span>Displacement<b>{r.litres.toFixed(2)} L ({Math.round(r.cc)} cc)</b></span>
       <span>Per cylinder<b>{r.perCylinderCc.toFixed(0)} cc x {r.cylinders}</b></span>
       <span>Bore / stroke<b>{r.ratio.toFixed(2)} ({r.ratio < 0.95 ? 'long-stroke' : r.ratio > 1.05 ? 'oversquare' : 'square'})</b></span>
-      <span>Bore x stroke<b>{r.boreMm.toFixed(1)} x {r.strokeMm.toFixed(1)} mm</b></span>
+      <span>Bore x stroke<b>{r.boreMm.toFixed(1)} x {r.strokeMm.toFixed(1)} mm{r.strokeFactor !== 1 ? ` (${r.strokeFactor > 1 ? 'stroker' : 'destroked'} crank)` : ''}</b></span>
       <span class="size-rule">Displacement = pi/4 x bore² x stroke x {r.cylinders} cyl. Edit bore, stroke or cylinders and it follows; edit displacement and bore/stroke rescale.</span>
     </div>
   );

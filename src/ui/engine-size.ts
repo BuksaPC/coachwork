@@ -15,6 +15,8 @@ export interface SizeReadout {
   /** bore / stroke */
   ratio: number;
   rotary: boolean;
+  /** Stroke package multiplier already applied to strokeMm and litres (1 = standard, 1.1 stroker, 0.9 destroked). */
+  strokeFactor: number;
 }
 
 export function engineSizeReadout(values: Record<string, ParamValue>): SizeReadout {
@@ -23,9 +25,11 @@ export function engineSizeReadout(values: Record<string, ParamValue>): SizeReado
   const rotary = v['layout.type'] === 'rotary';
   const cyl = cfg.cyl;
   const mode = v['bottom.sizing'] === 'displacement' ? 'displacement' : 'boreStroke';
-  if (rotary) return { mode, cylinders: cyl, litres: cfg.dispL, cc: cfg.dispL * 1000, perCylinderCc: (cfg.dispL * 1000) / Math.max(1, cyl), boreMm: 0, strokeMm: 0, ratio: 0, rotary };
+  if (rotary) return { mode, cylinders: cyl, litres: cfg.dispL, cc: cfg.dispL * 1000, perCylinderCc: (cfg.dispL * 1000) / Math.max(1, cyl), boreMm: 0, strokeMm: 0, ratio: 0, rotary, strokeFactor: 1 };
   const s = resolveParams(engineParamDefs, syncBoreStroke(v, mode));
-  const bore = s['bottom.bore'] as number, stroke = s['bottom.stroke'] as number;
+  // The crank package changes the stroke the engine really has: show that stroke and the displacement the model uses.
+  const bore = s['bottom.bore'] as number, stroke = cfg.stroke;
+  const strokeFactor = stroke / (s['bottom.stroke'] as number);
   const litres = (Math.PI / 4) * bore * bore * stroke * cyl * 1000;
-  return { mode, cylinders: cyl, litres, cc: litres * 1000, perCylinderCc: (litres * 1000) / cyl, boreMm: bore * 1000, strokeMm: stroke * 1000, ratio: bore / stroke, rotary };
+  return { mode, cylinders: cyl, litres, cc: litres * 1000, perCylinderCc: (litres * 1000) / cyl, boreMm: bore * 1000, strokeMm: stroke * 1000, ratio: bore / stroke, rotary, strokeFactor };
 }

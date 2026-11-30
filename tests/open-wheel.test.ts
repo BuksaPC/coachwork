@@ -16,6 +16,8 @@ describe('enclosed export compatibility', () => {
   // Re-baselined after the multi-axis ride-height trim (bracketed per-axle preload solve) changed suspension preload.
   // Re-baselined for the aero calibration (per-triangle dragCoef rescaled, e.g. 8 -> 9.33 coupe): a jbeam diff against
   // 31f7c19 shows only body/panel triangle dragCoef values changed; meshes and every other file are byte-identical.
+  // Engine audit re-baseline: the only change in the exported files is the engine part: gasoline burnEfficiency uses the
+  // fuel's own LHV (43.5, not 43.4: 0.381 -> 0.38) and $powermap defaults to the selected map (1, not the eco entry 0.85).
   // Baselines: physics files + mesh positions/indices. Re-baselined after the intentional engine-damage-field and
   // paint/export (UV/material) changes and the underfloor cap-material fix. Restoring just the old material
   // region reproduces all three previous hashes; cage geometry and physics remain unchanged.
@@ -24,7 +26,7 @@ describe('enclosed export compatibility', () => {
     const hash = createHash('sha256');
     for (const [name, data] of Object.entries(car.vehicle.files)) hash.update(name).update(data);
     for (const mesh of car.meshes) hash.update(mesh.name).update(new Uint8Array(mesh.positions.buffer)).update(new Uint8Array(mesh.indices.buffer));
-    expect(hash.digest('hex')).toBe(({ coupe: '29ce32f3885fa8db8715f485d7d2d017c15a7a5fb4094edfaf9cec8e194abaa2', sedan: 'cdc221149572c3ee05af41dfc3d13e910ffdfa4c410c08f8190d10c065289c7c', prototype: 'b40aff721068b97e3a2d54dd75fb160cd4175c5236cd5a1dd0d5de335a82a548' } as Record<string, string>)[type]);
+    expect(hash.digest('hex')).toBe(({ coupe: 'ad891851c2950007344ff9415e72ec6ec97a0b2ac0f26e4cb0cd55a809be0f85', sedan: '167b1e58beeda6db7b0aaa594fc474ad5c8f21333117921b57631dedfb4eafc0', prototype: 'cbf0e57b3cb9805e9cf9dacdb3172787a1ef7e5ccdd14ec9326f82d7d2fe5d2d' } as Record<string, string>)[type]);
     expect(car.vehicle.issues.filter(i => i.level === 'error')).toEqual([]);
   });
 });

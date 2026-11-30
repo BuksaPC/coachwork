@@ -62,6 +62,30 @@ export function energyType(fuel: string): { type: string; density: number; capac
   return { type: 'gasoline', density: 0.74, capacityScale: 1, supported: false, label: fuel || 'Gasoline' };
 }
 
+const BAR_PER_PSI = 1 / PSI_PER_BAR;
+
+/**
+ * What the native supercharger device delivers: pressure = pressurePSIPer1kRPM * rpm / 1000 (linear in engine rpm; its
+ * boostController maps throttle, not rpm). Neither a positive-displacement blower (near-flat boost from low rpm) nor a
+ * centrifugal one (rising ~rpm^2) is linear, so the device slope is the least-squares fit of the model's boostCurve through the
+ * origin over the usable rev range. The torque table is then divided by THIS device boost (not the model boost), so the
+ * net torque BeamNG produces equals the UI curve; only the boost gauge/whine follow the fitted line.
+ */
+export function superchargerDevice(sc: NonNullable<EngineSpec['supercharger']>, idleRPM: number, maxRPM: number): { psiPer1k: number; boostBarAt: (rpm: number) => number; worstRelErr: number } {
+  let num = 0, den = 0;
+  for (let rpm = Math.max(500, idleRPM); rpm <= maxRPM; rpm += 250) {
+    const k = rpm / 1000;
+    num += interp(sc.boostCurve, rpm) * k;
+    den += k * k;
+  }
+  const barPer1k = den > 0 ? Math.max(0, num / den) : 0;
+  const psiPer1k = Math.max(0.1, barPer1k * PSI_PER_BAR);
+  const boostBarAt = (rpm: number) => psiPer1k * (rpm / 1000) * BAR_PER_PSI;
+  let worstRelErr = 0;
+  for (let rpm = Math.max(1000, idleRPM * 1.5); rpm <= maxRPM; rpm += 500) worstRelErr = Math.max(worstRelErr, Math.abs(boostBarAt(rpm) - interp(sc.boostCurve, rpm)) / Math.max(0.05, sc.maxBoostBar));
+  return { psiPer1k, boostBarAt, worstRelErr };
+}
+
 export interface EngineBuild {
   part: Part;
   variantId: string;
@@ -78,6 +102,11 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
   const [w, l, h] = pl.size;
   const nodes: [string, Vec3, number, string[]][] = [];
   const m = Math.max(40, spec.massKg);
+  // Removable nitrous hardware rides on its own bottle node, and a separate e-axle motor sits at its axle: neither is also on the engine block.
+  const eAxleDrive = separateAxleMotor(spec.hybrid, ctx.drivetrain.drive as DriveType);
+  const axleKg = eAxleDrive ? Math.max(0, spec.hybrid?.axleMotorMassKg ?? 0) : 0;
+  const nitrousKg = spec.nitrous ? nitrousMass(spec) : 0;
+  const mEngine = Math.max(40, spec.massKg - axleKg - nitrousKg);
   for (const [zi, z] of [
     [0, pl.centre[2] + Math.min(0.08, h * 0.15)],
     [1, pl.centre[2] + h * 0.85]
@@ -88,7 +117,7 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
     ] as const)
       for (const s of [1, -1]) {
         const id = `e${zi * 2 + yi}${s > 0 ? 'l' : 'r'}`;
-        nodes.push([id, [pl.centre[0] + s * w * 0.4, y, z], (m * (zi === 0 ? 0.6 : 0.4)) / 4, zi === 0 ? ['engine_block'] : ['engine_block', 'engine_intake']]);
+        nodes.push([id, [pl.centre[0] + s * w * 0.4, y, z], (mEngine * (zi === 0 ? 0.6 : 0.4)) / 4, zi === 0 ? ['engine_block'] : ['engine_block', 'engine_intake']]);
       }
   for (const [id, pos, mass, eg] of nodes)
     addNode(ctx, part, id, pos, mass, { group, engineGroup: eg, collision: true, selfCollision: false, frictionCoef: 0.5, nodeMaterial: '|NM_METAL', chemEnergy: false });
@@ -101,7 +130,7 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
     const p = ctx.nodes.get(id)!.pos;
     const bottom = id.startsWith('e1') || id.startsWith('e2');
     for (const a of anchors(ctx.bodyNodes, p, bottom ? 3 : 2)) {
-      const props: Props = { beamSpring: 801000, beamDamp: Math.round(Math.max(350, 3.5 * m)), beamDeform: 90000, beamStrength: 260000 };
+      const props: Props = { beamSpring: 801000, beamDamp: Math.round(Math.max(350, 3.5 * mEngine)), beamDeform: 90000, beamStrength: 260000 };
       if (!named) {
         props.name = 'engine';
         named = true;
@@ -109,10 +138,25 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
       part.beam(id, a.id, props);
     }
   }
+  // e-axle motor, inverter and reducer: four nodes at the axle it drives, so vehicle mass and weight distribution follow the motor
+  if (eAxleDrive && axleKg > 0) {
+    const ay = eAxleDrive === 'F' ? ctx.layout.frontAxleY : ctx.layout.rearAxleY;
+    const az = ctx.layout.floorZ + 0.12;
+    const mids: string[] = [];
+    for (const [i, dx, dy] of [[1, 0.18, -0.12], [2, -0.18, -0.12], [3, 0.18, 0.12], [4, -0.18, 0.12]] as const) {
+      const id = `hm${i}`;
+      addNode(ctx, part, id, [dx, ay + dy, az], axleKg / 4, { group, engineGroup: 'hybrid_motor', collision: true, selfCollision: false, frictionCoef: 0.5, nodeMaterial: '|NM_METAL' });
+      mids.push(id);
+    }
+    for (let i = 0; i < mids.length; i++) {
+      for (let j = i + 1; j < mids.length; j++) part.beam(mids[i], mids[j], rigid);
+      for (const a of anchors(ctx.bodyNodes, ctx.nodes.get(mids[i])!.pos, 3)) part.beam(mids[i], a.id, { beamSpring: 801000, beamDamp: 180, beamDeform: 90000, beamStrength: 260000 });
+    }
+  }
   // ---- mainEngine ----
-  const boostAt = (rpm: number) =>
-    (spec.turbo ? interp(spec.turbo.boostCurve, rpm) : 0) + (spec.supercharger ? interp(spec.supercharger.boostCurve, rpm) : 0);
-  const eAxle = separateAxleMotor(spec.hybrid, ctx.drivetrain.drive as DriveType);
+  const scDev = spec.supercharger ? superchargerDevice(spec.supercharger, spec.idleRPM, spec.maxRPM) : undefined;
+  const boostAt = (rpm: number) => (spec.turbo ? interp(spec.turbo.boostCurve, rpm) : 0) + (scDev ? scDev.boostBarAt(rpm) : 0);
+  const eAxle = eAxleDrive;
   if (spec.hybrid && spec.hybrid.placement !== 'crank' && !eAxle) ctx.issues.push({ level: 'warning', where: `engine ${variant.id}`, message: `The ${spec.hybrid.placement === 'front_axle' ? 'front' : 'rear'} e-axle motor sits on an axle the combustion drive already powers, so it is exported as crank assist instead of a separate axle.` });
   const curve = [...(spec.failure?.status === 'willFail' ? spec.failure.undamagedTorqueCurve ?? spec.torqueCurve : spec.torqueCurve)].sort((a, b) => a[0] - b[0]);
   const torque: unknown[] = [['rpm', 'torque']];
@@ -128,8 +172,9 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
   if (last && last[0] < physicalTop + 1000) torque.push([Math.round(physicalTop + 1500), 0]);
   const fuel = energyType(spec.fuel);
   if (!fuel.supported) ctx.issues.push({ level: 'warning', where: `engine ${variant.id}`, message: `fuel "${spec.fuel}" uses gasoline energy storage scaled to ${Math.round(fuel.capacityScale * 100)}% energy per design litre` });
-  const eta = Math.min(0.48, Math.max(0.15, 3.6 / ((spec.bsfcMin / 1000) * 43.4)));
-  const iron = spec.thermal.blockMassKg > 0.33 * spec.massKg;
+  const eta = Math.min(0.48, Math.max(0.15, 3.6 / ((spec.bsfcMin / 1000) * (spec.fuelLhvMJkg ?? 43.4))));
+  // Iron and CGI blocks are iron thermally; older specs without the material fall back to the block's mass share.
+  const iron = spec.blockMaterial ? spec.blockMaterial === 'iron' || spec.blockMaterial === 'cgi' : spec.thermal.blockMassKg > 0.33 * spec.massKg;
   const rel = Math.min(100, Math.max(0, spec.reliability)) / 100;
   const mainEngine: Props = {
     torque,
@@ -224,7 +269,8 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
   }
   if (spec.supercharger) {
     const sc = spec.supercharger;
-    const per1k = Math.max(0.1, (sc.maxBoostBar * PSI_PER_BAR) / Math.max(1, spec.maxRPM / 1000));
+    const per1k = scDev!.psiPer1k;
+    if (scDev!.worstRelErr > 0.35) ctx.issues.push({ level: 'warning', where: `engine ${variant.id}`, message: `The native supercharger boost is linear in rpm, so the ${sc.type} boost curve is approximated by a fitted line (up to ${Math.round(scDev!.worstRelErr * 100)}% of peak boost off); the torque table is corrected so net torque still follows the editor curve.` });
     variables.push(['$scPressure', 'range', 'PSI', 'Engine', r3(per1k), r3(per1k * 0.3), r3(per1k * 2.5), 'Supercharger Pressure per 1kRPM', 'How much pressure the supercharger generates per 1000 RPM', { stepDis: 0.01 }]);
     part.data.supercharger = {
       whineLoopEvent: 'event:>Vehicle>Forced_Induction>Supercharger_02>supercharger',
@@ -259,7 +305,7 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
       powertrain.push(['shaft', `hybridWheelaxle${w}`, diffName, output, { connectedWheel: w, breakTriggerBeam: `axle_${w}`, uiName: `${w} E-Axle`, friction: 1, electricsName: `hybridWheelaxle${w}` }]);
     }
     part.data.hybridMotor = {
-      torque: [['rpm', 'torque'], ...h.motorTorqueCurve.map(([rpm, nm]) => [Math.round(rpm), r3(nm)])],
+      torque: [['rpm', 'torque'], ...(h.assistTorqueCurve ?? h.motorTorqueCurve).map(([rpm, nm]) => [Math.round(rpm), r3(nm)])],
       maxRPM: h.motorMaxRpm,
       inertia: 0.08,
       friction: 0.5,
@@ -325,7 +371,7 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
     clutchLaunchTargetRPM: Math.round(Math.min(spec.peakTorque.rpm, spec.idleRPM * 3))
   };
   if (variables.length > 1) part.data.variables = variables;
-  return { part, variantId: variant.id, group, massKg: m };
+  return { part, variantId: variant.id, group, massKg: mEngine + axleKg + nitrousKg };
 }
 
 /**
@@ -539,17 +585,21 @@ function applyEcu(part: Part, me: Props, variables: unknown[], spec: EngineSpec)
     me.revLimiterCutTime = ecu.revLimiter === 'hard' ? 0.03 : 0.15;
   }
   if (ecu.launchControlRpm > 0) {
-    const rpm = Math.round(Math.min(Math.max(ecu.launchControlRpm, spec.idleRPM + 500), spec.maxRPM));
+    const rpm = Math.round(Math.min(ecu.launchControlRpm, spec.maxRPM)); // already clamped to idle + 500 .. redline by the engine model
     part.data.controller = [['fileName'], ['twoStepLaunch', { rpmLimit: rpm }]];
   }
   const maps = ecu.maps ?? [];
   if (maps.length) {
     const scales = maps.map((m) => m.torqueScale);
-    const def = scales[0];
+    const active = ecu.activeMap ? maps.find((m) => m.name === ecu.activeMap) : undefined;
+    const def = (active ?? maps.find((m) => Math.abs(m.torqueScale - 1) < 1e-9) ?? maps[0]).torqueScale;
     variables.push(['$powermap', 'range', 'x', 'Engine', r3(def), r3(Math.min(...scales)), r3(Math.max(...scales)), 'Power Map', `Torque multiplier. Presets: ${maps.map((m) => `${m.name} = ${r3(m.torqueScale)}`).join(', ')}`, { stepDis: 0.01 }]);
     me.torqueModMult = [['rpm', 'torque'], [0, '$powermap'], [Math.round(spec.maxRPM + 1500), '$powermap']];
   }
 }
+
+/** Mass of the whole nitrous system on its bottle node (the engine block excludes it). */
+const nitrousMass = (spec: EngineSpec): number => Math.max(1, spec.nitrous?.massKg ?? spec.nitrousMassKg ?? 3 + (spec.nitrous?.bottleKg ?? 0) * 1.65);
 
 export interface NitrousBuild {
   /** One removable part per engine variant that has nitrous (index into the engine specs). */
@@ -579,7 +629,7 @@ export function buildNitrous(ctx: BuildCtx, specs: EngineSpec[]): NitrousBuild |
   // bottle behind the seats, a little above the floor
   const y = layout.enginePlacement === 'rear' ? layout.frontAxleY + 0.7 : layout.rearAxleY - 0.15;
   const pos: Vec3 = [0, y, layout.floorZ + 0.3];
-  const mass = 3 + specs[first].nitrous!.bottleKg * 1.3;
+  const mass = nitrousMass(specs[first]);
   addNode(ctx, base, 'n2o', pos, mass, { group: `${vid}_n2o`, engineGroup: 'n2o_bottle', collision: true, selfCollision: false, frictionCoef: 0.5, nodeMaterial: '|NM_METAL' });
   for (const a of anchors(ctx.bodyNodes, pos, 4)) base.beam('n2o', a.id, { beamSpring: 801000, beamDamp: 80, beamDeform: 40000, beamStrength: 120000 });
   const parts = [{ index: first, part: base }];
