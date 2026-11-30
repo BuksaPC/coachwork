@@ -516,6 +516,7 @@ add({
   'brake.caliperAngle': h('Where the caliper sits around the disc, in degrees.', '0 to 45 degrees.', 'Cosmetic.'),
   'seats.front': h('The type of front seats.', 'Bucket or comfort.', 'Cosmetic; changes the interior look.'),
   'seats.rear': h('The type of rear seats.', 'Bench.', 'Cosmetic.'),
+  'seats.trim': h('Surface treatment of the seats: plain, a contrast insert panel, or quilted ribs.', 'Plain or contrast for most cars.', 'Cosmetic; seat colour comes from the Paint tab.'),
   'seats.recline': h('Angle of the seat backs, in degrees.', '15 to 25 degrees.', 'Cosmetic; changes driver posture.'),
   'dash.style': h('Shape of the dashboard.', undefined, 'Cosmetic.'),
   'dash.gauges': h('Instrument cluster type: analogue dials or digital screens.', undefined, 'Cosmetic.'),
