@@ -64,3 +64,23 @@ describe('seat styles', () => {
     }
   });
 });
+
+describe('seats fit every body type', () => {
+  it('seat meshes stay inside the cabin box in x for all styles', async () => {
+    const { BODY_TYPES, buildBody } = await import('../src/body');
+    const { createDefaultDesign } = await import('../src/core/pipeline');
+    const bad: string[] = [];
+    for (const t of BODY_TYPES) {
+      const d = createDefaultDesign(t.id);
+      const layout = buildBody(d).surface.layout;
+      for (const s of ['bench', 'comfort', 'bucket', 'racing']) {
+        const k = new Kit('t');
+        buildSeats(k, layout, { ...defaultsOf(interiorParamDefs), 'seats.front': s, 'seats.rear': s } as never);
+        const b = meshBounds(k.done('s'));
+        const over = Math.max(layout.cabin.min[0] - b.min[0], b.max[0] - layout.cabin.max[0]);
+        if (over > 0.005) bad.push(`${t.id}/${s} +${over.toFixed(3)}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+});

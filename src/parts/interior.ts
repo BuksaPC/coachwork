@@ -155,8 +155,8 @@ function seat(k: Kit, style: SeatStyle, x0: number, w0: number, hip: V3, recline
   }
   if (style === 'comfort') {
     // armrests on both flanks
-    for (const sx of [-1, 1]) slab(fabric, { cx: x + sx * (w / 2 + 0.005), cy: cy + 0.12, z0: padTop + 0.1, hx: 0.03, hy: 0.15, depth: 0.045, p: 2.6, fillet: 0.018, n: 12 });
-    for (const sx of [-1, 1]) boxC(fabric, [x + sx * (w / 2 + 0.005), cy + 0.12, padTop + 0.05], [0.04, 0.05, 0.1]);
+    for (const sx of [-1, 1]) slab(fabric, { cx: x + sx * (w / 2 - 0.008), cy: cy + 0.12, z0: padTop + 0.1, hx: 0.025, hy: 0.15, depth: 0.045, p: 2.6, fillet: 0.018, n: 12 });
+    for (const sx of [-1, 1]) boxC(fabric, [x + sx * (w / 2 - 0.008), cy + 0.12, padTop + 0.05], [0.04, 0.05, 0.1]);
   }
   // headrests
   for (const hx of headrests) {
