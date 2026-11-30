@@ -4,7 +4,7 @@ import type { CarDesign, Values } from '../core/design';
 import type { MeshData, PropAnim } from '../core/mesh';
 import { resolveParams, type ParamDef } from '../core/params';
 import {
-  Kit, MB, RAD, add, bar, boxC, circleSection, clamp, frameFromZ, lathe, mBasis, mRotX, mTrans, mmul, norm, rectSection, slab, sub, sweep, tube,
+  Kit, MB, RAD, add, bar, boxC, circleSection, clamp, frameFromZ, lathe, mBasis, mRotX, mRotY, mTrans, mmul, norm, rectSection, slab, sub, sweep, tube,
   type P2, type V3
 } from './geom';
 import { cParam, mm, nParam, bParam } from './fixture-lib';
@@ -12,6 +12,7 @@ import { cParam, mm, nParam, bParam } from './fixture-lib';
 export const interiorParamDefs: ParamDef[] = [
   cParam('seats.front', 'Front seats', 'Seats', 'comfort', [['bucket', 'Sport bucket'], ['comfort', 'Comfort'], ['bench', 'Bench'], ['racing', 'Racing shell'], ['none', 'None']]),
   cParam('seats.rear', 'Rear seats', 'Seats', 'bench', [['bench', 'Bench'], ['comfort', 'Individual comfort'], ['bucket', 'Sport bucket'], ['racing', 'Racing shell'], ['none', 'None']]),
+  cParam('seats.trim', 'Seat trim', 'Seats', 'plain', [['plain', 'Plain'], ['contrast', 'Contrast insert'], ['quilted', 'Quilted ribs']]),
   nParam('seats.recline', 'Seat-back angle', 'Seats', 5, 55, 1, 18, { unit: '°' }),
   cParam('dash.style', 'Dashboard', 'Dashboard', 'sport', [['sport', 'Sport (hooded binnacle)'], ['flat', 'Flat / minimal'], ['wrap', 'Deep wrap-around']]),
   cParam('dash.gauges', 'Instruments', 'Dashboard', 'analog', [['analog', 'Analogue dials'], ['digital', 'Digital screen'], ['none', 'None']]),
@@ -26,44 +27,169 @@ export const interiorParamDefs: ParamDef[] = [
 ];
 
 type SeatStyle = 'bucket' | 'comfort' | 'bench' | 'racing';
+type SeatTrim = 'plain' | 'contrast' | 'quilted';
 
-function seat(k: Kit, style: SeatStyle, x0: number, w0: number, hip: V3, recline0: number, headrests: number[], cab: CarLayout['cabin']): void {
+/** Per-style seat proportions: every type has its own silhouette (see seat()). */
+interface SeatSpec {
+  w: number; // single-seat width
+  bh: number; // half back-rest height
+  cushT: number; // cushion thickness
+  backT: number; // back-pad thickness
+  p: number; // superellipse squareness of pads (2 = soft, 6 = flat slab)
+  cushBolster: number; // side bolster height above the cushion pad (0 = none)
+  backBolster: number; // wing height in front of the back pad
+  bolsterW: number;
+  headrest: 'none' | 'post' | 'integrated' | 'wings';
+}
+const SEAT_SPEC: Record<SeatStyle, SeatSpec> = {
+  bench: { w: 0.54, bh: 0.34, cushT: 0.1, backT: 0.09, p: 6, cushBolster: 0, backBolster: 0, bolsterW: 0, headrest: 'post' },
+  comfort: { w: 0.56, bh: 0.38, cushT: 0.15, backT: 0.17, p: 2.5, cushBolster: 0.025, backBolster: 0.025, bolsterW: 0.07, headrest: 'post' },
+  bucket: { w: 0.5, bh: 0.4, cushT: 0.1, backT: 0.1, p: 3, cushBolster: 0.06, backBolster: 0.085, bolsterW: 0.055, headrest: 'integrated' },
+  racing: { w: 0.46, bh: 0.36, cushT: 0.06, backT: 0.05, p: 3.4, cushBolster: 0.07, backBolster: 0.1, bolsterW: 0.05, headrest: 'wings' }
+};
+/** Default seat width of a style (before fitting it to the cabin). */
+export function seatWidth(style: SeatStyle): number {
+  return SEAT_SPEC[style].w;
+}
+
+function seat(k: Kit, style: SeatStyle, x0: number, w0: number, hip: V3, recline0: number, headrests: number[], cab: CarLayout['cabin'], trim: SeatTrim = 'plain'): void {
+  const sp = SEAT_SPEC[style];
   // fit inside the cabin box: width, back-rest height (shrinks) and recline (reduced when the rear wall is close)
   const x = x0;
   const w = Math.max(0.3, Math.min(w0, 2 * Math.min(cab.max[0] - x, x - cab.min[0]) - 0.04));
-  const bh0 = style === 'racing' ? 0.42 : 0.38;
+  const bh0 = sp.bh;
+  const ext = style === 'comfort' ? 0.34 : 0.16; // headroom the head restraint needs above the back pad
   let recline = recline0;
   const availZ = cab.max[2] - (hip[2] - 0.05) - 0.05;
-  const sc = Math.min(1, Math.max(0.55, availZ / ((2 * bh0 + 0.16) * Math.cos(recline * RAD))));
-  const topLen = (2 * bh0 + 0.16) * sc;
+  const sc = Math.min(1, Math.max(0.55, availZ / ((2 * bh0 + ext) * Math.cos(recline * RAD))));
+  const topLen = (2 * bh0 + ext) * sc;
   const availY = cab.max[1] - 0.02 - (hip[1] + 0.19);
   if (Math.sin(recline * RAD) * topLen > availY) recline = Math.max(2, Math.asin(Math.max(0, availY) / topLen) / RAD);
-  const bhS = bh0 * sc;
+  const bh = bh0 * sc;
   const fabric = k.m('interior_seat');
   const shell = k.m(style === 'racing' ? 'carbon' : 'interior_seat');
   const frame = k.m('metal_bare');
-  const depth = style === 'bench' ? 0.5 : 0.5;
+  const black = k.m('trim_black');
+  const depth = 0.5;
   const cz = hip[2] - 0.075;
-  // cushion
-  slab(fabric, { cx: x, cy: hip[1] - 0.17, z0: cz - 0.05, hx: w / 2, hy: depth / 2, depth: 0.1, p: 3.2, fillet: 0.035, n: 20 });
-  if (style === 'bucket' || style === 'racing') for (const sx of [-1, 1]) slab(shell, { cx: x + sx * (w / 2 - 0.04), cy: hip[1] - 0.2, z0: cz - 0.02, hx: 0.04, hy: depth * 0.42, depth: 0.1, p: 2.4, fillet: 0.03, n: 14 });
+  const cy = hip[1] - 0.17;
+  const isBench = style === 'bench';
+  const cushT = sp.cushT;
+  // seat pad centre-line sits at cz + cushT/2 so thick cushions rise above the base instead of sinking
+  const padTop = cz - 0.05 + cushT;
+  const fq = Math.min(0.045, cushT * 0.4, sp.backT * 0.45);
+  // cushion pad
+  slab(fabric, { cx: x, cy, z0: cz - 0.05, hx: w / 2, hy: depth / 2, depth: cushT, p: sp.p, fillet: fq, n: 18 });
+  // cushion side bolsters (sport = soft rolls, racing = thin shell walls with a cut-out at the knee)
+  if (sp.cushBolster > 0) {
+    const mb = style === 'racing' ? shell : fabric;
+    for (const sx of [-1, 1]) {
+      const bx = x + sx * (w / 2 - sp.bolsterW / 2);
+      slab(mb, { cx: bx, cy: cy + (style === 'racing' ? 0.05 : 0), z0: cz - 0.05 + cushT * 0.4, hx: sp.bolsterW / 2, hy: depth * (style === 'racing' ? 0.36 : 0.42), depth: cushT * 0.6 + sp.cushBolster, p: 2.4, fillet: Math.min(0.03, sp.bolsterW * 0.45), taper: style === 'racing' ? 0.25 : 0, n: 12 });
+    }
+  }
+  if (style === 'comfort') {
+    // soft thigh-support roll at the front edge
+    slab(fabric, { cx: x, cy: cy - depth / 2 + 0.03, z0: cz - 0.05 + cushT * 0.5, hx: w * 0.4, hy: 0.04, depth: cushT * 0.55 + 0.02, p: 2.6, fillet: 0.02, n: 12 });
+  }
+  if (style === 'racing') {
+    // moulded tub under the pad
+    slab(shell, { cx: x, cy, z0: cz - 0.075, hx: w / 2 + 0.005, hy: depth / 2 + 0.01, depth: 0.03, p: 3.4, fillet: 0.012, n: 14 });
+  }
   // rails
-  for (const sx of [-1, 1]) boxC(frame, [x + sx * w * 0.3, hip[1] - 0.17, cz - 0.09], [0.03, depth * 0.8, 0.05]);
+  for (const sx of [-1, 1]) boxC(frame, [x + sx * w * 0.3, cy, cz - 0.09], [0.03, depth * 0.8, 0.05]);
   // backrest
   const r = recline * RAD;
-  const bh = bhS;
   const m = mmul(mTrans(x, hip[1] + 0.07, hip[2] - 0.05), mRotX(Math.PI / 2 - r));
-  fabric.at(m, () => slab(fabric, { cx: 0, cy: bh, z0: -0.05, hx: w / 2 - 0.005, hy: bh, depth: style === 'comfort' ? 0.12 : 0.1, p: 3.2, fillet: 0.04, n: 20 }));
-  if (style === 'bucket' || style === 'racing') {
-    const sm = style === 'racing' ? shell : fabric;
-    for (const sx of [-1, 1]) sm.at(m, () => slab(sm, { cx: sx * (w / 2 - 0.045), cy: bh * 0.8, z0: -0.03, hx: 0.045, hy: bh * 0.7, depth: 0.16, p: 2.4, fillet: 0.04, n: 14 }));
+  const T = sp.backT;
+  const bw = isBench ? w - 0.01 : w - 0.01;
+  fabric.at(m, () => slab(fabric, { cx: 0, cy: bh, z0: -T / 2, hx: bw / 2, hy: bh, depth: T, p: sp.p, fillet: Math.min(0.04, T * 0.45), n: 18 }));
+  if (sp.backBolster > 0) {
+    // wings: tall rolls wrapping forward from the pad edges (racing: carbon shell with high thin walls)
+    if (style === 'racing') {
+      // carbon wings that wrap inward toward the shoulders and taper toward the top
+      for (const sx of [-1, 1]) {
+        const wm = mmul(mTrans(sx * (w / 2 - 0.045), 0, T / 2 - 0.02), mRotY(sx * 0.45));
+        shell.at(m, () => shell.at(wm, () => slab(shell, { cx: 0, cy: bh * 0.85, z0: 0, hx: sp.bolsterW, hy: bh * 0.8, depth: sp.backBolster, p: 2.6, fillet: 0.03, taper: 0.35, n: 12 })));
+      }
+    } else for (const sx of [-1, 1]) fabric.at(m, () => slab(fabric, { cx: sx * (w / 2 - sp.bolsterW / 2 - 0.005), cy: bh * 0.82, z0: T / 2 - 0.02, hx: sp.bolsterW / 2, hy: bh * 0.72, depth: sp.backBolster + 0.02, p: 2.4, fillet: Math.min(0.04, sp.bolsterW * 0.45), n: 12 }));
   }
-  if (style === 'racing') shell.at(m, () => slab(shell, { cx: 0, cy: bh, z0: -0.085, hx: w / 2 - 0.0, hy: bh + 0.04, depth: 0.04, p: 3, fillet: 0.015, n: 16 }));
+  if (style === 'comfort') {
+    // lumbar cushion
+    fabric.at(m, () => slab(fabric, { cx: 0, cy: bh * 0.55, z0: T / 2 - 0.01, hx: w * 0.3, hy: 0.09, depth: 0.04, p: 2.2, fillet: 0.03, n: 12 }));
+  }
+  if (style === 'racing') {
+    // full carbon shell behind the pad, rising above the shoulders
+    shell.at(m, () => slab(shell, { cx: 0, cy: bh + 0.015, z0: -T / 2 - 0.03, hx: w * 0.3, hy: bh + 0.015, depth: 0.03, p: 2.6, fillet: 0.012, n: 16 }));
+    for (const sx of [-1, 1]) {
+      const sm = mmul(mTrans(sx * w * 0.32, 0, -T / 2 - 0.03), mRotY(sx * 0.55));
+      shell.at(m, () => shell.at(sm, () => slab(shell, { cx: sx * 0.03, cy: bh + 0.015, z0: 0, hx: 0.06, hy: bh + 0.015, depth: 0.03, p: 2.6, fillet: 0.012, taper: 0.1, n: 12 })));
+    }
+    // harness slots (dark) at shoulder height and belts
+    for (const sx of [-1, 1]) {
+      black.at(m, () => boxC(black, [sx * w * 0.2, bh * 1.55, 0], [0.05, 0.018, T + 0.01]));
+      black.at(m, () => boxC(black, [sx * w * 0.2, bh * 1.0, T / 2 + 0.006], [0.05, bh * 1.1, 0.006]));
+    }
+    // lap belts + buckle
+    boxC(frame, [x, cy - 0.06, padTop + 0.01], [0.05, 0.05, 0.015]);
+  }
+  // quilting / contrast insert panels (trim option)
+  if (style !== 'racing' || trim !== 'plain') {
+    const iw = w * (style === 'bucket' ? 0.4 : 0.55);
+    if (trim === 'contrast') {
+      const ins = black;
+      ins.at(m, () => slab(ins, { cx: 0, cy: bh * 0.95, z0: T / 2 - 0.005, hx: iw / 2, hy: bh * 0.72, depth: 0.014, p: 3.5, fillet: 0.005, n: 12 }));
+      slab(ins, { cx: x, cy, z0: padTop - 0.004, hx: iw / 2, hy: depth * 0.36, depth: 0.014, p: 3.5, fillet: 0.005, n: 12 });
+    } else if (trim === 'quilted') {
+      const ribs = Math.max(3, Math.round((bh * 2) / 0.1));
+      for (let i = 0; i < ribs; i++) {
+        const yy = ((i + 0.5) / ribs) * bh * 1.7 + bh * 0.1;
+        fabric.at(m, () => bar(fabric, [-iw / 2, yy, T / 2 + 0.002], [iw / 2, yy, T / 2 + 0.002], 0.006, 5));
+      }
+      for (let i = 0; i < 5; i++) {
+        const yy = cy - depth * 0.38 + (i / 4) * depth * 0.76;
+        bar(fabric, [x - iw / 2, yy, padTop + 0.002], [x + iw / 2, yy, padTop + 0.002], 0.006, 5);
+      }
+    }
+  }
+  if (isBench) {
+    // split-bench piping: a seam every ~45 cm on pad and back
+    const nseam = Math.max(1, Math.round(w / 0.45)) - 1;
+    for (let i = 1; i <= nseam; i++) {
+      const sx = x - w / 2 + (w * i) / (nseam + 1);
+      bar(frame, [sx, cy - depth * 0.46, padTop + 0.002], [sx, cy + depth * 0.46, padTop + 0.002], 0.006, 5);
+      frame.at(m, () => bar(frame, [sx - x, 0.03, T / 2 + 0.002], [sx - x, bh * 2 - 0.03, T / 2 + 0.002], 0.006, 5));
+    }
+  }
+  if (style === 'comfort') {
+    // armrests on both flanks, carried by a side frame that rises from the cushion
+    const armTop = padTop + 0.2;
+    for (const sx of [-1, 1]) {
+      const ax = x + sx * (w / 2 - 0.012);
+      boxC(fabric, [ax, cy + 0.14, (padTop - 0.03 + armTop) / 2], [0.04, 0.3, armTop - padTop + 0.03]);
+      slab(fabric, { cx: ax, cy: cy + 0.12, z0: armTop - 0.04, hx: 0.032, hy: 0.16, depth: 0.05, p: 2.6, fillet: 0.02, n: 12 });
+    }
+  }
   // headrests
   for (const hx of headrests) {
-    const integrated = style === 'bucket' || style === 'racing';
-    fabric.at(m, () => slab(fabric, { cx: hx - x, cy: bh * 2 + (integrated ? 0.0 : 0.09 * sc), z0: -0.045, hx: integrated ? w * 0.28 : 0.1, hy: 0.075 * sc, depth: 0.1, p: 3, fillet: 0.035, n: 16 }));
-    if (!integrated) for (const sx of [-0.05, 0.05]) frame.at(m, () => bar(frame, [hx - x + sx, bh * 2 - 0.05, 0], [hx - x + sx, bh * 2 + 0.04, 0], 0.006, 5));
+    if (sp.headrest === 'integrated') {
+      // head-hugging pad built into the top of the back
+      fabric.at(m, () => slab(fabric, { cx: hx - x, cy: bh * 2 - 0.035, z0: T / 2 - 0.02, hx: w * 0.27, hy: 0.09 * sc, depth: 0.08, p: 2.6, fillet: 0.03, n: 14 }));
+    } else if (sp.headrest === 'wings') {
+      // fixed carbon wings either side of the head with a thin pad between
+      shell.at(m, () => {
+        for (const sx of [-1, 1]) slab(shell, { cx: hx - x + sx * w * 0.36, cy: bh * 2 - 0.05, z0: -0.02, hx: 0.025, hy: 0.075 * sc, depth: 0.12, p: 3, fillet: 0.012, n: 10 });
+      });
+      fabric.at(m, () => slab(fabric, { cx: hx - x, cy: bh * 2 - 0.05, z0: T / 2 - 0.01, hx: w * 0.26, hy: 0.06 * sc, depth: 0.04, p: 3, fillet: 0.015, n: 12 }));
+    } else if (style === 'comfort') {
+      // big plush head restraint on tall posts
+      fabric.at(m, () => slab(fabric, { cx: hx - x, cy: bh * 2 + 0.12 * sc, z0: -0.06, hx: 0.12, hy: 0.09 * sc, depth: 0.13, p: 2.3, fillet: 0.05, n: 14 }));
+      for (const sx of [-0.06, 0.06]) frame.at(m, () => bar(frame, [hx - x + sx, bh * 2 - 0.06, 0], [hx - x + sx, bh * 2 + 0.06, 0], 0.008, 5));
+    } else {
+      // bench: slim low head restraint
+      fabric.at(m, () => slab(fabric, { cx: hx - x, cy: bh * 2 + 0.04 * sc, z0: -0.03, hx: 0.085, hy: 0.04 * sc, depth: 0.06, p: 4, fillet: 0.02, n: 12 }));
+      for (const sx of [-0.04, 0.04]) frame.at(m, () => bar(frame, [hx - x + sx, bh * 2 - 0.03, 0], [hx - x + sx, bh * 2 + 0.01, 0], 0.005, 5));
+    }
   }
 }
 
@@ -223,13 +349,11 @@ function rollCage(k: Kit, layout: CarLayout, full: boolean): void {
   }
 }
 
-export function buildInterior(design: CarDesign, layout: CarLayout): MeshData[] {
-  const v = resolveParams(interiorParamDefs, design.interior);
-  const k = new Kit('interior');
-  const ks = new Kit('steer');
+/** All seats of the car, grouped into rows (front row = the driver's row). */
+export function buildSeats(k: Kit, layout: CarLayout, v: Values): void {
   const seats = layout.seats;
   const recline = v['seats.recline'] as number;
-  const eye = layout.driverEye;
+  const trim = v['seats.trim'] as SeatTrim;
   const driver = seats[0] ?? [0.37, 0.05, 0.42];
   // seats grouped into rows by y
   const rows = new Map<number, V3[]>();
@@ -247,9 +371,25 @@ export function buildInterior(design: CarDesign, layout: CarLayout): MeshData[] 
       const lo = Math.min(...xs) - 0.25,
         hi = Math.max(...xs) + 0.25;
       const hip = row[0];
-      seat(k, 'bench', (lo + hi) / 2, hi - lo, hip, recline, xs, layout.cabin);
-    } else for (const s of row) seat(k, style, s[0], style === 'racing' ? 0.46 : style === 'bucket' ? 0.5 : 0.54, s, recline, [s[0]], layout.cabin);
+      seat(k, 'bench', (lo + hi) / 2, hi - lo, hip, recline, xs, layout.cabin, trim);
+    } else for (const s of row) seat(k, style, s[0], seatWidth(style), s, recline, [s[0]], layout.cabin, trim);
   }
+}
+
+export function buildInterior(design: CarDesign, layout: CarLayout): MeshData[] {
+  const v = resolveParams(interiorParamDefs, design.interior);
+  const k = new Kit('interior');
+  const ks = new Kit('steer');
+  const seats = layout.seats;
+  const eye = layout.driverEye;
+  const driver = seats[0] ?? [0.37, 0.05, 0.42];
+  buildSeats(k, layout, v);
+  const rows = new Map<number, V3[]>();
+  seats.forEach((s) => {
+    const key = Math.round(s[1] / 0.3);
+    rows.set(key, [...(rows.get(key) ?? []), s]);
+  });
+  const frontKey = Math.round(driver[1] / 0.3);
   // dashboard
   const sw = layout.steeringWheel;
   const zt = Math.min(sw[2] + 0.1, eye[2] - 0.15);
