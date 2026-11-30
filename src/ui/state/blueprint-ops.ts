@@ -77,7 +77,29 @@ export function packageFloors(d: CarDesign): PackageFloor[] {
 export function fitDesign(d: CarDesign, quick = false): { design: CarDesign; result: BlueprintSolveResult | null } {
   const bp = d.body.blueprint;
   if (!bp || !bp.curves.length) return { design: d, result: null };
-  return solveBlueprint(d, packageFloors, quick);
+  const r = solveBlueprint(d, packageFloors, quick);
+  // a full fit is stamped with the curves it solved, so a later edit is recognised as making it stale; a quick (drag) fit is
+  // stamped as provisional so the full fit still follows
+  const fb = r.design.body.blueprint;
+  return !fb?.fit ? r : { ...r, design: withBp(r.design, { ...fb, fit: { ...fb.fit, sig: quick ? 'quick' : curveSig(fb) } }) };
+}
+
+/** What a fit depends on: the cage curves (points, rows, visibility) and whether globals are inferred. */
+export function curveSig(bp: BodyBlueprint): string {
+  return JSON.stringify([bp.inferGlobals !== false, bp.curves.map((c) => [c.id, c.row, c.station, c.visible !== false, c.points])]);
+}
+
+/** True when the blueprint drives the body but its stored fit does not match its curves (never fitted, or edited since). */
+export function isFitStale(d: CarDesign, legacySig?: string): boolean {
+  const bp = d.body.blueprint;
+  if (!bp || !bp.enabled || bp.live === false || !bp.curves.some((c) => c.visible !== false)) return false;
+  if (!bp.fit) return true;
+  return curveSig(bp) !== (bp.fit.sig ?? legacySig ?? curveSig(bp));
+}
+
+/** The design refitted when its fit is stale, else the same object. This is the automatic update after every line edit. */
+export function refitIfStale(d: CarDesign, legacySig?: string): { design: CarDesign; result: BlueprintSolveResult | null } {
+  return isFitStale(d, legacySig) ? fitDesign(d) : { design: d, result: null };
 }
 
 /** "Start from current body": replaces the curves with ones measured on the slider body; keeps enabled/live. */
@@ -266,4 +288,14 @@ export function deleteCurve(d: CarDesign, id: string): CarDesign {
   return withBp(d, { ...rest, curves: bp.curves.filter((c) => c.id !== id), ...(lines.length ? { panelLines: lines } : {}) });
 }
 
-export { startFromBlank } from '../../body/blueprint-start';
+import { startFromBlank } from '../../body/blueprint-start';
+export { startFromBlank };
+
+/**
+ * "Start from blank" as the Blueprint entry offers it: the neutral starting body of startFromBlank, but the fixtures and
+ * the wheel choices stay in the design (nothing but the body shape is replaced; undo restores everything).
+ */
+export function startBlankKeepingParts(d: CarDesign): CarDesign {
+  const b = startFromBlank(d);
+  return { ...b, fixtures: d.fixtures, wheels: d.wheels };
+}

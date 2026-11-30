@@ -6,7 +6,7 @@ import { buildStore, designStore, notify, ui } from '../state/app';
 import { PanelLinesBar } from './PanelLinesBar';
 import { DASH, roleColor, roleInfo, roleStyle } from '../../body/blueprint-roles';
 import { Hint, Legend, MissingLines, RoleBox, RolePicker, Swatch } from './BlueprintRoles';
-import { addDrawnLine, allCurves, BLUEPRINT_TEMPLATES, deleteCurve, reassignRole, storedH, startFromTemplate, startFromBlank, packageFloors, clearBlueprint, fitDesign, patchBlueprint, patchCurve, setBlueprintEnabled, startFromBody } from '../state/blueprint-ops';
+import { addDrawnLine, allCurves, BLUEPRINT_TEMPLATES, deleteCurve, reassignRole, storedH, drawnRoles, startBlankKeepingParts, startFromTemplate, startFromBlank, packageFloors, clearBlueprint, fitDesign, patchBlueprint, patchCurve, setBlueprintEnabled, startFromBody } from '../state/blueprint-ops';
 import { useStore } from '../state/store';
 import { targetsWithLength, updateReference } from '../reference/reference';
 import { sampleLoop } from '../../body/blueprint-features';
@@ -20,11 +20,17 @@ import { BlueprintDrawingTools, DisagreePanel, PackagingOverlay, InferenceReport
 import type { BlueprintSolveResult } from '../../body/blueprint-solve';
 import { arcHandles, lineHandles, setTangent } from '../../body/blueprint-draw';
 import { disagreementsOf } from '../../body/blueprint-disagree';
+import { session, sessionActions, setDraw, useSession, dragging, type DrawState } from '../state/blueprint-session';
+import { curveSig, isFitStale, refitIfStale } from '../state/blueprint-ops';
+import { EntryChoice, GuidePanel, StartOver } from './BlueprintGuide';
+import { cancelFit, runFit } from '../state/blueprint-fit-runner';
+import { StencilBar } from './BlueprintStencil';
+import { undrawnRoles, GUIDE_STEPS, nextOpenStep } from '../../body/blueprint-guide';
 
 const VIEWS: { id: ReferenceView; label: string }[] = [{ id: 'side', label: 'Side' }, { id: 'top', label: 'Top' }, { id: 'front', label: 'Front' }, { id: 'rear', label: 'Rear' }];
 
 /** A line being drawn: placing points, or placed and waiting for its role. `role` is set when drawing a specific role (Missing lines, legend). */
-export interface DrawState { stage: 'place' | 'assign'; pts: BlueprintHandle[]; role?: string; /** Straight-line or 3-point arc tool (free-form when absent). */ tool?: 'line' | 'arc' }
+export type { DrawState };
 
 /** Assisted tracing and linked-view state shared by every editor pane. */
 export interface Assist { snap: boolean; pick: boolean; setPick(b: boolean): void; link: WorldLink | null; active: boolean; fullscreen: boolean; onActivate(v: ReferenceView): void; traceView(v: ReferenceView): void; tangents: boolean; setTangents(b: boolean): void; markers: boolean; setMarkers(b: boolean): void }
@@ -44,14 +50,16 @@ export function BlueprintTab() {
   const wheels = useStore(designStore.state, (s) => s.design.wheels);
   const refs = useStore(designStore.state, (s) => s.design.references) ?? [];
   const layout = useStore(buildStore, (s) => s.car?.body.layout);
-  const [view, setView] = useState<ReferenceView>('side');
+  const view = useSession((s) => s.view);
+  const setView = (v: ReferenceView) => session.patch({ view: v });
   const [sel, setSel] = useState<{ id: string; i: number } | null>(null);
   const [info, setInfo] = useState<string>('');
   const [inference, setInference] = useState<BlueprintSolveResult | null>(null);
   const [showBuilt, setShowBuilt] = useState(false);
   const [showPackaging, setShowPackaging] = useState(true);
   const [hl, setHl] = useState<string | null>(null);
-  const [draw, setDraw] = useState<DrawState | null>(null);
+  const draw = useSession((s) => s.draw);
+  const stencilPts = useSession((s) => s.stencilPts);
   const [roleMsg, setRoleMsg] = useState('');
   const [snap, setSnap] = useState(true);
   const [pick, setPick] = useState(false);
@@ -98,11 +106,11 @@ export function BlueprintTab() {
     let res: TraceResult | null = null;
     designStore.update((d) => {
       res = autoTrace(d, inputs, layout, only);
-      return res.traced.length && res.design.body.blueprint?.live ? fitDesign(res.design).design : res.design;
+      return res.traced.length && res.design.body.blueprint?.live !== false ? fitDesign(res.design).design : res.design;
     });
     const r = res as TraceResult | null;
     setBusy(false); setSel(null); setHl(null); setDraw(null);
-    setInfo(r ? `${r.traced.length ? `Traced ${r.traced.map((id) => roleInfo(id)?.short ?? id).join(', ')} from the images${designStore.design.body.blueprint?.live ? '' : '; press Fit to apply'}.` : 'Nothing traced.'} ${r.notes.join(' ')}`.trim() : '');
+    setInfo(r ? `${r.traced.length ? `Traced ${r.traced.map((id) => roleInfo(id)?.short ?? id).join(', ')} from the images${designStore.design.body.blueprint?.live !== false ? '' : '; press Fit to apply'}.` : 'Nothing traced.'} ${r.notes.join(' ')}`.trim() : '');
   };
 
   /** Start drawing: any line (role picked afterwards) or one specific role (switches to its view). */
@@ -113,6 +121,29 @@ export function BlueprintTab() {
     setDraw({ stage: 'place', pts: [], role, ...(tool ? { tool } : {}) });
   };
   const cancelDraw = () => { setDraw(null); setRoleMsg(''); };
+  /** Guide: show a step (its view) and start drawing its first missing line. */
+  const goStep = (i: number) => {
+    const step = GUIDE_STEPS[Math.max(0, Math.min(GUIDE_STEPS.length - 1, i))];
+    session.patch({ guideStep: GUIDE_STEPS.indexOf(step), guideOn: true });
+    setSel(null); setHl(null); setRoleMsg(''); setPick(false); session.patch({ stencilPts: null });
+    const next = undrawnRoles(step, drawnRoles(designStore.design.body.blueprint))[0];
+    if (next && !step.optional) startDraw(next, step.tool); else { setDraw(null); setView(step.view); }
+  };
+  /** Guide: after a line is stored, carry on with the step's next missing line, else the next step that still needs lines. */
+  const afterDrawn = (roleId: string) => {
+    const g = session.get();
+    if (g.guideOn === false) return;
+    const cur = GUIDE_STEPS[g.guideStep];
+    if (!cur || !cur.roles.includes(roleId)) return;
+    const drawn = drawnRoles(designStore.design.body.blueprint);
+    const more = undrawnRoles(cur, drawn)[0];
+    if (more && !cur.optional) { startDraw(more, cur.tool); return; }
+    let n = g.guideStep + 1;
+    while (n < GUIDE_STEPS.length && !undrawnRoles(GUIDE_STEPS[n], drawn).length) n++;
+    if (n < GUIDE_STEPS.length) goStep(n); else setDraw(null);
+  };
+  /** Guide: draw (or redraw) one role. */
+  const drawRole = (role: string, step: typeof GUIDE_STEPS[number]) => { session.patch({ guideOn: true }); startDraw(role, step.tool); };
   /** Gives the drawn points a role: stores the curve like an extracted one. */
   const assign = (roleId: string, replace: boolean, pts: BlueprintHandle[], dv: ReferenceView) => {
     let res: ReturnType<typeof addDrawnLine> | null = null;
@@ -120,8 +151,9 @@ export function BlueprintTab() {
     const r = res as ReturnType<typeof addDrawnLine> | null;
     if (!r || r.error) { setRoleMsg(r?.error ?? 'Could not add the line.'); setDraw({ stage: 'assign', pts, role: undefined }); return; }
     setDraw(null); setRoleMsg(''); setHl(roleId); setSel(null);
-    setInfo(`${roleInfo(roleId)?.label} ${r.replaced ? 'replaced' : 'added'}. Press Fit to apply it${roleInfo(roleId)?.store === 'panelLines' ? ' (then Apply panel lines)' : ''}.`);
-    if (designStore.design.body.blueprint?.live) doFit('bp:live');
+    const auto = designStore.design.body.blueprint?.live !== false;
+    setInfo(`${roleInfo(roleId)?.label} ${r.replaced ? 'replaced' : 'added'}. ${auto ? 'The car updates by itself.' : 'Press Fit to apply it.'}${roleInfo(roleId)?.store === 'panelLines' ? ' Then Apply panel lines.' : ''}`);
+    afterDrawn(roleId);
   };
   const finishDraw = (dropLast = false, override?: BlueprintHandle[]) => {
     if (!draw || draw.stage !== 'place') return;
@@ -132,7 +164,7 @@ export function BlueprintTab() {
     if (draw.tool === 'arc') pts = arcHandles(pts[0], pts[1], pts[2]);
     else if (draw.tool === 'line') pts = lineHandles(pts);
     setRoleMsg('');
-    if (draw.role) assign(draw.role, false, pts, view); else setDraw({ stage: 'assign', pts });
+    if (draw.role) assign(draw.role, true, pts, view); else setDraw({ stage: 'assign', pts });
   };
   useEffect(() => {
     if (!draw) return;
@@ -194,8 +226,7 @@ export function BlueprintTab() {
     const r = res as ReturnType<typeof reassignRole> | null;
     if (r?.error) { setRoleMsg(r.error); return; }
     setRoleMsg(''); setSel(null); setHl(to);
-    setInfo(`Line is now ${roleInfo(to)?.label}. Press Fit to apply it.`);
-    if (designStore.design.body.blueprint?.live) doFit('bp:live');
+    setInfo(`Line is now ${roleInfo(to)?.label}.${designStore.design.body.blueprint?.live === false ? ' Press Fit to apply it.' : ''}`);
   };
 
   const renderEditor = (v: ReferenceView) => (
@@ -203,79 +234,149 @@ export function BlueprintTab() {
       selId={selId} setHl={setHl} draw={draw} setDraw={setDraw} onStartDraw={(tool) => startDraw(undefined, tool)} onFinishDraw={finishDraw} onCancelDraw={cancelDraw} drawMsg={draw?.stage === 'place' && v === view ? roleMsg : ''} assist={assist(v)} />
   );
 
+  /** Automatic update: any edit of a line (drawing, dragging, deleting, undo, hiding) that leaves the fit stale refits the car after a short pause. */
+  const legacySig = useRef<string | undefined>(undefined);
+  const failedSig = useRef('');
+  const inflight = useRef('');
+  useEffect(() => {
+    const b0 = designStore.design.body.blueprint;
+    if (b0?.fit && b0.fit.sig === undefined) legacySig.current = curveSig(b0);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = () => {
+      if (dragging.active) { timer = setTimeout(run, 300); return; }
+      const d = designStore.design, b = d.body.blueprint;
+      if (!b || !isFitStale(d, legacySig.current) || failedSig.current === curveSig(b)) return;
+      const sig = curveSig(b), t0 = performance.now();
+      inflight.current = sig;
+      session.patch({ fitting: true });
+      runFit(d).then((r) => {
+        if (r === 'cancelled') return;
+        inflight.current = '';
+        session.patch({ fitting: false });
+        // the fit solves the body, wheel inference and cuts: take them over only when the lines are still the ones it solved
+        designStore.amend((cur) => cur.body.blueprint && curveSig(cur.body.blueprint) === sig ? { ...cur, wheels: r.design.wheels, body: r.design.body } : cur);
+        if (r.result) {
+          setInfo(`The car follows your lines (${Math.round(performance.now() - t0)} ms). Worst miss ${(r.result.residual * 1000).toFixed(1)} mm${r.result.fit.strength < 0.999 ? `; eased to ${Math.round(r.result.fit.strength * 100)}% to avoid folds` : ''}.${r.result.warnings.length ? ' ' + r.result.warnings.join(' ') : ''}`);
+          setInference(r.result);
+        }
+      }).catch((e) => {
+        inflight.current = ''; session.patch({ fitting: false });
+        failedSig.current = sig;
+        setInfo(`Could not update the car from these lines: ${e instanceof Error ? e.message : String(e)}`);
+      });
+    };
+    const schedule = () => {
+      clearTimeout(timer);
+      const d = designStore.design;
+      // a newer edit makes the fit in flight pointless: stop it and start again after the pause
+      if (inflight.current && d.body.blueprint && curveSig(d.body.blueprint) !== inflight.current) { cancelFit(); inflight.current = ''; session.patch({ fitting: false }); }
+      if (!inflight.current && isFitStale(d, legacySig.current)) timer = setTimeout(() => requestAnimationFrame(run), 350);
+    };
+    const off = designStore.state.subscribe(schedule);
+    schedule();
+    return () => { off(); clearTimeout(timer); cancelFit(); session.patch({ fitting: false }); };
+  }, []);
+  useEffect(() => {
+    sessionActions.finishDraw = finishDraw; sessionActions.cancelDraw = cancelDraw;
+    return () => { delete sessionActions.finishDraw; delete sessionActions.cancelDraw; };
+  });
+
+  /** Entry choices. Blank keeps fixtures and wheels; undo restores everything. */
+  const startBlank = () => {
+    designStore.update(startBlankKeepingParts);
+    setSel(null); setHl(null); setDraw(null); setPick(false); setInfo('');
+    session.patch({ guideOn: true, guideStep: 0, view: 'side' });
+    goStep(0);
+  };
+  const editCurrent = () => {
+    setInfo('Measuring the current car…'); setBusy(true);
+    requestAnimationFrame(() => setTimeout(() => {
+      designStore.update((d) => setBlueprintEnabled(d, true));
+      setBusy(false); setSel(null); setHl(null); setDraw(null);
+      session.patch({ guideOn: false, view: 'side' });
+      setInfo('Your car is now lines. Drag any handle: the car follows.');
+    }, 0));
+  };
+  const guideOn = session.get().guideOn ?? (!!bp && bp.curves.length === 0);
+  const guideStep = useSession((s) => s.guideStep);
+  useSession((s) => s.guideOn);
+  const viewerDraw = useSession((s) => s.viewerDraw);
+  const fitting = useSession((s) => s.fitting);
+  const auto = bp?.live !== false;
+
   return (
-    <div class="stack" data-testid="blueprint-tab">
-      <div class="stack">
-        <div class="row-actions"><button class="btn primary" data-testid="bp-start-blank" onClick={() => { designStore.update(startFromBlank); setSel(null); setHl(null); setDraw(null); setInfo('Blank drawing workspace ready. Draw the profile, plan, glass and arches, then Fit.'); }}>Start from blank<Hint id="blueprint.blank" /></button></div>
-        <span class="field-label">Optional template presets</span>
-        <div class="row-actions wrap" role="list" aria-label="Curve templates">
-          {BLUEPRINT_TEMPLATES.map((t) => <button class="btn small" role="listitem" key={t.id} data-testid={`bp-template-${t.id}`} title={`Replace the body with a ${t.label} and its editable curves (no images needed)`}
-            onClick={() => { designStore.update((d) => startFromTemplate(d, t.id)); setSel(null); setInfo(`${t.label} curves loaded and fitted.`); }}>{t.label}</button>)}
-        </div>
-      </div>
-      <div class="stack">
-        <span class="field-label">Body driven by<Hint id="blueprint.enabled" /></span>
-        <div class="mode-seg" role="radiogroup" aria-label="Body driven by">
-          <button role="radio" aria-checked={!enabled} class={!enabled ? 'on' : ''} onClick={() => designStore.update((d) => setBlueprintEnabled(d, false))}>Sliders / Sculpt</button>
-          <button role="radio" aria-checked={enabled} class={enabled ? 'on' : ''} onClick={() => { designStore.update((d) => setBlueprintEnabled(d, true)); }}>Blueprint curves</button>
-        </div>
-        {!enabled && <p class="muted">Blueprint is off: the body is built from the sliders, sculpt, morphs and lines exactly as before. Curves are kept but ignored.</p>}
-        {enabled && <p class="muted">{bp?.inferGlobals === false ? 'Fit keeps your body sliders and solves cabin pins and the local cage. Enable inference below to derive dimensions from the drawing.' : 'Fit first infers global body sliders from the drawing, then fits the local cage. Undrawn dimensions retain their defaults.'} Sculpt, morphs and lines apply on top.</p>}
-      </div>
-
-      <div class="row-actions wrap">
-        <button class="btn" title="Measure the current body and turn its main lines into editable curves" onClick={() => { designStore.update((d) => startFromBody(d)); setSel(null); setInfo('Curves measured from the current body.'); }}>Start from current body</button>
-        <button class="btn" onClick={() => ui.patch({ referenceOpen: !ui.get().referenceOpen })}>Reference images…</button>
-        {bp && <button class="btn" onClick={() => { designStore.update((d) => clearBlueprint(d)); setSel(null); }}>Remove blueprint</button>}
-      </div>
-
-      {!bp && <p class="muted">Start from blank and draw lines over the grid or reference images. Templates and Start from current body are optional curve presets. Hover the (i) marks for help.</p>}
+    <div class="stack bp-simple" data-testid="blueprint-tab">
+      {!bp && <EntryChoice onBlank={startBlank} onCurrent={editCurrent} busy={busy} />}
+      {!bp && info && <p class="muted" role="status">{info}</p>}
+      {bp && !enabled && <div class="selected-box stack" data-testid="bp-off">
+        <span>Blueprint lines are off: the body is built from the sliders, and your lines are ignored.</span>
+        <button class="btn primary small" onClick={() => designStore.update((d) => setBlueprintEnabled(d, true))}>Turn the lines on</button>
+      </div>}
 
       {bp && <>
-        <div class="row-actions wrap">
-          <button class="btn primary" data-testid="blueprint-fit" title="Fit the body control cage to the curves" onClick={fitNow}>Fit<Hint id="blueprint.fit" /></button>
-          <label class="check"><input type="checkbox" checked={!!bp.live} onChange={(e) => designStore.update((d) => (fitMs = 30, patchBlueprint(d, { live: e.currentTarget.checked })))} />Live fit<Hint id="blueprint.live" /></label>
-          <label class="check"><input type="checkbox" data-testid="blueprint-snap" checked={snap} onChange={(e) => setSnap(e.currentTarget.checked)} />Snap to image lines<Hint id="blueprint.snap" /></label>
-          <span class="muted mono" data-testid="blueprint-strength">{bp.fit ? `Fit ${Math.round(bp.fit.strength * 100)}%` : 'Not fitted'}<Hint id="blueprint.strength" /></span>
-        </div>
-        <FitInfo info={info} />
-        <CalibrationGuide refs={refs} view={view} />
+        {guideOn
+          ? <GuidePanel bp={bp} step={guideStep} drawingRole={draw?.role} onGo={goStep} onDrawRole={drawRole} onClose={() => session.patch({ guideOn: false })} />
+          : <div class="row-actions wrap"><button class="btn small" data-testid="guide-open" onClick={() => goStep(nextOpenStep(drawnRoles(bp), 0, false) < 0 ? 0 : nextOpenStep(drawnRoles(bp), 0, false))}>Step-by-step guide</button></div>}
         <div class="mode-seg" role="tablist" aria-label="Blueprint view">
           {VIEWS.map((v) => <button role="tab" aria-selected={view === v.id} class={view === v.id ? 'on' : ''} onClick={() => changeView(v.id)}>{v.label}</button>)}
         </div>
-        <div class="row-actions wrap">
-          <button class="btn" data-testid="blueprint-autotrace" disabled={busy || !refs.length} title="Trace the car's outer outline from the reference images into curves" onClick={() => void traceViews()}>Auto-trace from images<Hint id="blueprint.autotrace" /></button>
-          <button class="btn" data-testid="blueprint-fullscreen" title="Open the four views large, side by side" onClick={() => setFull(true)}>Full-screen editor<Hint id="blueprint.fullscreen" /></button>
+        <div class="row-actions wrap bp-status">
+          <span class="muted mono" data-testid="blueprint-strength">{fitting ? <><span class="spinner" aria-hidden="true" /> updating…</> : bp.fit ? `${auto ? 'Auto-fit' : 'Fit'} ${Math.round(bp.fit.strength * 100)}%` : 'Not fitted yet'}</span>
+          <label class="check" title="Draw the line directly on the 3D car: the viewer switches to a flat orthographic view of this side"><input type="checkbox" data-testid="bp-viewer-draw-toggle" checked={viewerDraw} onChange={(e) => session.patch({ viewerDraw: e.currentTarget.checked })} />Draw in the 3D viewer</label>
+          <button class="btn small" data-testid="full-undo-inline" disabled={!canUndo} onClick={() => designStore.undo()} title="Undo (Ctrl+Z)">Undo</button>
+          <button class="btn small" disabled={!canRedo} onClick={() => designStore.redo()} title="Redo (Ctrl+Shift+Z)">Redo</button>
         </div>
-        <div class="row-actions wrap">
-          <label class="check"><input type="checkbox" checked={showPackaging} onChange={e => setShowPackaging(e.currentTarget.checked)} />Show packaging limits<Hint id="blueprint.packaging" /></label>
-          <label class="check"><input type="checkbox" data-testid="blueprint-show-built" checked={showBuilt} onChange={(e) => setShowBuilt(e.currentTarget.checked)} />Show the built car's lines<Hint id="blueprint.overlay" /></label>
-        </div>
+        <FitInfo info={info} />
         {!full && renderEditor(view)}
         {draw?.stage === 'assign' && <RolePicker view={view} bp={bp} points={draw.pts.length} error={roleMsg}
           onPick={(id, replace) => assign(id, replace, draw.pts, view)} onCancel={cancelDraw} />}
-        <BlueprintDrawingTools onPick={pickCurve} />
-        <Legend bp={bp} view={view} selId={selId} onPick={pickRole} />
-        <MissingLines bp={bp} template={template} onDraw={(id) => startDraw(id)} />
-        <CurveList view={view} selId={selId} select={(id) => { setSel(null); setHl(id); setRoleMsg(''); }} />
         {selId && !draw && <RoleBox bp={bp} selId={selId} error={roleMsg} onReassign={reassign}
           onDelete={() => { designStore.update((d) => deleteCurve(d, selId)); setSel(null); setHl(null); setRoleMsg(''); }} />}
-        <Handle sel={sel} setSel={setSel} onFit={() => bp.live && doFit('bp:live')} />
-        <details class="bp-more" data-testid="blueprint-checks">
-          <summary>Fit options and accuracy reports</summary>
+        <Handle sel={sel} setSel={setSel} onFit={() => undefined} />
+        <StencilBar view={view} />
+        <details class="bp-more" data-testid="blueprint-more">
+          <summary>More tools</summary>
           <div class="stack">
+            <div class="row-actions wrap">
+              <button class="btn primary small" data-testid="blueprint-fit" title="Fit the body control cage to the curves now" onClick={fitNow}>Fit now<Hint id="blueprint.fit" /></button>
+              <label class="check"><input type="checkbox" data-testid="blueprint-live" checked={auto} onChange={(e) => designStore.update((d) => (fitMs = 30, patchBlueprint(d, { live: e.currentTarget.checked })))} />Update the car automatically<Hint id="blueprint.live" /></label>
+              <label class="check"><input type="checkbox" data-testid="blueprint-snap" checked={snap} onChange={(e) => setSnap(e.currentTarget.checked)} />Snap to image lines<Hint id="blueprint.snap" /></label>
+            </div>
+            <div class="row-actions wrap">
+              <label class="check"><input type="checkbox" checked={showPackaging} onChange={e => setShowPackaging(e.currentTarget.checked)} />Show packaging limits<Hint id="blueprint.packaging" /></label>
+              <label class="check"><input type="checkbox" data-testid="blueprint-show-built" checked={showBuilt} onChange={(e) => setShowBuilt(e.currentTarget.checked)} />Show the built car's lines<Hint id="blueprint.overlay" /></label>
+            </div>
+            <div class="row-actions wrap">
+              <button class="btn small" data-testid="blueprint-autotrace" disabled={busy || !refs.length} title="Trace the car's outer outline from the reference images into curves" onClick={() => void traceViews()}>Auto-trace from images<Hint id="blueprint.autotrace" /></button>
+              <button class="btn small" data-testid="blueprint-fullscreen" title="Open the four views large, side by side" onClick={() => setFull(true)}>Full-screen editor<Hint id="blueprint.fullscreen" /></button>
+              <button class="btn small" onClick={() => ui.patch({ referenceOpen: !ui.get().referenceOpen })}>Reference images…</button>
+            </div>
+            <CalibrationGuide refs={refs} view={view} />
+            <div class="mode-seg" role="radiogroup" aria-label="Body driven by">
+              <button role="radio" aria-checked={!enabled} class={!enabled ? 'on' : ''} onClick={() => designStore.update((d) => setBlueprintEnabled(d, false))}>Sliders / Sculpt</button>
+              <button role="radio" aria-checked={enabled} class={enabled ? 'on' : ''} onClick={() => { designStore.update((d) => setBlueprintEnabled(d, true)); }}>Blueprint curves</button>
+            </div>
+            <BlueprintDrawingTools onPick={pickCurve} />
+            <Legend bp={bp} view={view} selId={selId} onPick={pickRole} />
+            <MissingLines bp={bp} template={template} onDraw={(id) => startDraw(id)} />
+            <CurveList view={view} selId={selId} select={(id) => { setSel(null); setHl(id); setRoleMsg(''); }} />
             <label class="check"><input type="checkbox" checked={bp.inferGlobals !== false} onChange={e => designStore.update(d => patchBlueprint(d, { inferGlobals: e.currentTarget.checked }))} />Infer body sliders before Fit<Hint id="blueprint.inferGlobals" /></label>
-            <InferenceReport result={bp.fit === inference?.fit ? inference : null} />
-            <BlueprintFidelity />
+            <div data-testid="blueprint-checks">
+              <InferenceReport result={bp.fit === inference?.fit ? inference : null} />
+              <BlueprintFidelity />
+            </div>
+            <PanelLinesBar />
+            <StartOver onBlank={startBlank} onCurrent={() => { designStore.update((d) => startFromBody(d)); setSel(null); setInfo('Curves measured from the current body.'); }}
+              onTemplate={(id) => { designStore.update((d) => startFromTemplate(d, id)); setSel(null); setInfo(`${BLUEPRINT_TEMPLATES.find((t) => t.id === id)?.label} curves loaded and fitted.`); }} />
+            <button class="btn small" onClick={() => { designStore.update((d) => clearBlueprint(d)); setSel(null); session.patch({ guideOn: null, guideStep: 0 }); }}>Remove blueprint</button>
           </div>
         </details>
-        <PanelLinesBar />
       </>}
       {full && bp && <FullShell layout={fullLayout}
         toolbar={<>
           <strong>Blueprint editor</strong>
           <button class="btn primary" data-testid="full-fit" onClick={fitNow}>Fit</button>
-          <label class="check"><input type="checkbox" checked={!!bp.live} onChange={(e) => designStore.update((d) => (fitMs = 30, patchBlueprint(d, { live: e.currentTarget.checked })))} />Live fit</label>
+          <label class="check"><input type="checkbox" checked={bp.live !== false} onChange={(e) => designStore.update((d) => (fitMs = 30, patchBlueprint(d, { live: e.currentTarget.checked })))} />Live fit</label>
           <label class="check"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.currentTarget.checked)} />Snap<Hint id="blueprint.snap" /></label>
           <label class="check"><input type="checkbox" checked={showBuilt} onChange={(e) => setShowBuilt(e.currentTarget.checked)} />Built car</label>
           <button class="btn" data-testid="full-undo" disabled={!canUndo} onClick={() => designStore.undo()} title="Undo the last curve edit (Ctrl+Z)">Undo</button>
@@ -295,7 +396,7 @@ export function BlueprintTab() {
           <DisagreePanel onPick={pickCurve} compact />
           {draw?.stage === 'assign' && <RolePicker view={view} bp={bp} points={draw.pts.length} error={roleMsg} onPick={(id, replace) => assign(id, replace, draw.pts, view)} onCancel={cancelDraw} />}
           {selId && !draw && <RoleBox bp={bp} selId={selId} error={roleMsg} onReassign={reassign} onDelete={() => { designStore.update((d) => deleteCurve(d, selId)); setSel(null); setHl(null); setRoleMsg(''); }} />}
-          <Handle sel={sel} setSel={setSel} onFit={() => bp.live && doFit('bp:live')} />
+          <Handle sel={sel} setSel={setSel} onFit={() => undefined} />
         </>} />}
     </div>
   );
@@ -379,6 +480,7 @@ interface EditorProps { view: ReferenceView; assist: Assist; sel: { id: string; 
 
 function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBuilt, showPackaging, selId, setHl, draw: drawAll, setDraw, onStartDraw, onFinishDraw, onCancelDraw, drawMsg }: EditorProps) {
   const draw = assist.active ? drawAll : null;
+  const stencilPts = useSession((st) => st.stencilPts);
   const bp = useStore(designStore.state, (s) => s.design.body.blueprint)!;
   const svg = useRef<SVGSVGElement>(null);
   const design = useStore(designStore.state, s => s.design);
@@ -386,12 +488,37 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
   const layout = useStore(buildStore, (s) => s.car?.body.layout);
   const bounds = useMemo(() => blueprintBounds(designStore.design), [values, wheels]);
   const surf = useMemo(() => surfaceCurves(designStore.design), [values, wheels, bp.fit, bp.enabled, bp.curves.length]);
+  // The view frames the car and every drawn line with a margin, and takes the aspect ratio of the box so it fills it.
+  const [aspect, setAspect] = useState(1.5);
+  useEffect(() => {
+    const el = svg.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (r.width > 20 && r.height > 20) setAspect(Math.round((r.width / r.height) * 100) / 100); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const extent = useMemo(() => {
+    // outer extent of the drawn handles in this view, quantised to 0.25 m so dragging a handle does not make the view jump
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const c of allCurves(bp)) if (c.view === view) for (const p of c.points) {
+      const x = toPlane(view, p.h) * 1, y = -p.v;
+      x0 = Math.min(x0, x, view !== 'side' ? -x : x); x1 = Math.max(x1, x, view !== 'side' ? -x : x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    const q = (n: number, up: boolean) => (up ? Math.ceil(n / 0.25) : Math.floor(n / 0.25)) * 0.25;
+    return Number.isFinite(x0) ? { x0: q(x0, false), x1: q(x1, true), y0: q(y0, false), y1: q(y1, true) } : null;
+  }, [bp.curves, bp.panelLines, view]);
   const frame = useMemo(() => {
-    const pad = 0.35;
-    if (view === 'side') return { x: bounds.yF - pad, y: -(bounds.zMax + pad), w: bounds.yR - bounds.yF + 2 * pad, h: bounds.zMax + 2 * pad };
-    if (view === 'top') return { x: -bounds.xMax - pad, y: -(bounds.yR + pad), w: 2 * bounds.xMax + 2 * pad, h: bounds.yR - bounds.yF + 2 * pad };
-    return { x: -bounds.xMax - pad, y: -(bounds.zMax + pad), w: 2 * bounds.xMax + 2 * pad, h: bounds.zMax + 2 * pad };
-  }, [view, bounds]);
+    let x0: number, x1: number, y0: number, y1: number;
+    if (view === 'side') { x0 = bounds.yF; x1 = bounds.yR; y0 = -bounds.zMax; y1 = 0; }
+    else if (view === 'top') { x0 = -bounds.xMax; x1 = bounds.xMax; y0 = -bounds.yR; y1 = -bounds.yF; }
+    else { x0 = -bounds.xMax; x1 = bounds.xMax; y0 = -bounds.zMax; y1 = 0; }
+    if (extent) { x0 = Math.min(x0, extent.x0); x1 = Math.max(x1, extent.x1); y0 = Math.min(y0, extent.y0); y1 = Math.max(y1, extent.y1); }
+    const m = 0.08 * Math.max(x1 - x0, (y1 - y0) * aspect);
+    x0 -= m; x1 += m; y0 -= m; y1 += m;
+    let w = x1 - x0, h = y1 - y0;
+    if (w / h < aspect) { const nw = h * aspect; x0 -= (nw - w) / 2; w = nw; } else { const nh = w / aspect; y0 -= (nh - h) / 2; h = nh; }
+    return { x: x0, y: y0, w, h };
+  }, [view, bounds, extent, aspect]);
   const [vb, setVb] = useState<{ view: ReferenceView; x: number; y: number; w: number; h: number } | null>(null);
   const box = vb && vb.view === view ? vb : { view, ...frame };
   const drag = useRef<{ kind: 'handle'; id: string; i: number; last: number } | { kind: 'tangent'; id: string; i: number; sign: 1 | -1; last: number } | { kind: 'pan'; x: number; y: number } | null>(null);
@@ -438,12 +565,20 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
       const cur = d.body.blueprint && allCurves(d.body.blueprint).find((x) => x.id === c.id);
       return cur ? patchCurve(d, moveHandle(cur, i, h, pl.v)) : d;
     }, `bp:drag:${c.id}:${i}`);
-    if (bp.live && commit) onFit(`bp:drag:${c.id}:${i}`, true);
+    if (bp.live !== false && commit) onFit(`bp:drag:${c.id}:${i}`, true);
   };
 
   const down = (e: PointerEvent) => {
     if (!assist.active) { if (drawAll) return; assist.onActivate(view); }
     const q = toSvg(e);
+    const sp = session.get().stencilPts;
+    if (sp && assist.active) {
+      // stencil calibration: two clicks on features of known real distance
+      e.preventDefault();
+      const pl = planeOf(q);
+      session.patch({ stencilPts: sp.length >= 2 ? [{ h: pl.h, v: pl.v }] : [...sp, { h: pl.h, v: pl.v }] });
+      return;
+    }
     if (calib) {
       const r = refs.find((x) => x.id === calib.id);
       if (!r) return;
@@ -505,7 +640,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
       if (Math.hypot(t[0], t[1]) < 0.003) return;
       designStore.update((dd) => { const cur = dd.body.blueprint && allCurves(dd.body.blueprint).find((x) => x.id === d.id); return cur ? patchCurve(dd, setTangent(cur, d.i, t)) : dd; }, `bp:tan:${d.id}:${d.i}`);
       const now = performance.now();
-      if (bp.live && liveOk() && now - d.last > Math.max(60, 2 * fitMs)) { d.last = now; onFit(`bp:tan:${d.id}:${d.i}`, true); }
+      if (bp.live !== false && liveOk() && now - d.last > Math.max(60, 2 * fitMs)) { d.last = now; onFit(`bp:tan:${d.id}:${d.i}`, true); }
       return;
     }
     if (d.kind === 'handle') {
@@ -523,8 +658,8 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
   const up = () => {
     const d = drag.current;
     drag.current = null;
-    if (d?.kind === 'handle') { if (bp.live) onFit(`bp:drag:${d.id}:${d.i}`, false); designStore.endCoalesce(); }
-    if (d?.kind === 'tangent') { if (bp.live) onFit(`bp:tan:${d.id}:${d.i}`, false); designStore.endCoalesce(); }
+    if (d?.kind === 'handle') { dragging.active = false; designStore.endCoalesce(); }
+    if (d?.kind === 'tangent') { dragging.active = false; designStore.endCoalesce(); }
   };
   const wheel = (e: WheelEvent) => {
     e.preventDefault();
@@ -535,12 +670,14 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     drag.current = { kind: 'handle', id, i, last: 0 };
+    dragging.active = true;
     setSel({ id, i });
   };
   const startTangent = (e: PointerEvent, id: string, i: number, sign: 1 | -1) => {
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     drag.current = { kind: 'tangent', id, i, sign, last: 0 };
+    dragging.active = true;
   };
   const addAt = (e: MouseEvent, c: BlueprintCurve) => {
     const pl = planeOf(toSvg(e));
@@ -613,27 +750,34 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
           <path class="bp-draft" d={'M' + draw.pts.map((p) => `${p.h},${-p.v}`).join('L')} />
           {draw.pts.map((p, i) => <circle key={i} cx={p.h} cy={-p.v} r={unit * (i === 0 ? 5 : 3.5)} class={`bp-draft-pt ${i === 0 ? 'first' : ''}`} />)}
         </g>}
+        {stencilPts && assist.active && stencilPts.map((p, i) => <g key={i} pointer-events="none" class="bp-stencil-pt"><circle cx={p.h} cy={-p.v} r={unit * 6} /><text x={p.h + unit * 9} y={-p.v - unit * 7} font-size={unit * 12}>{i + 1}</text></g>)}
         {mark && <circle cx={mark.x} cy={mark.y} r={unit * 6} class="bp-snap-mark" data-testid="snap-mark" />}
       </svg>
       {assist.pick && <p class="muted" role="status" data-testid="blueprint-pick-status">Click inside a closed shape (window, door, lamp, grille): its outline becomes a closed line. Esc cancels.</p>}
       {draw?.stage === 'place' && <p class="muted" role="status" data-testid="blueprint-draw-status">{draw.role ? `Drawing ${roleInfo(draw.role)?.label}. ` : ''}{draw.pts.length} point{draw.pts.length === 1 ? '' : 's'}. {draw.tool === 'arc' ? 'Arc: click the start, a point on the arc, then the end.' : draw.tool === 'line' ? 'Straight line: click two or more points; double-click or Enter finishes.' : 'Click to place points; double-click or Enter to finish.'} Backspace removes the last point, Esc cancels.{drawMsg && <span class="warn-text"> {drawMsg}</span>}</p>}
       <div class="row-actions wrap">
         {!assist.fullscreen && <>
-        <button class={`btn small ${draw?.stage === 'place' ? 'on' : ''}`} data-testid="blueprint-draw-line" aria-pressed={draw?.stage === 'place'} title="Place points over the image or grid, then say what the line is"
+        <button class={`btn small ${draw?.stage === 'place' ? 'on' : ''}`} data-testid="blueprint-draw-line" aria-pressed={draw?.stage === 'place'} title="Place points over the stencil or grid, then say what the line is"
           onClick={() => { if (draw) onCancelDraw(); else { assist.onActivate(view); onStartDraw(); } }}>{draw?.stage === 'place' ? 'Cancel drawing' : 'Draw line'}<Hint id="blueprint.draw" /></button>
         {draw?.stage === 'place' && <button class="btn small" data-testid="blueprint-draw-finish" disabled={draw.pts.length < (draw.tool === 'line' ? 2 : 3)} onClick={() => onFinishDraw()}>Finish line</button>}
-        <ToolButtons draw={draw} tangents={assist.tangents} markers={assist.markers} onTool={(t) => { if (draw?.tool === t) onCancelDraw(); else { assist.onActivate(view); onStartDraw(t); } }} setTangents={assist.setTangents} setMarkers={assist.setMarkers} />
-        <button class={`btn small ${assist.pick && assist.active ? 'on' : ''}`} data-testid="blueprint-click-inside" aria-pressed={assist.pick} disabled={!ref0} title="Click inside a closed shape in the image to get its outline" onClick={() => { assist.onActivate(view); assist.setPick(!assist.pick); }}>Click inside<Hint id="blueprint.clickInside" /></button>
         </>}
-        <button class="btn small" data-testid="blueprint-trace-view" disabled={!ref0} title="Trace this view's outline from its image" onClick={() => assist.traceView(view)}>Trace this view</button>
         <button class="btn small" onClick={() => setVb(null)}>Reset view</button>
-        {ref0 && <button class={`btn small ${calib ? 'on' : ''}`} data-testid="blueprint-calibrate" title={view === 'front' || view === 'rear' ? 'Click the left then the right wheel centre in the image: sets scale and height from the track' : 'Click the front then the rear wheel centre in the image: sets scale and height from the wheelbase'} onClick={() => setCalib(calib ? null : { id: ref0.id, pts: [] })}>{calib ? `Click wheel centre ${calib.pts.length + 1} of 2… (cancel)` : view === 'front' || view === 'rear' ? 'Calibrate by track' : 'Calibrate by wheelbase'}<Hint id="reference.axisCalibration" /></button>}
-        {view === 'top' && ref0 && (() => {
-          const side = refs.find((r) => r.view === 'side' && (r.dimensions?.length ?? 0) > 0);
-          return side && !side.flipX ? <button class="btn small" data-testid="blueprint-match-side" title="Use the calibrated Side picture's scale and length position for this Top picture (same drawing set, front at the bottom)"
-            onClick={() => { const k = referenceScales(side).x; designStore.update((d) => updateReference(d, ref0.id, { scaleX: k, scaleY: k, flipX: false, flipY: false, offset: [0, side.offset[0]] })); notify('Top picture scaled and placed to match the Side picture.'); }}>Match scale to Side<Hint id="blueprint.matchSide" /></button> : null;
-        })()}
-        {!images.length && <span class="muted">No {view} image: load one with Reference images.</span>}
+        <details class="bp-more bp-tools" data-testid="blueprint-draw-tools">
+          <summary>Drawing tools</summary>
+          <div class="row-actions wrap">
+            {!assist.fullscreen && <>
+            <ToolButtons draw={draw} tangents={assist.tangents} markers={assist.markers} onTool={(t) => { if (draw?.tool === t) onCancelDraw(); else { assist.onActivate(view); onStartDraw(t); } }} setTangents={assist.setTangents} setMarkers={assist.setMarkers} />
+            <button class={`btn small ${assist.pick && assist.active ? 'on' : ''}`} data-testid="blueprint-click-inside" aria-pressed={assist.pick} disabled={!ref0} title="Click inside a closed shape in the image to get its outline" onClick={() => { assist.onActivate(view); assist.setPick(!assist.pick); }}>Click inside<Hint id="blueprint.clickInside" /></button>
+            </>}
+            <button class="btn small" data-testid="blueprint-trace-view" disabled={!ref0} title="Trace this view's outline from its image" onClick={() => assist.traceView(view)}>Trace this view</button>
+            {ref0 && <button class={`btn small ${calib ? 'on' : ''}`} data-testid="blueprint-calibrate" title={view === 'front' || view === 'rear' ? 'Click the left then the right wheel centre in the image: sets scale and height from the track' : 'Click the front then the rear wheel centre in the image: sets scale and height from the wheelbase'} onClick={() => setCalib(calib ? null : { id: ref0.id, pts: [] })}>{calib ? `Click wheel centre ${calib.pts.length + 1} of 2… (cancel)` : view === 'front' || view === 'rear' ? 'Calibrate by track' : 'Calibrate by wheelbase'}<Hint id="reference.axisCalibration" /></button>}
+            {view === 'top' && ref0 && (() => {
+              const side = refs.find((r) => r.view === 'side' && (r.dimensions?.length ?? 0) > 0);
+              return side && !side.flipX ? <button class="btn small" data-testid="blueprint-match-side" title="Use the calibrated Side picture's scale and length position for this Top picture (same drawing set, front at the bottom)"
+                onClick={() => { const k = referenceScales(side).x; designStore.update((d) => updateReference(d, ref0.id, { scaleX: k, scaleY: k, flipX: false, flipY: false, offset: [0, side.offset[0]] })); notify('Top picture scaled and placed to match the Side picture.'); }}>Match scale to Side<Hint id="blueprint.matchSide" /></button> : null;
+            })()}
+          </div>
+        </details>
       </div>
     </div>
   );

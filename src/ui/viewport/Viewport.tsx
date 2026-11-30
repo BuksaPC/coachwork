@@ -14,6 +14,9 @@ import { ReferencePanel } from '../components/ReferencePanel';
 import { updateReference } from '../reference/reference';
 import { PhotoPanel } from './PhotoPanel';
 import { PHOTO_DEFAULTS, type PhotoSettings } from './photo';
+import { BlueprintViewerDraw } from './BlueprintViewerDraw';
+import { useSession } from '../state/blueprint-session';
+import { useBlankBuild } from '../state/blueprint-blank';
 
 const VIEWS = [
   ['front34', '3/4'],
@@ -30,6 +33,8 @@ export function Viewport() {
   const car = useStore(buildStore, (s) => s.car);
   const st = useStore(ui);
   const design = useStore(designStore.state, (s) => s.design);
+  const viewerDraw = useSession((s) => s.viewerDraw);
+  const blank = useBlankBuild();
   const [photo, setPhoto] = useState<PhotoSettings | null>(null);
   const [photoStatus, setPhotoStatus] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -153,6 +158,8 @@ export function Viewport() {
     sc.current?.setReferences(design.references ?? [], st.referenceMatchOnly);
   }, [design.references, st.referenceMatchOnly]);
 
+  useEffect(() => { sc.current?.setBlankBuild(blank); }, [blank, car]);
+
   useEffect(() => {
     sc.current?.setOrthographic(st.ortho);
   }, [st.ortho]);
@@ -262,6 +269,7 @@ export function Viewport() {
         <button type="button" onClick={enterPhoto} title="Photo mode: hide the editor and render a PNG">Photo</button>
       </div>
       {st.referenceOpen && <ReferencePanel />}
+      {st.tab === 'blueprint' && viewerDraw && <BlueprintViewerDraw scene={sc.current} host={host} />}
       {st.tab === 'sculpt' && st.sculptMode === 'brush' && <div class="vp-hint">Drag on the body to sculpt (Alt inverts). Orbit with the right mouse button, or drag empty space.</div>}
       {st.tab === 'sculpt' && st.sculptMode === 'cage' && (
         <div class="vp-hint">Click or shift-click points, drag a box on empty space to select. Drag a point to move it in the view plane; press X, Y or Z to lock an axis{st.axis ? ` (locked: ${st.axis.toUpperCase()})` : ''}. Right-drag orbits.</div>

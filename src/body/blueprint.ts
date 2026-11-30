@@ -629,7 +629,7 @@ export function normalizeBlueprint(input: unknown): BodyBlueprint | undefined {
     !!c && typeof c.id === 'string' && !!curveDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
   ).map((c) => ({ ...c, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}), ...tOf(p) })) }));
   const f = b.fit;
-  const fit = f && Array.isArray(f.offsets) && f.offsets.length === NS * KH * 3 && f.offsets.every(fin) ? { offsets: f.offsets, strength: fin(f.strength) ? Math.min(1, Math.max(0, f.strength)) : 1 } : undefined;
+  const fit = f && Array.isArray(f.offsets) && f.offsets.length === NS * KH * 3 && f.offsets.every(fin) ? { offsets: f.offsets, strength: fin(f.strength) ? Math.min(1, Math.max(0, f.strength)) : 1, ...(typeof f.sig === 'string' ? { sig: f.sig } : {}) } : undefined;
   const panelLines: BlueprintCurve[] = rawLines.filter((c): c is BlueprintCurve =>
     !!c && typeof c.id === 'string' && !!panelLineDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
   ).map((c) => ({ id: c.id, view: panelLineDef(c.id)!.view, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}), ...tOf(p) })), ...(c.visible === false ? { visible: false } : {}) }));

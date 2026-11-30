@@ -279,6 +279,8 @@ export interface BlueprintFit {
   offsets: number[];
   /** 0..1 share of the solved offsets applied (reduced when the fit would fold the surface). */
   strength: number;
+  /** Signature of the curves this fit was solved for (blueprint-ops curveSig): a fit whose curves have since changed is stale. */
+  sig?: string;
 }
 
 export interface BodyBlueprint {
@@ -288,7 +290,7 @@ export interface BodyBlueprint {
   enabled: boolean;
   curves: BlueprintCurve[];
   fit?: BlueprintFit;
-  /** Refit while handles are dragged. */
+  /** Refit automatically after every curve edit (default on; false = only the Fit button refits). */
   live?: boolean;
   /** Sub-cage detail layer (matches small traced detail, can add dents). Off by default: the Blueprint fit gives a clean base body. */
   detail?: boolean;

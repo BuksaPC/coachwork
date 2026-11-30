@@ -362,12 +362,31 @@ export class SceneController {
       this.surfaceDiagnostic.uniforms.curvatureView.value = this.opts.surfaceView === 'curvature';
       this.surfaceDiagnostic.wireframe = this.opts.wireframe;
       mesh.material = diagnostic ? this.surfaceDiagnostic : material;
-      mesh.visible = this.isVisible(part) && !(this.blendedFor && instanceOfMesh(this.car.design.fixtures, mesh.name)?.id === this.blendedFor.id);
+      mesh.visible = this.isVisible(part) && this.blankOk(mesh) && !(this.blendedFor && instanceOfMesh(this.car.design.fixtures, mesh.name)?.id === this.blendedFor.id);
     }
     this.updateOverlay();
   }
 
+  private blankMode: 'off' | 'wheels' | 'body' = 'off';
+  /**
+   * While a blank body is being fitted from a few lines, only its outer skin shows: the inner frames, door shuts, engine-bay
+   * liners and underbody sit just under the skin and poke through (dark scribbles, grey wedges) wherever a partial fit is not yet smooth.
+   */
+  private blankOk(mesh: THREE.Mesh): boolean {
+    if (this.blankMode === 'off') return true;
+    if (mesh.name.startsWith('fx_')) return false;
+    const mat = String(mesh.userData.material);
+    return !/^(wheel_|hub_)/.test(String(mesh.userData.part)) ? (mat === 'paint' || mat === 'glass') && !/underbody|inner/.test(mesh.name) : true;
+  }
+  /** Blank guided build: only the wheels (and the body shell once it can be fitted) show; everything else stays hidden. */
+  setBlankBuild(mode: 'off' | 'wheels' | 'body') {
+    if (mode === this.blankMode) return;
+    this.blankMode = mode;
+    this.refreshMaterials();
+  }
+
   private isVisible(part: string): boolean {
+    if (this.blankMode !== 'off') return /^(wheel_|hub_)/.test(part) ? this.opts.wheels : this.blankMode === 'body' && SHELL.test(part);
     if (this.morphPreview && /^(body|hood|trunk|roof|glass|door_|bumper_|fender_)/.test(part)) return false;
     if (this.opts.engineView) return part === 'engine';
     if (!this.opts.wheels && /^(wheel_|hub_)/.test(part)) return false;
@@ -628,7 +647,7 @@ export class SceneController {
   private clearBlended() {
     this.disposeGroup(this.blended);
     this.blendedFor = null;
-    for (const mesh of this.meshes.values()) if (mesh.name.startsWith('fx_')) mesh.visible = this.isVisible(String(mesh.userData.part));
+    for (const mesh of this.meshes.values()) if (mesh.name.startsWith('fx_')) mesh.visible = this.blankMode === 'off' && this.isVisible(String(mesh.userData.part));
   }
 
   /** Replaces the rigid drag preview of fixture `id` with its blended shape (built when the preview matrix was `builtAt`). */
@@ -763,6 +782,11 @@ export class SceneController {
     const dist = size * 1.75 * (Math.tan(THREE.MathUtils.degToRad(32 / 2)) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     const dirs: Record<string, [number, number, number]> = {
       front34: [0.72, -0.85, 0.42],
+      // exactly axis-aligned views for drawing blueprint lines over the car (blueprint-v2)
+      'bp-side': [1, 0, 0],
+      'bp-front': [0, -1, 0],
+      'bp-rear': [0, 1, 0],
+      'bp-top': [0, -0.001, 1],
       side: [1, 0, 0.12],
       front: [0, -1, 0.14],
       rear: [0, 1, 0.14],
@@ -941,6 +965,28 @@ export class SceneController {
     const plane = new THREE.Plane(new THREE.Vector3().crossVectors(R, U), 0);
     const hit = this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
     return hit ? [hit.dot(R), hit.dot(U)] : null;
+  }
+
+  /** Plane point (view-plane h, v) under a pointer for a blueprint view (the plane through the car's centre); null if parallel. */
+  viewPlanePoint(view: ReferenceImage['view'], clientX: number, clientY: number): [number, number] | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const ax = VIEW_AXES[view], R = new THREE.Vector3(...ax.right), U = new THREE.Vector3(...ax.up);
+    const hit = this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3().crossVectors(R, U), 0), new THREE.Vector3());
+    return hit ? [hit.dot(R), hit.dot(U)] : null;
+  }
+
+  /** Screen position (pixels inside the canvas) of a blueprint-view plane point, plus a key that changes when the camera moves. */
+  projectPlane(view: ReferenceImage['view'], h: number, v: number): { x: number; y: number } {
+    const ax = VIEW_AXES[view], p = new THREE.Vector3(...ax.right).multiplyScalar(h).addScaledVector(new THREE.Vector3(...ax.up), v);
+    p.project(this.camera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return { x: (p.x + 1) / 2 * rect.width, y: (1 - p.y) / 2 * rect.height };
+  }
+  cameraKey(): string {
+    const e = this.camera.matrixWorld.elements, r = this.renderer.domElement;
+    return `${e[12].toFixed(4)},${e[13].toFixed(4)},${e[14].toFixed(4)},${e[0].toFixed(5)},${e[5].toFixed(5)},${this.camera.fov.toFixed(3)},${r.clientWidth},${r.clientHeight}`;
   }
 
   frame() {

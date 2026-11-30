@@ -18,6 +18,7 @@ import { newCar, removeFixture, removeHole, setPanelRemoved } from './state/desi
 import { useStore } from './state/store';
 import { Viewport } from './viewport/Viewport';
 import './styles.css';
+import { hiddenInBlank, useBlankBuild } from './state/blueprint-blank';
 
 const TAB_VIEW: Record<TabId, () => preact.JSX.Element> = {
   body: BodyTab,
@@ -138,14 +139,15 @@ function StatusBar() {
   const b = useStore(buildStore);
   const dirty = useStore(designStore.state, (s) => s.dirty);
   const [open, setOpen] = useState(false);
-  const warnings = b.car?.warnings ?? [];
+  const blank = useBlankBuild() !== 'off';
+  const warnings = (b.car?.warnings ?? []).filter((w) => !(blank && hiddenInBlank(w)));
   return (
     <footer class="statusbar" data-build-count={b.count}>
       <button class={`warn-btn ${warnings.length ? 'has' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} data-testid="warnings-btn">
         {warnings.length} warning{warnings.length === 1 ? '' : 's'}
       </button>
       {open && <WarningsList warnings={warnings} onNavigate={() => setOpen(false)} />}
-      <EngineFitNotice compact />
+      {!blank && <EngineFitNotice compact />}
       <span class="mono" data-testid="build-time">{b.building ? 'building…' : b.car ? `built in ${b.ms.toFixed(0)} ms` : 'starting…'}</span>
       <span class="mono dim">{b.car ? `${Math.round(b.car.triangles).toLocaleString()} tris` : ''}</span>
       <span class="spacer" />
