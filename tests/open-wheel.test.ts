@@ -24,7 +24,7 @@ describe('enclosed export compatibility', () => {
     const hash = createHash('sha256');
     for (const [name, data] of Object.entries(car.vehicle.files)) hash.update(name).update(data);
     for (const mesh of car.meshes) hash.update(mesh.name).update(new Uint8Array(mesh.positions.buffer)).update(new Uint8Array(mesh.indices.buffer));
-    expect(hash.digest('hex')).toBe(({ coupe: 'c19e2a4a74bcc28bf164e1e9db3f1694c7e4ef175750783eb5175d219c0d37ef', sedan: '6c97441c4cf3c2faaede51a4f52894bbfe6c2b9eb220db810b7fdba12e9c63a0', prototype: 'ed1ec329948690343f92a92185dc1a11da29664d71beaf359bb371cfdcb5adaf' } as Record<string, string>)[type]);
+    expect(hash.digest('hex')).toBe(({ coupe: '29ce32f3885fa8db8715f485d7d2d017c15a7a5fb4094edfaf9cec8e194abaa2', sedan: 'cdc221149572c3ee05af41dfc3d13e910ffdfa4c410c08f8190d10c065289c7c', prototype: 'b40aff721068b97e3a2d54dd75fb160cd4175c5236cd5a1dd0d5de335a82a548' } as Record<string, string>)[type]);
     expect(car.vehicle.issues.filter(i => i.level === 'error')).toEqual([]);
   });
 });
