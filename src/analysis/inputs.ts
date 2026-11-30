@@ -154,7 +154,7 @@ export function inputFromCar(car: CarLike): VehicleInput {
     driveEfficiency: driveline.gearEff.reduce((a, b) => a + b, 0) / Math.max(1, driveline.gearEff.length),
     shiftTime: driveline.shiftTime,
     driveline,
-    ...(axleHybrid ? { axleMotor: { curve: axleHybrid.motorTorqueCurve, maxRpm: axleHybrid.motorMaxRpm, ratio: fd, efficiency: 0.92 } } : {}),
+    ...(axleHybrid ? { axleMotor: { curve: axleHybrid.assistTorqueCurve ?? axleHybrid.motorTorqueCurve, maxRpm: axleHybrid.motorMaxRpm, ratio: fd, efficiency: 0.92 } } : {}),
     electric: !!spec.electric,
     launchRpm: Math.min(spec.redlineRPM * 0.8, Math.max(spec.idleRPM * 1.5, peakRpm * 1.05)),
     brakeBias: eb.bias,

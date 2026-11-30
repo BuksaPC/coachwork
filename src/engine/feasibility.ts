@@ -2,6 +2,7 @@
 import type { EngineSpec } from '../core/contracts';
 import type { ParamValue } from '../core/params';
 import { resolveCfg } from './config';
+import { PACK_CURRENT_BAD_A, PACK_CURRENT_WARN_A } from './electric';
 
 export interface FeasibilityItem {
   level: 'bad' | 'warn';
@@ -23,10 +24,17 @@ export function engineFeasibility(spec: EngineSpec, values: Record<string, Param
   const out: FeasibilityItem[] = [];
   const seen = new Set<string>();
   const add = (i: FeasibilityItem) => { if (!seen.has(i.label)) { seen.add(i.label); out.push(i); } };
+  const packCurrent = (amps: number | undefined, section: string) => {
+    if (!amps || amps <= PACK_CURRENT_WARN_A) return;
+    const bad = amps > PACK_CURRENT_BAD_A;
+    add({ level: bad ? 'bad' : 'warn', label: `Pack current ${Math.round(amps)} A at full power`, detail: bad ? 'Beyond what one pack, inverter and cabling can carry.' : 'High-current packs need heavy busbars and inverters.', fix: 'Raise the pack voltage or lower the motor power.', section });
+  };
   if (spec.electric) {
     for (const w of spec.warnings) add({ level: 'warn', label: w, section: 'motor' });
+    packCurrent(spec.electric.peakCurrentA, 'battery');
     return out;
   }
+  packCurrent(spec.hybrid?.peakCurrentA, 'hybrid');
   let cfg: ReturnType<typeof resolveCfg> | undefined;
   try { cfg = resolveCfg(values); } catch { /* spec warnings below still apply */ }
   const f = spec.failure;
@@ -48,12 +56,17 @@ export function engineFeasibility(spec: EngineSpec, values: Record<string, Param
     else if (bs < 0.72 || bs > 1.38) add({ level: 'warn', label: `Bore/stroke ratio ${bs.toFixed(2)} is unusual`, detail: bs < 1 ? 'Very long stroke: high piston speed and a heavy crank.' : 'Very oversquare: poor chamber shape and a huge, heavy bore.', section: 'size' });
     const boostBar = Math.max(spec.turbo?.maxBoostBar ?? 0, spec.supercharger?.maxBoostBar ?? 0);
     const gas = !cfg.fuel.diesel && !['e85', 'methanol'].includes(String(values['fuel.type']));
-    if (boostBar > 0.2 && gas) {
+    // The model's own knock result decides when it is available: no retard anywhere in the rev range means the charge is not knocking.
+    const retard = spec.debug ? Math.max(0, ...spec.debug.filter((p) => p.rpm <= spec.redlineRPM).map((p) => p.sparkRetardDeg)) : undefined;
+    if (boostBar > 0.2 && gas && !(retard !== undefined && retard < 1)) {
       const dyn = cfg.cr * (1 + boostBar);
-      const high = ['gas100', 'race110'].includes(String(values['fuel.type']));
-      const warnAt = high ? 24 : 21, badAt = high ? 30 : 26;
-      if (dyn > badAt) add({ level: 'bad', label: `Detonation risk: ${cfg.cr.toFixed(1)}:1 compression with ${boostBar.toFixed(2)} bar boost`, detail: `Effective ${dyn.toFixed(0)}:1 is far beyond what pump fuel tolerates.`, fix: 'Lower compression or boost, use higher-octane fuel, E85 or water-methanol, and an intercooler.', section: 'fuel' });
-      else if (dyn > warnAt) add({ level: 'warn', label: `Detonation margin is thin: ${cfg.cr.toFixed(1)}:1 compression with ${boostBar.toFixed(2)} bar boost`, fix: 'Lower compression or boost, or add octane, an intercooler or water-methanol.', section: 'fuel' });
+      // Octane scales the tolerable effective compression: pump 95 RON 21:1 / 26:1, 100 RON and above 24:1 / 30:1, CNG-class 120 RON 27:1 / 34:1.
+      const k = Math.min(1, Math.max(0, (cfg.fuel.ron - 95) / 5)), k2 = Math.min(1, Math.max(0, (cfg.fuel.ron - 100) / 20));
+      const warnAt = 21 + 3 * k + 3 * k2, badAt = 26 + 4 * k + 4 * k2;
+      const aids = [...(cfg.fuel.ron < 100 ? ['higher-octane fuel'] : []), ...(cfg.fuel.ron < 105 ? ['E85'] : []), ...(cfg.x.waterMeth ? [] : ['water-methanol']), ...(cfg.ic === 'none' ? ['an intercooler'] : [])];
+      const fix = `Lower compression or boost${aids.length ? `, or add ${aids.join(', ').replace(/, ([^,]*)$/, ' or $1')}` : ''}.`;
+      if (dyn > badAt) add({ level: 'bad', label: `Detonation risk: ${cfg.cr.toFixed(1)}:1 compression with ${boostBar.toFixed(2)} bar boost`, detail: `Effective ${dyn.toFixed(0)}:1 is far beyond what ${cfg.fuel.ron >= 100 ? 'this' : 'pump'} fuel tolerates.`, fix, section: 'fuel' });
+      else if (dyn > warnAt) add({ level: 'warn', label: `Detonation margin is thin: ${cfg.cr.toFixed(1)}:1 compression with ${boostBar.toFixed(2)} bar boost`, fix, section: 'fuel' });
     }
   }
   const t = spec.turbo;

@@ -85,7 +85,17 @@ function fuelPowerW(spec: EngineSpec, rpm: number, brakeW: number, pMaxW: number
 
 interface Run { fuelJ: number; electricJ: number; metres: number; seconds: number; rpmSum: number; moving: number; maxV: number }
 
-function runCycle(v: VehicleInput, spec: EngineSpec, cycle: Cycle, o: EconomyOptions): Run {
+/** Hybrid energy model constants. */
+const MOTOR_EFF = 0.9; // motor + inverter, one way
+const BATTERY_EFF = 0.96; // battery and cabling, one way
+/** Engine-to-battery chain when the engine must recharge a charge-sustaining pack: brake efficiency at a good point times generator efficiency. */
+const GEN_CHAIN_EFF: Record<string, number> = { assist: 0.24 * 0.92, balanced: 0.27 * 0.92, charge: 0.28 * 0.92, ev: 0.31 * 0.92 }; // by how deliberately each strategy picks the engine's recharge points
+/** Share of the pack the charge-sustaining controller may swing. */
+const CS_SWING = { mild: 0.15, full: 0.3, plugin: 0.3 } as const;
+/** Typical daily distance for the utility factor: UF = 1 - exp(-electric range / this). */
+const UF_SCALE_KM = 60;
+
+function runCycle(v: VehicleInput, spec: EngineSpec, cycle: Cycle, o: EconomyOptions, mode: 'cs' | 'cd' = 'cs'): Run {
   const dl = v.driveline!;
   const ev = !!spec.electric;
   const r = v.drive === 'FWD' ? v.front.tyreRadius : v.rear.tyreRadius;
@@ -95,7 +105,17 @@ function runCycle(v: VehicleInput, spec: EngineSpec, cycle: Cycle, o: EconomyOpt
   const nUp = v.idleRpm + 0.2 * span;
   const run: Run = { fuelJ: 0, electricJ: 0, metres: 0, seconds: 0, rpmSum: 0, moving: 0, maxV: 0 };
   const hyb = spec.hybrid;
-  let recovered = 0;
+  // Hybrid energy: the pack energy (J) moves with assist, electric driving and regen. Charge-sustaining runs start mid-window and the
+  // net swing is bought back (or credited) with engine fuel; charge-depleting runs (plug-in) start full and spend the electricity.
+  const hCap = hyb ? hyb.batteryKWh * 3.6e6 * (mode === 'cd' ? 0.82 : CS_SWING[hyb.kind]) : 0;
+  const hStart = mode === 'cd' ? hCap : hCap / 2;
+  let batt = hStart;
+  const motorW = hyb ? hyb.motorKw * 1000 : 0;
+  const assist = hyb?.assistScale ?? 1;
+  const evShare = hyb?.evShare ?? 0;
+  const strategy = hyb?.strategy ?? 'balanced';
+  // Power the engine may be switched off for: scales with the strategy's EV share, all of the motor in charge-depleting mode.
+  const evMaxW = !hyb ? 0 : mode === 'cd' ? motorW * 0.8 : Math.min(motorW * 0.8 * assist, 70000 * evShare / 0.4);
   let gear = 0;
   const sp = cycle.speed;
   for (let t = 0; t < sp.length; t++) {
@@ -137,33 +157,82 @@ function runCycle(v: VehicleInput, spec: EngineSpec, cycle: Cycle, o: EconomyOpt
       }
       continue;
     }
+    const pMax = interp(v.torqueCurve, rpm) * rpm * RPM2RAD;
+    const pMaxIce = interp(spec.torqueCurve, rpm) * rpm * RPM2RAD;
+    const engineW = vel > 0.3 ? wheelW / eff : 0;
+    if (hyb) {
+      // engine off at a standstill (start-stop / hybrid), on a long overrun and while the battery drives
+      if (vel <= 0.3) continue;
+      if (wheelW < 0) {
+        const gain = Math.min(-wheelW * eff, motorW * hyb.regen) * MOTOR_EFF * BATTERY_EFF;
+        batt = Math.min(hCap, batt + gain);
+        continue;
+      }
+      const floor = mode === 'cd' ? 0 : 0.12 * hCap;
+      if (evMaxW > 0 && engineW <= evMaxW && batt > floor + engineW / (MOTOR_EFF * BATTERY_EFF)) {
+        batt -= engineW / (MOTOR_EFF * BATTERY_EFF);
+        continue;
+      }
+      let onW = engineW;
+      // motor assist where the engine is working hard (above ~half load), limited by the strategy's assist and the pack
+      if (assist > 0 && pMaxIce > 0 && onW > 0.5 * pMaxIce && batt > floor) {
+        const pm = Math.min(motorW * assist, 0.15 * onW, batt - floor);
+        batt -= pm / (MOTOR_EFF * BATTERY_EFF);
+        onW -= pm;
+      }
+      // charge-sustaining controller loads the engine towards a better operating point while the pack has room
+      if (strategy === 'charge' && mode === 'cs' && batt < 0.9 * hCap) {
+        const chargeW = Math.max(0, Math.min(0.3 * pMaxIce - onW, motorW * 0.5, 12000));
+        batt = Math.min(hCap, batt + chargeW * MOTOR_EFF * BATTERY_EFF);
+        onW += chargeW;
+      }
+      run.rpmSum += rpm;
+      run.moving += 1;
+      run.fuelJ += fuelPowerW(spec, rpm, onW + ACCESSORY_W, pMaxIce, false);
+      continue;
+    }
     run.rpmSum += vel > 0.3 ? rpm : 0;
     run.moving += vel > 0.3 ? 1 : 0;
-    const pMax = interp(v.torqueCurve, rpm) * rpm * RPM2RAD;
-    const engineW = vel > 0.3 ? wheelW / eff : 0;
     if (wheelW < 0 && vel > 0.3) {
-      // overrun: fuel cut above 1100 rpm, regen in a hybrid, otherwise brakes
-      if (hyb) recovered += -wheelW * eff * hyb.regen * 0.7;
+      // overrun: fuel cut above 1100 rpm, otherwise idle fuel
       run.fuelJ += rpm < 1100 ? fuelPowerW(spec, rpm, ACCESSORY_W, pMax, false) : 0;
     } else {
       run.fuelJ += fuelPowerW(spec, rpm, engineW + ACCESSORY_W, pMax, false);
     }
   }
-  if (recovered > 0) run.fuelJ = Math.max(0.5 * run.fuelJ, run.fuelJ - recovered / 0.33);
-  // engine-off at standstill / low load and load shifting (charge-sustaining mode), on top of the regen above: ~12 % full/plug-in, ~4 % mild
-  if (hyb) run.fuelJ *= hyb.kind === 'mild' ? 0.96 : 0.88;
+  if (hyb) {
+    const swing = hStart - batt; // positive = pack energy spent
+    const GEN = GEN_CHAIN_EFF[strategy] ?? GEN_CHAIN_EFF.balanced;
+    if (mode === 'cd') run.electricJ = Math.max(0, swing);
+    else if (swing > 0) run.fuelJ += swing / GEN; // the engine must put back what the cycle took
+    else run.fuelJ = Math.max(0.85 * run.fuelJ, run.fuelJ + swing / GEN); // surplus regen/charge credited, capped
+  }
   return run;
 }
 
 export function simulateEconomy(v: VehicleInput, spec: EngineSpec, o: EconomyOptions): Economy {
   const ev = !!spec.electric;
   const f = fuelOf(spec.fuel);
+  const hyb = spec.hybrid;
+  const plugin = hyb?.kind === 'plugin';
+  // Plug-in: share of distance driven charge-depleting (SAE-style utility factor from the electric range), blended with charge-sustaining.
+  // Charge-sustaining strategy keeps the battery for later: half the distance is driven depleting.
+  const uf = plugin ? (1 - Math.exp(-Math.max(0, hyb!.evRangeKm) / UF_SCALE_KM)) * (hyb!.strategy === 'charge' ? 0.5 : 1) : 0;
+  const csL: number[] = [];
   const one = (c: Cycle): CycleResult => {
     const r = runCycle(v, spec, c, o);
     const km = r.metres / 1000;
     const fuelFactor = c.coldStart ? COLD_START : 1;
-    const l100 = ev ? 0 : (r.fuelJ * fuelFactor) / (f.lhv * 1e6) / f.density / km * 100;
-    const kwh100 = ev ? r.electricJ / 3.6e6 / CHARGE_EFF / km * 100 : 0;
+    const lCs = ev ? 0 : (r.fuelJ * fuelFactor) / (f.lhv * 1e6) / f.density / km * 100;
+    let l100 = lCs;
+    csL.push(lCs);
+    let kwh100 = ev ? r.electricJ / 3.6e6 / CHARGE_EFF / km * 100 : 0;
+    if (plugin) {
+      const d = runCycle(v, spec, c, o, 'cd');
+      const lCd = (d.fuelJ * fuelFactor) / (f.lhv * 1e6) / f.density / km * 100;
+      l100 = uf * lCd + (1 - uf) * lCs;
+      kwh100 = uf * (d.electricJ / 3.6e6 / CHARGE_EFF / km * 100);
+    }
     return { id: c.id, label: c.label, distanceKm: km, avgKmh: (km / r.seconds) * 3600, maxKmh: r.maxV * 3.6, l100, kwh100, avgRpm: r.moving ? r.rpmSum / r.moving : 0 };
   };
   const w = one(wltp()), h = one(highway());
@@ -171,9 +240,11 @@ export function simulateEconomy(v: VehicleInput, spec: EngineSpec, o: EconomyOpt
   const kwh100 = (w.kwh100 + h.kwh100) / 2;
   const co2 = ev ? 0 : l100 * f.co2PerL * 10;
   const usable = ev ? spec.electric!.batteryKWh * 0.95 : 0;
-  const rangeKm = ev ? (usable / Math.max(0.1, kwh100 * CHARGE_EFF)) * 100 : (o.tankL / Math.max(0.1, l100)) * 100;
+  // A plug-in's range is the charge-sustaining tank range plus its electric range
+  const csL100 = csL.reduce((x, y) => x + y, 0) / Math.max(1, csL.length);
+  const rangeKm = ev ? (usable / Math.max(0.1, kwh100 * CHARGE_EFF)) * 100 : (o.tankL / Math.max(0.1, plugin ? csL100 : l100)) * 100 + (plugin ? hyb!.evRangeKm : 0);
   return {
     electric: ev, fuel: spec.fuel, wltp: w, highway: h, l100, mpg: l100 > 0 ? 235.215 / l100 : 0, kwh100, co2,
-    co2Lifecycle: ev ? (kwh100 * GRID_G_PER_KWH) / 100 : co2, rangeKm
+    co2Lifecycle: ev || plugin ? co2 + (kwh100 * GRID_G_PER_KWH) / 100 : co2, rangeKm
   };
 }

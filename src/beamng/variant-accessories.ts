@@ -14,20 +14,27 @@ export function buildVariantAccessories(ctx: BuildCtx, active: EngineSpec, meshe
   const tank = representative ? buildFuelTank(ctx, representative) : null;
   const nodes = [...ctx.nodes].filter(([id]) => !before.has(id));
   const tankFor = new Map<string, Part>();
+  // Alternative fuels share a native energy type but not the capacity scale, so a tank is keyed by both.
+  const tankKey = (spec: EngineSpec) => { const f = energyType(spec.fuel); return f.capacityScale === 1 ? f.type : `${f.type}_${Math.round(f.capacityScale * 100)}`; };
   if (tank && representative) {
-    tankFor.set(energyType(representative.fuel).type, tank.part);
+    tankFor.set(tankKey(representative), tank.part);
     for (const spec of ctx.engines.filter(s => !s.electric)) {
-      const type = energyType(spec.fuel).type;
-      if (tankFor.has(type)) continue;
-      const alt = new Part(`${vid}_fueltank_${type}`, `${vid}_fueltank`, { name: `Fuel Tank (${type})`, authors: ctx.design.meta.author || 'Coachwork', value: 300 });
+      const key = tankKey(spec);
+      if (tankFor.has(key)) continue;
+      const fuel = energyType(spec.fuel);
+      const litres = ctx.chassis['fuel.tankLitres'] as number;
+      const alt = new Part(`${vid}_fueltank_${key}`, `${vid}_fueltank`, { name: `Fuel Tank (${fuel.label})`, authors: ctx.design.meta.author || 'Coachwork', value: 300 });
       Object.assign(alt.data, JSON.parse(JSON.stringify(tank.part.data)), { information: alt.data.information, slotType: `${vid}_fueltank` });
-      (alt.data.mainTank as Props).energyType = type;
+      const mt = alt.data.mainTank as Props;
+      mt.energyType = fuel.type;
+      mt.fuelCapacity = Math.round(litres * fuel.capacityScale * 1000) / 1000;
+      mt.startingFuelCapacity = `$=${Math.round(fuel.capacityScale * 1000) / 1000}*$fuel`;
       alt.nodes.push(...tank.part.nodes);
       alt.beams.push(...tank.part.beams);
-      tankFor.set(type, alt);
+      tankFor.set(key, alt);
     }
   }
-  const partsFor = (spec: EngineSpec): Part[] => spec.electric || !trans ? [] : [trans.part, tankFor.get(energyType(spec.fuel).type)!];
+  const partsFor = (spec: EngineSpec): Part[] => spec.electric || !trans ? [] : [trans.part, tankFor.get(tankKey(spec))!];
   const select = (spec: EngineSpec) => {
     for (const [id, node] of nodes) {
       if (spec.electric) ctx.nodes.delete(id);
@@ -43,7 +50,7 @@ export function buildVariantAccessories(ctx: BuildCtx, active: EngineSpec, meshe
     parts: [...(trans ? [trans.part] : []), ...tankFor.values()],
     slotsFor: (spec: EngineSpec): unknown[][] => spec.electric || !trans ? [] : [
       [`${vid}_transmission`, trans.part.name, 'Transmission'],
-      [`${vid}_fueltank`, tankFor.get(energyType(spec.fuel).type)!.name, 'Fuel Tank']
+      [`${vid}_fueltank`, tankFor.get(tankKey(spec))!.name, 'Fuel Tank']
     ]
   };
 }

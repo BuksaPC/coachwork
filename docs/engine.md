@@ -351,6 +351,15 @@ EV range (zero for mild systems). Regen and assist/balanced/charge/EV strategies
 reported as `systemPeakKw`/`systemPeakNm`. ICE `peakPower` and `peakTorque` stay combustion-only so BeamNG can combine
 the two devices without double-counting.
 
+The strategy sets a real assist map: `assistScale` is the share of the motor curve available at full throttle (max assist
+100 %, balanced 82 %, charge-sustaining 55 %, EV priority 75 %), limited so the usable battery window (mild 25 %, full 40 %,
+plug-in 60 %) sustains 30 s of full assist. `assistTorqueCurve` is the motor curve times that scale; the chart, 0-100
+analysis, economy and BeamNG export all use it. System peak power is taken from the motor torque curve (an unreachable
+rating such as 800 kW / 20 Nm / 2000 rpm adds only the few kW it can reach and warns "rated power is not reached"). An
+e-axle motor carries its own mass (`9 + 0.13 kW + 0.015 Nm`, the crank motor estimate is lighter) placed at its axle in the
+export. Pack current is P / V: warnings above 1000 A (amber) and 1500 A (red), and inverter/cable mass grows by 2 g per amp.
+Electric (pure) induction motors lose up to 12 % constant power toward maximum speed; PMSM does not.
+
 Crank/P2 systems add a motor disc between block and bellhousing, an inverter with cooling fins, and amber/orange HV
 cabling to the actual mesh bounds. E-axle motors are packaged by the chassis rather than on the engine assembly.
 

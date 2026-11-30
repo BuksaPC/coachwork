@@ -205,13 +205,26 @@ need in-game visual confirmation, as do other generated vehicles.
   net + `friction` + `dynamicFriction`·ω (BeamNG subtracts them itself). It is then divided by (1 + boost bar)
   because the turbocharger/supercharger devices add the boost.
 - **mainEngine**:
-  - `burnEfficiency` from BSFC: η = 3.6 / (BSFC[kg/kWh] · 43.4);
-  - thermals (block material from block mass share, oil, coolant, radiator area);
+  - `burnEfficiency` from BSFC: η = 3.6 / (BSFC[kg/kWh] · LHV), LHV = `EngineSpec.fuelLhvMJkg` of the selected fuel
+    (43.4 MJ/kg only for older specs without it), so E85/methanol/LPG/CNG keep the model's brake efficiency;
+  - thermals (`EngineSpec.blockMaterial`: iron and CGI export as BeamNG `iron`, aluminium and magnesium as `aluminum`;
+    oil, coolant, radiator area);
   - damage thresholds scaled by reliability;
   - vanilla sound samples.
 - **Turbo**: a native `turbocharger` section with spring/controller tuning, model-derived pressure/engine maps,
   wheel/bearing inertia and friction, turbine-size exhaust power and BOV routing sound (details below).
-- **Supercharger**: a `supercharger` section with `$scPressure`.
+- **Supercharger**: a `supercharger` section with `$scPressure`. The native device makes pressure linear in engine rpm
+  (`pressurePSIPer1kRPM` x rpm/1000; its `boostController` is a throttle map), so neither a positive-displacement blower
+  (flat boost from low rpm) nor a centrifugal one (about rpm squared) can be reproduced. `$scPressure` is the
+  least-squares line through the origin fitted to `supercharger.boostCurve` over the rev range (`superchargerDevice`),
+  and the torque table is divided by this **device** boost, not the editor boost, so the net torque BeamNG produces equals
+  the editor curve (tested within 5 %). Only the boost gauge, whine and crank loss follow the fitted line, and the export
+  adds a warning when the line is more than 35 % of peak boost off. Editing `$scPressure` in game changes the net torque.
+- **Power map**: `$powermap` defaults to the entry of `ecu.activeMap` (the selected map, scale 1 because the table is already
+  that map); eco/normal/sport are the alternatives. **Launch control** `rpmLimit` is the model's
+  `launchControlRpm` = clamp(requested, idle + 500, redline), one rule for the cards and the export.
+- **Nitrous** mass (`nitrousMassKg`, hardware plus filled bottle) is on the removable bottle node only; the engine nodes
+  carry `massKg` minus it.
 
 ### Transmission, diffs and fuel
 
@@ -232,7 +245,8 @@ need in-game visual confirmation, as do other generated vehicles.
 - **Fuel tank**: a five-node fuel tank under the rear seat, with `$fuel` and the `fuel` engine group. Gasoline and
   diesel use native energy types. E85, methanol, LPG, and CNG use the gasoline type with capacity scaled to 72%,
   49%, 75%, and 28% respectively, preserving their approximate energy per design litre; config metadata retains
-  the requested fuel label. If variants use different native types there is one tank part per type.
+  the requested fuel label. If variants use different native types or capacity scales there is one tank part per type and
+  scale (gasoline, `gasoline_72` for E85, `gasoline_49` for methanol, ...).
 
 ### Hybrid systems
 
@@ -246,6 +260,17 @@ need in-game visual confirmation, as do other generated vehicles.
   Consequently crank placement is represented by adding the motor curve to the combustion torque table before
   the gearbox. The battery capacity/mass and requested regen metadata remain exported, but this fallback has no
   independently simulated motor or regenerative path.
+  - Decision (audit #1): a crank-path `electricMotor` that draws from `mainBattery` was **not** exported. The vanilla
+    transmission parts take `mainEngine`/`clutch` as their input, so a motor in the crank path would need a torque-summing
+    device the powertrain graph does not provide. Instead the folded assist is limited to what the pack can sustain: the
+    motor curve is scaled by `HybridSpec.assistScale` = min(strategy share, usable window x 3600 / 30 s / motor kW), the same
+    scale the editor chart, the 0-100 analysis and the e-axle device use. Economy (docs/stats.md) does the real energy
+    accounting (assist, EV driving, regen, plug-in utility factor). In game the battery does not deplete from crank assist.
+  - The assist map is strategy dependent: max assist 100 %, balanced 82 %, charge-sustaining 55 %, EV priority 75 %, each
+    capped by the battery. A separate e-axle uses the same `assistTorqueCurve`.
+- **E-axle mass** (audit #7): the motor, inverter and reducer (`HybridSpec.axleMotorMassKg`, `9 + 0.13 kW + 0.015 Nm`) is
+  four `hm1..hm4` nodes at the driven axle of the separate e-axle, not on the engine block, so vehicle mass and weight
+  distribution include it. A folded e-axle keeps its mass on the engine nodes.
 
 ## Fixtures (`fixtures.ts`)
 

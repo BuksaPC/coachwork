@@ -191,7 +191,7 @@ describe('custom engine hardware physics', () => {
       const v = { ...plain, 'nitrous.kind': kind, 'nitrous.shotKw': 40, 'nitrous.minRpm': 3500 };
       expect(sim(v).peakPower.kw - sim(plain).peakPower.kw).toBeCloseTo(kind === 'dry' ? 39.2 : 40, 0);
       expect(torque(v, 3000)).toBe(torque(plain, 3000));
-      expect(sim(v).nitrous).toEqual({ kind, shotKw: 40, bottleKg: 4.5, minRpm: 3500 });
+      expect(sim(v).nitrous).toEqual({ kind, shotKw: 40, bottleKg: 4.5, minRpm: 3500, massKg: expect.any(Number) }); // massKg: audit #10 metadata
       expect(sim(v).reliability).toBeLessThan(sim(plain).reliability);
     }
     const wet = { ...plain, 'nitrous.kind': 'wet' };

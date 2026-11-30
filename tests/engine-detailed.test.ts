@@ -16,10 +16,12 @@ const cases = [
   ...MORE_ENGINES.map(e => ({ name: e.name, values: { 'bottom.sizing': 'boreStroke', ...e.hw } }))
 ];
 // Additive diagnostics have no pre-change hash; all historical fields stay in the capture.
+// Engine audit re-baseline: the hybrid and electric preset hashes in engine-auto-baseline.json changed on purpose (assist map,
+// pack-current inverter/cable mass, e-axle motor mass, induction high-speed derate; the new fields are in the spec). Combustion
+// presets are unchanged.
 describe('detailed inputs retain exact pre-change auto output', () => {
   it.each(cases)('$name', c => {
-    const { derived: _, nvh: _layoutDiagnostics, failure: _failureDiagnostics, ...spec } = simulateEngine(c.values as never);
-    expect(createHash('sha256').update(JSON.stringify(spec)).digest('hex')).toBe(baseline.find(b => b.name === c.name)!.sha256);
+    expect(hash(c.values as never)).toBe(baseline.find(b => b.name === c.name)!.sha256);
   });
 });
 
@@ -30,7 +32,10 @@ const forced: V = { ...base, 'ind.aspiration': 'turbo', 'ind.boost': 2, 'ind.tur
 const point = (v: V, rpm = 6000) => evaluate(statics(resolveCfg(v)), rpm);
 const profile = (v: V, rpm = 6000) => valveProfile(statics(resolveCfg(v)), rpm);
 const hash = (values: V) => {
-  const { derived: _, nvh: _layoutDiagnostics, failure: _failureDiagnostics, ...spec } = simulateEngine(values);
+  const { derived: _, nvh: _layoutDiagnostics, failure: _failureDiagnostics, fuelLhvMJkg: _lhv, blockMaterial: _block, nitrousMassKg: _n2oKg, ...spec } = simulateEngine(values);
+  // Additive export metadata (engine audit): carried for the BeamNG exporter, no effect on the model numbers hashed here.
+  if (spec.ecu) delete (spec.ecu as { activeMap?: string }).activeMap;
+  if (spec.nitrous) delete (spec.nitrous as { massKg?: number }).massKg;
   return createHash('sha256').update(JSON.stringify(spec)).digest('hex');
 };
 

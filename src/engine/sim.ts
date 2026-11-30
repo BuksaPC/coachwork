@@ -7,7 +7,8 @@ import { resolveCfg, firingPattern, type EngineCfg } from './config';
 import { getGeometry } from './build';
 import { resolveParams, numOrAuto } from '../core/params';
 import { engineParamDefs } from './params';
-import { electricSpec } from './electric';
+import { electricSpec, packCurrentMassKg } from './electric';
+import { HYBRID_STRATEGY, ASSIST_BURST_S, ASSIST_WINDOW } from './hybrid';
 
 import { layoutDynamics } from './model/layout';
 import { P0, RGAS, clamp, smooth, pick } from './model/math';
@@ -95,10 +96,12 @@ export function engineMass(c: EngineCfg): MassBreakdown {
   if (c.ic === 'air_air') parts.intercooler = 4.5 * c.icSize + 2.5 + 0.2 * (c.x.chargeVolume - 3);
   if (c.ic === 'water_air') parts.intercooler = 3.8 * c.icSize + 4.5 + 0.2 * (c.x.chargeVolume - 3);
   if (c.hybrid !== 'none') {
-    // Motor and inverter are engine-mounted for P2; e-axle hardware is accounted by the chassis module.
-    parts.hybridElectronics = 4 + 0.035 * c.motorKw;
-    if (c.hybridPlacement === 'crank') parts.hybridMotor = 5 + 0.105 * c.motorKw + 0.006 * c.motorNm;
+    // Inverter always; the motor is engine-mounted for P2, or an e-axle unit (motor, reducer, housing) the BeamNG export
+    // places at its own axle. Inverter and cable scale mildly with pack current (P / V).
+    parts.hybridElectronics = 4 + 0.035 * c.motorKw + packCurrentMassKg(c.motorKw * 1000 / Math.max(1, c.batteryVoltage));
+    parts.hybridMotor = c.hybridPlacement === 'crank' ? 5 + 0.105 * c.motorKw + 0.006 * c.motorNm : 9 + 0.13 * c.motorKw + 0.015 * c.motorNm;
   }
+  if (c.x.radiator !== 1) parts.radiatorSize = 2.5 * (c.x.radiator - 1); // core and coolant relative to the 1x radiator already in the base mass
   if (c.x.nitrous !== 'none') parts.nitrous = 3 + c.x.bottleKg * 1.65 + (c.x.nitrous === 'direct_port' ? 1.2 : 0.5);
   if (c.x.oilCooler) parts.oilCooler = 2.2;
   if (c.x.lightPulley) parts.accessories -= 0.8;
@@ -119,6 +122,10 @@ export function turboSizes(c: EngineCfg): number[] {
   if (c.asp === 'sequential') return [d * 0.75, d];
   return Array(c.turbos).fill(d);
 }
+
+/** The one launch-control clamp (model, readouts and BeamNG export): 0 = off, otherwise at least idle + 500 rpm and never above the redline. */
+export const launchControlRpm = (requested: number, idle: number, redline: number): number =>
+  requested > 0 ? Math.min(Math.max(requested, Math.round(idle / 10) * 10 + 500), redline) : 0;
 
 const limiterRpm = (c: EngineCfg): number => Math.round((c.redline + Math.max(150, c.redline * 0.03)) / 50) * 50;
 
@@ -245,22 +252,37 @@ export function simulateEngine(values: Values): EngineSpec {
     }
     const endNm = c.motorMaxRpm <= baseRpm ? c.motorNm : c.motorKw * 9549 / c.motorMaxRpm;
     motorTorqueCurve.push([c.motorMaxRpm, Math.round(endNm * 10) / 10]);
-    const assist = c.hybridStrategy === 'charge' ? 0.55 : c.hybridStrategy === 'balanced' ? 0.82 : 1;
-    let systemPeakKw = peakP.kw + c.motorKw * assist;
-    let systemPeakNm = peakT.nm + c.motorNm * assist;
+    const strat = HYBRID_STRATEGY[c.hybridStrategy] ?? HYBRID_STRATEGY.balanced;
+    const kgPerKWh = pick({ nimh: 42, lfp: 9.5, nmc: 6.4, nca: 5.8, lto: 13.5, solid: 4.5 }, c.batteryChemistry, 6.4);
+    const batteryMassKg = 6 + c.batteryKWh * kgPerKWh + Math.max(0, c.batteryVoltage - 48) * 0.006;
+    // The battery has to sustain the assist for a burst; a pack that cannot, limits the assist (one rule for chart, analysis, economy, export).
+    const usableKWh = c.batteryKWh * ASSIST_WINDOW[c.hybrid];
+    const sustainKw = usableKWh * 3600 / ASSIST_BURST_S;
+    const assist = Math.round(Math.max(0, Math.min(strat.assist, sustainKw / Math.max(1, c.motorKw))) * 1000) / 1000;
+    const assistTorqueCurve = motorTorqueCurve.map(([r, nm]) => [r, Math.round(nm * assist * 10) / 10] as [number, number]);
+    const motorNmAt = (rpm: number) => {
+      if (rpm > c.motorMaxRpm) return 0;
+      return rpm <= baseRpm ? c.motorNm : Math.min(c.motorNm, c.motorKw * 9549 / Math.max(1, rpm));
+    };
+    let systemPeakKw = 0;
+    let systemPeakNm = 0;
+    let motorPeakKw = 0;
+    for (const [rpm, nm] of motorTorqueCurve) motorPeakKw = Math.max(motorPeakKw, nm * rpm / 9549);
     if (c.hybridPlacement === 'crank') {
-      systemPeakKw = 0;
-      systemPeakNm = 0;
       for (const [rpm, iceNm] of torqueCurve) {
         if (rpm > redline) continue;
-        const motorNm = rpm > c.motorMaxRpm ? 0 : rpm <= baseRpm ? c.motorNm : Math.min(c.motorNm, c.motorKw * 9549 / Math.max(1, rpm));
-        const totalNm = iceNm + motorNm * assist;
+        const totalNm = iceNm + motorNmAt(rpm) * assist;
         systemPeakNm = Math.max(systemPeakNm, totalNm);
         systemPeakKw = Math.max(systemPeakKw, totalNm * rpm / 9549);
       }
+    } else {
+      // A separate axle adds the motor's reachable power (from its torque curve), not its nameplate.
+      systemPeakKw = peakP.kw + motorPeakKw * assist;
+      systemPeakNm = peakT.nm + c.motorNm * assist;
     }
-    const kgPerKWh = pick({ nimh: 42, lfp: 9.5, nmc: 6.4, nca: 5.8, lto: 13.5, solid: 4.5 }, c.batteryChemistry, 6.4);
-    const batteryMassKg = 6 + c.batteryKWh * kgPerKWh + Math.max(0, c.batteryVoltage - 48) * 0.006;
+    const baseSpeedRpm = c.motorKw * 9549 / Math.max(1, c.motorNm);
+    if (baseSpeedRpm > c.motorMaxRpm) warnings.push('The motor speed limit is below base speed: rated power is not reached. Raise maximum rpm or torque.');
+    if (assist < strat.assist - 0.005) warnings.push(`The ${c.batteryKWh.toFixed(1)} kWh battery can only sustain ${Math.round(assist * 100)}% of the motor for ${ASSIST_BURST_S} s of full assist; assist is limited to that.`);
     const usable = c.hybrid === 'plugin' ? 0.82 : c.hybrid === 'full' ? 0.58 : 0;
     hybrid = {
       kind: c.hybrid, placement: c.hybridPlacement, motorKw: c.motorKw, motorNm: c.motorNm,
@@ -268,7 +290,10 @@ export function simulateEngine(values: Values): EngineSpec {
       batteryMassKg: Math.round(batteryMassKg * 10) / 10, regen: c.regen,
       evRangeKm: c.hybrid === 'mild' ? 0 : Math.round(c.batteryKWh * usable / 0.18),
       systemPeakKw: Math.round(systemPeakKw * 10) / 10, systemPeakNm: Math.round(systemPeakNm * 10) / 10,
-      motorTorqueCurve
+      motorTorqueCurve, assistTorqueCurve, strategy: (c.hybridStrategy in HYBRID_STRATEGY ? c.hybridStrategy : 'balanced') as 'assist' | 'balanced' | 'charge' | 'ev',
+      assistScale: assist, evShare: c.hybrid === 'mild' ? 0 : strat.evShare, usableKWh,
+      axleMotorMassKg: c.hybridPlacement === 'crank' ? 0 : Math.round((mass.parts.hybridMotor ?? 0) * 10) / 10,
+      peakCurrentA: Math.round(c.motorKw * 1000 / Math.max(1, c.batteryVoltage))
     };
   }
 
@@ -352,11 +377,12 @@ export function simulateEngine(values: Values): EngineSpec {
 
   const activeMapScale = c.x.map === 'eco' ? 0.85 : c.x.map === 'sport' ? 1.03 : 1;
   const ecu: EngineSpec['ecu'] = {
-    revLimiter: c.x.limiter, launchControlRpm: Math.min(c.x.launchRpm, redline), antiLag: c.antiLag,
+    revLimiter: c.x.limiter, launchControlRpm: launchControlRpm(c.x.launchRpm, s.idle, redline), antiLag: c.antiLag,
+    activeMap: c.x.map,
     maps: [{ name: 'eco', torqueScale: 0.85 / activeMapScale }, { name: 'normal', torqueScale: 1 / activeMapScale }, { name: 'sport', torqueScale: 1.03 / activeMapScale }]
   };
   const nitrous: EngineSpec['nitrous'] = c.x.nitrous === 'none' ? undefined : {
-    kind: c.x.nitrous as 'dry' | 'wet' | 'direct_port', shotKw: c.x.shotKw, bottleKg: c.x.bottleKg, minRpm: c.x.nitrousRpm
+    kind: c.x.nitrous as 'dry' | 'wet' | 'direct_port', shotKw: c.x.shotKw, bottleKg: c.x.bottleKg, minRpm: c.x.nitrousRpm, massKg: Math.round((mass.parts.nitrous ?? 0) * 10) / 10
   };
   // 1400 kg reference car, CdA 0.65 m², Crr .011, 90% driveline efficiency; BSFC part-load penalty.
   const cruiseKw = ((1400 * 9.81 * 0.011 + 0.5 * 1.2 * 0.65 * (100 / 3.6) ** 2) * (100 / 3.6) / 1000) / 0.9 + 1;
@@ -388,7 +414,7 @@ export function simulateEngine(values: Values): EngineSpec {
     cylinders: c.cyl, idleRPM: Math.round(s.idle / 10) * 10, maxRPM, redlineRPM: Math.round(redline),
     inertia: Math.round(inertia * 1e4) / 1e4,
     friction: Math.round(friction * 100) / 100, dynamicFriction: Math.round(dynamicFriction * 1e4) / 1e4, engineBrakeTorque: Math.round(engineBrakeTorque * 10) / 10,
-    fuel: c.fuel.spec, bsfcMin: Math.round(bsfcMin), massKg: Math.round(mass.total * 10) / 10, size,
+    fuel: c.fuel.spec, fuelLhvMJkg: c.fuel.lhv, blockMaterial: s.rotary ? undefined : c.block as EngineSpec['blockMaterial'], nitrousMassKg: Math.round((mass.parts.nitrous ?? 0) * 10) / 10, bsfcMin: Math.round(bsfcMin), massKg: Math.round(mass.total * 10) / 10, size,
     turbo, supercharger, hybrid, ecu, nitrous, fuelUse, reference: c.reference, thermal, reliability, firingOrder: pattern.order, firingIntervalsDeg: pattern.intervals, warnings
   };
 }
