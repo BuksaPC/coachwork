@@ -289,6 +289,7 @@ export function deleteCurve(d: CarDesign, id: string): CarDesign {
 }
 
 import { startFromBlank } from '../../body/blueprint-start';
+import { archSeeds } from '../../body/blueprint-setup';
 export { startFromBlank };
 
 /**
@@ -298,4 +299,16 @@ export { startFromBlank };
 export function startBlankKeepingParts(d: CarDesign): CarDesign {
   const b = startFromBlank(d);
   return { ...b, fixtures: d.fixtures, wheels: d.wheels };
+}
+
+/** Puts the arch-lip lines on the wheels set in the proportions step: missing ones only, or all of them (`replace`). */
+export function seedArchLines(d: CarDesign, replace = false): CarDesign {
+  const seeds = archSeeds(d);
+  let out = d;
+  for (const id of ['archF', 'archR'] as const) {
+    if (!replace && curveOfRole(out.body.blueprint, id)) continue;
+    const r = addDrawnLine(out, id, seeds[id], 'side', true);
+    if (!r.error) out = r.design;
+  }
+  return out;
 }

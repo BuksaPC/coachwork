@@ -6,7 +6,7 @@ import { buildStore, designStore, notify, ui } from '../state/app';
 import { PanelLinesBar } from './PanelLinesBar';
 import { DASH, roleColor, roleInfo, roleStyle } from '../../body/blueprint-roles';
 import { Hint, Legend, MissingLines, RoleBox, RolePicker, Swatch } from './BlueprintRoles';
-import { addDrawnLine, allCurves, BLUEPRINT_TEMPLATES, deleteCurve, reassignRole, storedH, drawnRoles, startBlankKeepingParts, startFromTemplate, startFromBlank, packageFloors, clearBlueprint, fitDesign, patchBlueprint, patchCurve, setBlueprintEnabled, startFromBody } from '../state/blueprint-ops';
+import { addDrawnLine, allCurves, BLUEPRINT_TEMPLATES, deleteCurve, reassignRole, storedH, drawnRoles, startBlankKeepingParts, startFromTemplate, startFromBlank, packageFloors, clearBlueprint, fitDesign, patchBlueprint, patchCurve, setBlueprintEnabled, startFromBody, seedArchLines } from '../state/blueprint-ops';
 import { useStore } from '../state/store';
 import { targetsWithLength, updateReference } from '../reference/reference';
 import { sampleLoop } from '../../body/blueprint-features';
@@ -25,6 +25,7 @@ import { curveSig, isFitStale, refitIfStale } from '../state/blueprint-ops';
 import { EntryChoice, GuidePanel, StartOver } from './BlueprintGuide';
 import { cancelFit, runFit } from '../state/blueprint-fit-runner';
 import { StencilBar } from './BlueprintStencil';
+import { SetupGuideLines } from './BlueprintSetupGuides';
 import { undrawnRoles, GUIDE_STEPS, nextOpenStep } from '../../body/blueprint-guide';
 
 const VIEWS: { id: ReferenceView; label: string }[] = [{ id: 'side', label: 'Side' }, { id: 'top', label: 'Top' }, { id: 'front', label: 'Front' }, { id: 'rear', label: 'Rear' }];
@@ -285,7 +286,7 @@ export function BlueprintTab() {
   const startBlank = () => {
     designStore.update(startBlankKeepingParts);
     setSel(null); setHl(null); setDraw(null); setPick(false); setInfo('');
-    session.patch({ guideOn: true, guideStep: 0, view: 'side' });
+    session.patch({ guideOn: true, guideStep: 0, view: 'side', viewerDraw: true });
     goStep(0);
   };
   const editCurrent = () => {
@@ -315,8 +316,8 @@ export function BlueprintTab() {
 
       {bp && <>
         {guideOn
-          ? <GuidePanel bp={bp} step={guideStep} drawingRole={draw?.role} onGo={goStep} onDrawRole={drawRole} onClose={() => session.patch({ guideOn: false })} />
-          : <div class="row-actions wrap"><button class="btn small" data-testid="guide-open" onClick={() => goStep(nextOpenStep(drawnRoles(bp), 0, false) < 0 ? 0 : nextOpenStep(drawnRoles(bp), 0, false))}>Step-by-step guide</button></div>}
+          ? <GuidePanel bp={bp} step={guideStep} drawingRole={draw?.role} onGo={goStep} onDrawRole={drawRole} onClose={() => session.patch({ guideOn: false })} onSetupNext={() => { designStore.update((d) => seedArchLines(d)); goStep(1); }} onReseed={() => designStore.update((d) => seedArchLines(d, true))} />
+          : <div class="row-actions wrap"><button class="btn small" data-testid="guide-open" onClick={() => goStep(nextOpenStep(drawnRoles(bp), 0, false) < 0 ? 0 : nextOpenStep(drawnRoles(bp), 0, false))}>Step-by-step guide</button><button class="btn small" data-testid="guide-proportions" title="Wheelbase, tyre size, tracks, length and height" onClick={() => goStep(0)}>Proportions</button></div>}
         <div class="mode-seg" role="tablist" aria-label="Blueprint view">
           {VIEWS.map((v) => <button role="tab" aria-selected={view === v.id} class={view === v.id ? 'on' : ''} onClick={() => changeView(v.id)}>{v.label}</button>)}
         </div>
@@ -486,6 +487,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
   const design = useStore(designStore.state, s => s.design);
   const floors = useMemo(() => showPackaging && view === 'side' ? packageFloors(design) : [], [design, showPackaging, view]);
   const layout = useStore(buildStore, (s) => s.car?.body.layout);
+  const setupOn = useSession((st) => st.guideOn) === true;
   const bounds = useMemo(() => blueprintBounds(designStore.design), [values, wheels]);
   const surf = useMemo(() => surfaceCurves(designStore.design), [values, wheels, bp.fit, bp.enabled, bp.curves.length]);
   // The view frames the car and every drawn line with a margin, and takes the aspect ratio of the box so it fills it.
@@ -705,6 +707,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
         })}
         <Grid frame={box} />
         <Guides view={view} bounds={bounds} layout={layout} />
+        {setupOn && view === 'side' && <SetupGuideLines />}
         {floors.length > 0 && <PackagingOverlay floors={floors} />}
         {showBuilt && <BuiltOverlay view={view} />}
         {assist.link && <LinkGuides view={view} link={assist.link} frame={box} />}

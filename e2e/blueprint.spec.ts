@@ -24,15 +24,24 @@ test('blueprint offers blank or edit-current, and the guide builds the car live 
   await expect(page.getByTestId('bp-edit-current')).toBeVisible();
   await page.getByTestId('bp-start-blank').click();
   await expect(page.getByTestId('bp-guide')).toBeVisible();
+  await expect(page.getByTestId('guide-title')).toHaveText('Proportions');
+  await expect(page.getByTestId('bp-setup')).toBeVisible();
+  await page.getByTestId('setup-preset-sedan').click();
+  await expect(page.getByTestId('setup-wheelbase')).toHaveValue('2.84');
+  await page.getByTestId('setup-wheelbase').fill('2.7'); await page.getByTestId('setup-wheelbase').blur();
+  await expect(page.getByTestId('bp-setup-guides')).toBeVisible();
+  await page.getByTestId('setup-continue').click();
   await expect(page.getByTestId('guide-title')).toHaveText('Wheels and wheelbase');
+  // the arch lips start on the wheels that were set
+  await expect(page.getByTestId('guide-draw-archF')).toContainText('✓');
+  await expect(page.getByTestId('guide-draw-archR')).toContainText('✓');
   // a blank build shows no car-level warnings (engine fit, unfitted) until the guide is finished
   await expect(page.getByTestId('engine-fit-status')).toHaveCount(0);
   await expect(page.getByTestId('warnings-btn')).toContainText('0 warnings');
   await expect(page.getByTestId('guide-example')).toBeVisible();
-  // front arch (3-point arc), then the rear arch: the guide moves on by itself and the car updates without a Fit press
+  // redraw the front arch (3-point arc; the rear one stays on its seeded wheel): the guide moves on by itself and the car updates without a Fit press
+  await page.getByTestId('guide-draw-archF').click();
   for (const p of [[-1.7, 0.2], [-1.32, 0.68], [-0.95, 0.2]]) await click(page, p[0], p[1]);
-  await expect(page.getByTestId('guide-draw-archF')).toContainText('✓');
-  for (const p of [[0.95, 0.2], [1.32, 0.68], [1.7, 0.2]]) await click(page, p[0], p[1]);
   await expect(page.getByTestId('guide-title')).toHaveText('Roofline (side profile)');
   await expect(page.getByTestId('guide-step-wheels')).toHaveAttribute('data-done', 'true');
   // a body line (profile top): the car refits by itself (regression: only glass lines used to update)
@@ -81,6 +90,7 @@ test('a stencil image loads (downscaled), calibrates with two points and persist
 test('drawing in the 3D viewer places the same line as the panel canvas', async ({ page }) => {
   const errors = await open(page);
   await page.getByTestId('bp-start-blank').click();
+  await page.getByTestId('guide-step-wheels').click();
   await page.getByTestId('bp-viewer-draw-toggle').check();
   await expect(page.getByTestId('bp-viewer-draw')).toBeVisible();
   const host = await page.locator('.gl-host').boundingBox();

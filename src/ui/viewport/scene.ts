@@ -778,7 +778,8 @@ export class SceneController {
     const min = b?.min ?? [-0.9, -2.2, 0];
     const max = b?.max ?? [0.9, 2.2, 1.4];
     const c = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
-    const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+    // bp-setup: a blank build frames the car with room for the faint proportion box around it
+    const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]) * (this.blankMode !== 'off' ? 1.3 : 1);
     const dist = size * 1.75 * (Math.tan(THREE.MathUtils.degToRad(32 / 2)) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     const dirs: Record<string, [number, number, number]> = {
       front34: [0.72, -0.85, 0.42],

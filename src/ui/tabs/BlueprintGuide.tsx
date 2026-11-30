@@ -3,6 +3,7 @@ import { roleColor, roleInfo } from '../../body/blueprint-roles';
 import { GUIDE_STEPS, stepDone, undrawnRoles, type GuideStep } from '../../body/blueprint-guide';
 import type { BodyBlueprint, ReferenceView } from '../../core/design';
 import { BLUEPRINT_TEMPLATES, drawnRoles } from '../state/blueprint-ops';
+import { SetupCard } from './BlueprintSetup';
 
 /** The first thing the Blueprint tab shows without a blueprint: two clear ways to begin. */
 export function EntryChoice({ onBlank, onCurrent, busy }: { onBlank(): void; onCurrent(): void; busy?: boolean }) {
@@ -62,36 +63,40 @@ export function StepExample({ step, role }: { step: GuideStep; role: string }) {
 
 interface GuideProps {
   bp: BodyBlueprint; step: number; drawingRole?: string;
-  onGo(i: number): void; onDrawRole(role: string, step: GuideStep): void; onClose(): void;
+  onGo(i: number): void; onDrawRole(role: string, step: GuideStep): void; onClose(): void; onSetupNext(): void; onReseed(): void;
 }
 
 /** The guide card: step chips (done marks), the current step's hint and example, and Back / Skip / Next. */
-export function GuidePanel({ bp, step, drawingRole, onGo, onDrawRole, onClose }: GuideProps) {
+export function GuidePanel({ bp, step, drawingRole, onGo, onDrawRole, onClose, onSetupNext, onReseed }: GuideProps) {
   const drawn = drawnRoles(bp), cur = GUIDE_STEPS[Math.min(step, GUIDE_STEPS.length - 1)];
   const todo = undrawnRoles(cur, drawn), required = GUIDE_STEPS.filter((s) => !s.optional), left = required.filter((s) => !stepDone(s, drawn)).length;
   const last = step >= GUIDE_STEPS.length - 1;
   return (
     <div class="bp-guide" data-testid="bp-guide">
       <div class="bp-guide-head">
-        <strong>{left === 0 ? 'All required lines drawn' : `Step ${step + 1} of ${GUIDE_STEPS.length}`}</strong>
+        <strong>{left === 0 ? 'All required lines drawn' : `Step ${step} of ${GUIDE_STEPS.length - 1}`}</strong>
         <div class="bp-guide-steps" role="list" aria-label="Guide steps">
-          {GUIDE_STEPS.map((s, i) => <button key={s.id} role="listitem" class={`bp-step ${i === step ? 'on' : ''} ${stepDone(s, drawn) ? 'done' : ''}`} data-testid={`guide-step-${s.id}`} data-done={stepDone(s, drawn) ? 'true' : 'false'} title={`${s.title}${s.optional ? ' (optional)' : ''}`} aria-current={i === step ? 'step' : undefined} onClick={() => onGo(i)}>{stepDone(s, drawn) ? '\u2713' : i + 1}</button>)}
+          {GUIDE_STEPS.map((s, i) => <button key={s.id} role="listitem" class={`bp-step ${i === step ? 'on' : ''} ${!s.setup && stepDone(s, drawn) ? 'done' : ''}`} data-testid={`guide-step-${s.id}`} data-done={!s.setup && stepDone(s, drawn) ? 'true' : 'false'} title={`${s.title}${s.optional ? ' (optional)' : ''}`} aria-current={i === step ? 'step' : undefined} onClick={() => onGo(i)}>{!s.setup && stepDone(s, drawn) ? '\u2713' : i}</button>)}
         </div>
         <button class="btn small" data-testid="guide-close" onClick={onClose} title="Hide the guide (your lines stay)">Hide</button>
       </div>
-      <div class="bp-guide-card">
+      {cur.setup && <>
+        <div class="bp-guide-text"><strong data-testid="guide-title" title={cur.why}>{cur.title}</strong><span class="muted" data-testid="guide-hint">{cur.hint}</span></div>
+        <SetupCard onContinue={onSetupNext} onReseed={onReseed} />
+      </>}
+      {!cur.setup && <div class="bp-guide-card">
         <div class="bp-guide-text">
           <strong data-testid="guide-title" title={cur.why}>{cur.title}{cur.optional ? ' (optional)' : ''}</strong>
           <span class="muted" data-testid="guide-hint">{cur.hint}</span>
         </div>
         <StepExample step={cur} role={drawingRole && cur.roles.includes(drawingRole) ? drawingRole : todo[0] ?? cur.roles[0]} />
-      </div>
-      <div class="row-actions wrap">
+      </div>}
+      {!cur.setup && <div class="row-actions wrap">
         {cur.roles.map((r) => <button key={r} class={`btn small ${drawingRole === r ? 'on' : ''}`} data-testid={`guide-draw-${r}`} onClick={() => onDrawRole(r, cur)} title={drawn.has(r) ? 'Draw this line again (replaces it)' : 'Draw this line'}>
           <span class="bp-dot" style={{ background: roleColor(r) }} />{drawn.has(r) ? '\u2713 ' : ''}{roleInfo(r)?.short ?? r}</button>)}
         <button class="btn small" data-testid="guide-back" disabled={step === 0} onClick={() => onGo(step - 1)}>Back</button>
         <button class="btn small" data-testid="guide-skip" disabled={last} onClick={() => onGo(step + 1)}>{todo.length ? 'Skip' : 'Next'}</button>
-      </div>
+      </div>}
     </div>
   );
 }

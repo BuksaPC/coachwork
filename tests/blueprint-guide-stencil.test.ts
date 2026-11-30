@@ -10,7 +10,7 @@ import { newReference } from '../src/ui/reference/reference';
 
 describe('guide steps', () => {
   it('only name real roles, each drawn in the view of its step, with an example per role', () => {
-    for (const s of GUIDE_STEPS) {
+    for (const s of GUIDE_STEPS.filter((x) => !x.setup)) {
       expect(s.roles.length).toBeGreaterThan(0);
       for (const r of s.roles) {
         const info = roleInfo(r);
@@ -29,10 +29,13 @@ describe('guide steps', () => {
   it('step completion follows the drawn lines', () => {
     const d = addDrawnLine(startFromBlank(createDefaultDesign()), 'archF', [{ h: -1.7, v: 0.2 }, { h: -1.3, v: 0.68 }, { h: -0.95, v: 0.2 }], 'side').design;
     const drawn = new Set(d.body.blueprint!.curves.map((c) => c.id));
-    expect(undrawnRoles(GUIDE_STEPS[0], drawn)).toEqual(['archR']);
-    expect(stepDone(GUIDE_STEPS[0], drawn)).toBe(false);
+    const wheels = GUIDE_STEPS.findIndex((x) => x.id === 'wheels');
+    expect(GUIDE_STEPS[0].setup).toBe(true);
+    expect(nextOpenStep(drawn, 0)).toBe(wheels);
+    expect(undrawnRoles(GUIDE_STEPS[wheels], drawn)).toEqual(['archR']);
+    expect(stepDone(GUIDE_STEPS[wheels], drawn)).toBe(false);
     drawn.add('archR');
-    expect(nextOpenStep(drawn, 0)).toBe(1);
+    expect(nextOpenStep(drawn, 0)).toBe(wheels + 1);
   });
 });
 
