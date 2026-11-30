@@ -13,7 +13,8 @@ import { addNode, anchors, v3, type BuildCtx } from './ctx';
 import { FLT_MAX, Part, type Props } from './jbeam';
 import type { DiffType, DriveType, GearboxType } from './params';
 import { CLUTCH_INFO, gearboxMassKg, lockSpecFromValues } from '../analysis/drivetrain';
-import { buildElectricEngine } from './electric';
+import { motorTorqueAt } from '../engine/hybrid';
+import { buildElectricEngine, separateAxleMotor } from './electric';
 import { engineDamageFields, turboDamageTemperature } from './engine-damage';
 
 const PSI_PER_BAR = 14.5038;
@@ -111,12 +112,14 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
   // ---- mainEngine ----
   const boostAt = (rpm: number) =>
     (spec.turbo ? interp(spec.turbo.boostCurve, rpm) : 0) + (spec.supercharger ? interp(spec.supercharger.boostCurve, rpm) : 0);
+  const eAxle = separateAxleMotor(spec.hybrid, ctx.drivetrain.drive as DriveType);
+  if (spec.hybrid && spec.hybrid.placement !== 'crank' && !eAxle) ctx.issues.push({ level: 'warning', where: `engine ${variant.id}`, message: `The ${spec.hybrid.placement === 'front_axle' ? 'front' : 'rear'} e-axle motor sits on an axle the combustion drive already powers, so it is exported as crank assist instead of a separate axle.` });
   const curve = [...(spec.failure?.status === 'willFail' ? spec.failure.undamagedTorqueCurve ?? spec.torqueCurve : spec.torqueCurve)].sort((a, b) => a[0] - b[0]);
   const torque: unknown[] = [['rpm', 'torque']];
   // EngineSpec gives NET torque; BeamNG subtracts friction + dynamicFriction·ω itself, so add them back (gross),
   // then divide out forced induction because BeamNG's turbo/supercharger devices add the boost on top.
   for (const [rpm, nm] of curve) {
-    const assist = spec.hybrid?.placement === 'crank' ? interp(spec.hybrid.motorTorqueCurve, rpm) : 0;
+    const assist = spec.hybrid && !eAxle ? motorTorqueAt(spec.hybrid, rpm) : 0;
     const gross = spec.failure?.status === 'impossible' ? 0 : nm + assist + spec.friction + spec.dynamicFriction * ((rpm * 2 * Math.PI) / 60);
     torque.push([Math.round(rpm), Math.round((Math.max(0, rpm === 0 ? nm : gross) / (1 + Math.max(0, boostAt(rpm)))) * 10) / 10]);
   }
@@ -246,8 +249,8 @@ export function buildEngine(ctx: BuildCtx, variant: EngineVariant, spec: EngineS
     ['type', 'name', 'inputName', 'inputIndex'],
     ['combustionEngine', 'mainEngine', 'dummy', 0]
   ];
-  if (spec.hybrid && spec.hybrid.placement !== 'crank') {
-    const h = spec.hybrid, axle: 'F' | 'R' = h.placement === 'front_axle' ? 'F' : 'R';
+  if (spec.hybrid && eAxle) {
+    const h = spec.hybrid, axle = eAxle;
     const diffName = `hybridDifferential_${axle}`;
     powertrain.push(['electricMotor', 'hybridMotor', 'dummy', 0]);
     powertrain.push(['differential', diffName, 'hybridMotor', 1, { diffType: 'open', gearRatio: ctx.drivetrain['gearbox.finalDrive'], friction: 2, uiName: `${axle === 'F' ? 'Front' : 'Rear'} E-Axle Differential`, defaultVirtualInertia: 0.1 }]);

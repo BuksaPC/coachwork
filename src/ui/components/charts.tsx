@@ -1,6 +1,7 @@
 import type { DetailedDyno } from '../../engine/cycle';
 import { useState } from 'preact/hooks';
 import type { EngineSpec } from '../../core/contracts';
+import { motorTorqueAt } from '../../engine/hybrid';
 import { failureTorqueScale } from '../../engine/failure';
 
 function niceMax(v: number): number {
@@ -38,7 +39,7 @@ export function engineBoostCurve(spec: EngineSpec): [number, number][] | undefin
 export function hybridCombinedCurve(spec: EngineSpec): [number, number][] | undefined {
   const h = spec.hybrid;
   if (!h || h.placement !== 'crank' || !h.motorTorqueCurve?.length) return undefined;
-  return spec.torqueCurve.map(([r, t]) => [r, t + interp(h.motorTorqueCurve, r) * (spec.failure ? failureTorqueScale(spec.failure, r) : 1)] as [number, number]);
+  return spec.torqueCurve.map(([r, t]) => [r, t + motorTorqueAt(h, r) * (spec.failure ? failureTorqueScale(spec.failure, r) : 1)] as [number, number]);
 }
 
 export function EngineChart({ spec, unit, showBoost = false, showHybrid = false, detailed }: { detailed?: DetailedDyno; spec: EngineSpec; unit: 'kW' | 'hp'; showBoost?: boolean; showHybrid?: boolean }) {

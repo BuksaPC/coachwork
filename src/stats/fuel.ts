@@ -150,7 +150,8 @@ function runCycle(v: VehicleInput, spec: EngineSpec, cycle: Cycle, o: EconomyOpt
     }
   }
   if (recovered > 0) run.fuelJ = Math.max(0.5 * run.fuelJ, run.fuelJ - recovered / 0.33);
-  if (hyb && hyb.kind !== 'mild') run.fuelJ *= 1; // engine stop-start and load shifting are not modelled beyond regen
+  // engine-off at standstill / low load and load shifting (charge-sustaining mode), on top of the regen above: ~12 % full/plug-in, ~4 % mild
+  if (hyb) run.fuelJ *= hyb.kind === 'mild' ? 0.96 : 0.88;
   return run;
 }
 

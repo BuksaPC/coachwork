@@ -31,13 +31,13 @@ export function SizeReadout({ values }: { values: Record<string, string | number
     try { return engineSizeReadout(values); } catch { return null; }
   }, [values]);
   if (!r || r.rotary) return null;
-  const byBore = r.mode === 'boreStroke';
   return (
     <div class="size-readout mono" data-testid="size-readout" role="status" aria-live="polite">
       <span>Displacement<b>{r.litres.toFixed(2)} L ({Math.round(r.cc)} cc)</b></span>
       <span>Per cylinder<b>{r.perCylinderCc.toFixed(0)} cc x {r.cylinders}</b></span>
       <span>Bore / stroke<b>{r.ratio.toFixed(2)} ({r.ratio < 0.95 ? 'long-stroke' : r.ratio > 1.05 ? 'oversquare' : 'square'})</b></span>
-      {!byBore && <span>Resulting bore x stroke<b>{r.boreMm.toFixed(1)} x {r.strokeMm.toFixed(1)} mm</b></span>}
+      <span>Bore x stroke<b>{r.boreMm.toFixed(1)} x {r.strokeMm.toFixed(1)} mm</b></span>
+      <span class="size-rule">Displacement = pi/4 x bore² x stroke x {r.cylinders} cyl. Edit bore, stroke or cylinders and it follows; edit displacement and bore/stroke rescale.</span>
     </div>
   );
 }

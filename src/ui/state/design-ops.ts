@@ -2,6 +2,7 @@
 import * as bodyMod from '../../body';
 import type { BodyHole, CarDesign, FixtureInstance, PanelCut, Values } from '../../core/design';
 import { createDefaultDesign } from '../../core/pipeline';
+import { setEngineValue } from '../../engine/config';
 import { defaultsOf, type ParamValue } from '../../core/params';
 
 export type ValuesTarget =
@@ -27,7 +28,7 @@ export function withValue(design: CarDesign, t: ValuesTarget, id: string, value:
     case 'body':
       return { ...design, body: { ...design.body, values: { ...design.body.values, [id]: value } } };
     case 'engine':
-      return { ...design, engines: design.engines.map((e) => (e.id === t.id ? { ...e, values: { ...e.values, [id]: value } } : e)) };
+      return { ...design, engines: design.engines.map((e) => (e.id === t.id ? { ...e, values: setEngineValue(e.values, id, value) } : e)) };
     case 'fixture':
       return { ...design, fixtures: design.fixtures.map((f) => (f.id === t.id ? { ...f, values: { ...f.values, [id]: value } } : f)) };
     default:

@@ -1,4 +1,4 @@
-import { resolveCfg } from '../../engine/config';
+import { resolveCfg, withSyncedSize } from '../../engine/config';
 import type { ComponentChildren } from 'preact';
 import type { GroupPreset, ParamDef } from '../../core/params';
 import { designStore, ui } from '../state/app';
@@ -14,7 +14,7 @@ export function ValuesPanel({ essentials, afterParam, defs, target, empty, id, f
   const engine = design.engines.find(e => e.id === design.activeEngine) ?? design.engines[0];
   const electric = engine?.values.type === 'electric';
   const drive = !electric ? design.drivetrain.drive : engine.values['electric.motorCount'] === '2' ? 'AWD' : engine.values['electric.placement'] === 'front' ? 'FWD' : 'RWD';
-  const display = target.kind === 'engine' && stored.type !== 'electric' ? { ...stored, 'layout.cylinders': resolveCfg(stored).cyl } : stored;
+  const display = target.kind === 'engine' && stored.type !== 'electric' ? { ...withSyncedSize(stored), 'layout.cylinders': resolveCfg(stored).cyl } : stored;
   const values = target.kind === 'drivetrain' || target.kind === 'chassis' ? { ...stored, 'engine.type': electric ? 'electric' : 'combustion', drive } : display;
   const tkey = target.kind === 'engine' || target.kind === 'fixture' ? `${target.kind}:${target.id}` : target.kind;
   return (
