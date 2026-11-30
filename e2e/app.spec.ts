@@ -46,9 +46,9 @@ test('slider drags coalesce into one undo step', async ({ page }) => {
   await page.mouse.down();
   for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + 5 + (i * (box.width - 10)) / 10, box.y + box.height / 2);
   await page.mouse.up();
-  expect(await slider.inputValue()).not.toBe(original);
+  await expect(slider).not.toHaveValue(original);
   await page.getByRole('button', { name: 'Undo' }).click();
-  expect(await slider.inputValue()).toBe(original);
+  await expect(slider).toHaveValue(original); // undo applies after the rebuild settles; poll instead of reading once
 });
 
 test('every tab switches', async ({ page }) => {

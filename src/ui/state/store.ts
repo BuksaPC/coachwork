@@ -58,6 +58,16 @@ const COALESCE_MS = 1200;
  * so a slow rebuild between two samples (a heavy body, a paused hand) must not split the stroke into two undo steps. */
 const gestureKey = (key: string | undefined) => key !== undefined && /^(sculpt|cage|pillar):/.test(key);
 
+/** True while a mouse button / touch is held anywhere in the page. A slider drag commits under one param key; while the pointer
+ * stays down those commits are one gesture even when a heavy rebuild leaves more than COALESCE_MS between two samples. */
+let pointerHeld = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', () => { pointerHeld = true; }, true);
+  const release = () => { pointerHeld = false; };
+  window.addEventListener('pointerup', release, true);
+  window.addEventListener('pointercancel', release, true);
+}
+
 /**
  * The design store. `state.design` is the design of the active trim (src/core/trims.ts): for a design without trims or with
  * the base trim active it is the stored design itself. History, saving and `raw` hold the stored design with all trims.
@@ -117,7 +127,7 @@ export class DesignStore {
     const t = this.now();
     // the last result of a gesture can land just after its release (endCoalesce): it still belongs to that gesture's step
     const straggler = gestureKey(key) && this.lastKey === null && key === this.closedKey;
-    const coalesce = key !== undefined && (straggler || (key === this.lastKey && (gestureKey(key) || t - this.lastTime < COALESCE_MS))) && this.past.length > 0;
+    const coalesce = key !== undefined && (straggler || (key === this.lastKey && (gestureKey(key) || pointerHeld || t - this.lastTime < COALESCE_MS))) && this.past.length > 0;
     if (!coalesce) {
       this.past.push(cur);
       if (this.past.length > HISTORY_LIMIT) this.past.shift();
