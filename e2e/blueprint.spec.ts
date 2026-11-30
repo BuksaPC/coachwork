@@ -1,0 +1,89 @@
+import { expect, test, type Page } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
+
+async function open(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  await expect(page.getByTestId('build-time')).toContainText('built in', { timeout: 30000 });
+  await page.locator('#tab-blueprint').click();
+  return errors;
+}
+/** Click at a plane point (h = right, v = up) of the panel canvas. */
+async function at(page: Page, h: number, v: number) {
+  const svg = page.locator('.bp-editor svg').first();
+  const r = await svg.evaluate((el) => { const vb = (el as SVGSVGElement).viewBox.baseVal, bb = el.getBoundingClientRect(); return { vb: [vb.x, vb.y, vb.width, vb.height], bb: [bb.x, bb.y, bb.width, bb.height] }; });
+  const k = Math.min(r.bb[2] / r.vb[2], r.bb[3] / r.vb[3]);
+  return [r.bb[0] + r.bb[2] / 2 + (h - (r.vb[0] + r.vb[2] / 2)) * k, r.bb[1] + r.bb[3] / 2 + (-v - (r.vb[1] + r.vb[3] / 2)) * k] as const;
+}
+const click = async (page: Page, h: number, v: number) => { const [x, y] = await at(page, h, v); await page.mouse.click(x, y); };
+
+test('blueprint offers blank or edit-current, and the guide builds the car live from lines', async ({ page }) => {
+  const errors = await open(page);
+  await expect(page.getByTestId('bp-entry')).toBeVisible();
+  await expect(page.getByTestId('bp-edit-current')).toBeVisible();
+  await page.getByTestId('bp-start-blank').click();
+  await expect(page.getByTestId('bp-guide')).toBeVisible();
+  await expect(page.getByTestId('guide-title')).toHaveText('Wheels and wheelbase');
+  await expect(page.getByTestId('guide-example')).toBeVisible();
+  // front arch (3-point arc), then the rear arch: the guide moves on by itself and the car updates without a Fit press
+  for (const p of [[-1.7, 0.2], [-1.32, 0.68], [-0.95, 0.2]]) await click(page, p[0], p[1]);
+  await expect(page.getByTestId('guide-draw-archF')).toContainText('✓');
+  for (const p of [[0.95, 0.2], [1.32, 0.68], [1.7, 0.2]]) await click(page, p[0], p[1]);
+  await expect(page.getByTestId('guide-title')).toHaveText('Roofline (side profile)');
+  await expect(page.getByTestId('guide-step-wheels')).toHaveAttribute('data-done', 'true');
+  // a body line (profile top): the car refits by itself (regression: only glass lines used to update)
+  const before = await page.locator('.statusbar').getAttribute('data-build-count');
+  for (const p of [[-2.2, 0.55], [-1.9, 0.72], [-1.2, 0.82], [-0.5, 0.9], [-0.2, 1.3], [0.6, 1.34], [1.3, 1.0], [2.2, 0.75]]) await click(page, p[0], p[1]);
+  const [x, y] = await at(page, 2.2, 0.75); await page.mouse.dblclick(x, y);
+  await expect(page.getByTestId('guide-step-roofline')).toHaveAttribute('data-done', 'true');
+  await expect(page.getByTestId('blueprint-info')).toContainText('follows your lines', { timeout: 30000 });
+  await expect.poll(async () => Number(await page.locator('.statusbar').getAttribute('data-build-count'))).toBeGreaterThan(Number(before));
+  // skip and back
+  await page.getByTestId('guide-skip').click();
+  await expect(page.getByTestId('guide-title')).toHaveText('Rocker / sill');
+  await page.getByTestId('guide-back').click();
+  await expect(page.getByTestId('guide-title')).toHaveText('Beltline');
+  expect(errors).toEqual([]);
+});
+
+test('edit current car turns the car into lines without a guide', async ({ page }) => {
+  const errors = await open(page);
+  await page.getByTestId('bp-edit-current').click();
+  await expect(page.getByTestId('blueprint-editor')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByTestId('bp-guide')).toHaveCount(0);
+  await expect(page.getByTestId('guide-open')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('a stencil image loads (downscaled), calibrates with two points and persists as a reference', async ({ page }, info) => {
+  const errors = await open(page);
+  await page.getByTestId('bp-start-blank').click();
+  const b64 = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 3200; c.height = 1200; const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, 3200, 1200); g.strokeRect(100, 300, 3000, 600); return c.toDataURL('image/png').split(',')[1]; });
+  const file = info.outputPath('stencil.png');
+  writeFileSync(file, Buffer.from(b64, 'base64'));
+  await page.getByTestId('stencil-file').setInputFiles(file);
+  const img = page.locator('.bp-editor svg image').first();
+  await expect(img).toHaveAttribute('width', '2048');
+  await page.getByTestId('stencil-calibrate').click();
+  await click(page, -1, 0.3); await click(page, 1.6, 0.3);
+  await page.getByTestId('stencil-distance').fill('3.9');
+  await page.getByTestId('stencil-apply').click();
+  const w = await page.getByTestId('stencil-width').inputValue();
+  expect(Number(w)).toBeGreaterThan(0.1);
+  expect(Number(w)).toBeGreaterThan(6);
+  expect(errors).toEqual([]);
+});
+
+test('drawing in the 3D viewer places the same line as the panel canvas', async ({ page }) => {
+  const errors = await open(page);
+  await page.getByTestId('bp-start-blank').click();
+  await page.getByTestId('bp-viewer-draw-toggle').check();
+  await expect(page.getByTestId('bp-viewer-draw')).toBeVisible();
+  const host = await page.locator('.gl-host').boundingBox();
+  const cx = host!.x + host!.width / 2, cy = host!.y + host!.height / 2;
+  await page.waitForTimeout(1500);
+  await page.mouse.click(cx - 230, cy + 60); await page.mouse.click(cx - 190, cy - 5); await page.mouse.click(cx - 150, cy + 60);
+  await expect(page.getByTestId('guide-draw-archF')).toContainText('✓', { timeout: 10000 });
+  expect(errors).toEqual([]);
+});

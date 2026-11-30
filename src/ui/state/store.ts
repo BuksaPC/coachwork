@@ -126,6 +126,17 @@ export class DesignStore {
     this.commit(fn(this.design), key);
   }
 
+  /**
+   * Replaces the design with a value derived from it (a solved fit) without an undo step and without clearing redo: the
+   * derived data belongs to the step it was computed for. A no-op when `fn` returns the same design.
+   */
+  amend(fn: (d: CarDesign) => CarDesign): void {
+    const next = fn(this.design);
+    if (next === this.design) return;
+    this.publish(foldEdit(this.current, this.design, next));
+    // the history entry this belongs to keeps the amended value (undo restores the previous step's own fit)
+  }
+
   /** Edits the stored design (see commitRaw). */
   updateRaw(fn: (d: CarDesign) => CarDesign, key?: string): void {
     this.commitRaw(fn(this.current), key);

@@ -1,0 +1,115 @@
+/**
+ * Draw Blueprint lines directly in the 3D viewer: the camera snaps to a flat orthographic side / front / rear / top view,
+ * clicks place the points of the line being drawn (the same draw state as the side-panel canvas, see
+ * state/blueprint-session.ts) and the blueprint lines of the view are drawn over the car. Right-drag pans, wheel zooms.
+ */
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { sampleCurve } from '../../body/blueprint';
+import { roleColor, roleInfo } from '../../body/blueprint-roles';
+import { curveDef } from '../../body/blueprint';
+import { sampleLoop } from '../../body/blueprint-features';
+import type { BlueprintCurve, ReferenceView } from '../../core/design';
+import { designStore, requestView, ui } from '../state/app';
+import { allCurves } from '../state/blueprint-ops';
+import { session, sessionActions, setDraw, useSession } from '../state/blueprint-session';
+import { useStore } from '../state/store';
+import type { SceneController } from './scene';
+
+/** Plane coordinates of a stored handle: the rear view looks along -x, so its handles hold the negated plane value. */
+const planeH = (view: ReferenceView, h: number) => (view === 'rear' ? -h : h);
+
+export function BlueprintViewerDraw({ scene, host }: { scene: SceneController | null; host: { current: HTMLDivElement | null } }) {
+  const view = useSession((s) => s.view);
+  const draw = useSession((s) => s.draw);
+  const bp = useStore(designStore.state, (s) => s.design.body.blueprint);
+  const [, tick] = useState(0);
+  const key = useRef('');
+  const wasOrtho = useRef(ui.get().ortho);
+
+  // snap the camera to the view's orthographic projection while the overlay is on
+  useEffect(() => {
+    wasOrtho.current = ui.get().ortho;
+    return () => { ui.patch({ ortho: wasOrtho.current }); };
+  }, []);
+  useEffect(() => {
+    // the orthographic projection has to be on before the camera is placed (the view distance depends on it)
+    if (ui.get().ortho) { requestView(`bp-${view}`); return; }
+    ui.patch({ ortho: true });
+    const t = setTimeout(() => requestView(`bp-${view}`), 60);
+    return () => clearTimeout(t);
+  }, [view]);
+
+  // follow the camera: redraw the overlay when it moves
+  useEffect(() => {
+    let raf = 0;
+    const loop = () => {
+      const k = scene?.cameraKey() ?? '';
+      if (k !== key.current) { key.current = k; tick((n) => n + 1); }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [scene]);
+
+  // clicks place points while a line is being drawn (captured before the orbit controls see them)
+  useEffect(() => {
+    const el = host.current;
+    if (!el || !scene) return;
+    let start: { x: number; y: number } | null = null;
+    const down = (e: PointerEvent) => {
+      const d = session.get().draw;
+      if (e.button !== 0 || d?.stage !== 'place') return;
+      e.stopPropagation(); e.preventDefault();
+      start = { x: e.clientX, y: e.clientY };
+    };
+    const up = (e: PointerEvent) => {
+      const d = session.get().draw;
+      if (!start || d?.stage !== 'place') { start = null; return; }
+      const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5;
+      start = null;
+      if (moved) return;
+      const p = scene.viewPlanePoint(session.get().view, e.clientX, e.clientY);
+      if (!p) return;
+      const np = [...d.pts, { h: Math.round(p[0] * 1e5) / 1e5, v: Math.round(p[1] * 1e5) / 1e5 }];
+      if (d.tool === 'arc' && np.length >= 3) { sessionActions.finishDraw?.(false, np); return; }
+      setDraw({ ...d, pts: np });
+    };
+    const dbl = () => { if (session.get().draw?.stage === 'place') sessionActions.finishDraw?.(true); };
+    el.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up);
+    el.addEventListener('dblclick', dbl);
+    return () => { el.removeEventListener('pointerdown', down, true); window.removeEventListener('pointerup', up); el.removeEventListener('dblclick', dbl); };
+  }, [scene, host]);
+
+  if (!scene || !bp) return null;
+  const pt = (h: number, v: number) => { const p = scene.projectPlane(view, h, v); return `${p.x.toFixed(1)},${p.y.toFixed(1)}`; };
+  const path = (c: BlueprintCurve, mirror: boolean) => {
+    const def = curveDef(c.id), loop = !!def && 'kind' in def && def.kind === 'loop', closed = !!def && 'closed' in def && !!def.closed;
+    const pts = c.points.map((p) => ({ ...p, h: planeH(view, p.h) * (mirror ? -1 : 1) }));
+    const poly = (loop ? sampleLoop : sampleCurve)(closed ? [...pts, { ...pts[0], corner: true }] : pts);
+    return 'M' + poly.map(([h, v]) => pt(h, v)).join('L');
+  };
+  const half = (c: BlueprintCurve) => { const def = curveDef(c.id); return !!def && def.view !== 'side' && !('kind' in def && def.kind === 'loop') && !('closed' in def && def.closed); };
+  const curves = allCurves(bp).filter((c) => c.view === view && c.visible !== false);
+  const role = draw?.role ? roleInfo(draw.role) : undefined;
+  return (
+    <div class="bp-viewer-draw" data-testid="bp-viewer-draw">
+      <svg width="100%" height="100%" aria-hidden="true">
+        {curves.map((c) => <g key={c.id}>
+          {half(c) && <path d={path(c, true)} fill="none" stroke={roleColor(c.id)} stroke-opacity="0.5" stroke-width="2" />}
+          <path d={path(c, false)} fill="none" stroke="#0b0e12" stroke-opacity="0.6" stroke-width="4.5" />
+          <path d={path(c, false)} fill="none" stroke={roleColor(c.id)} stroke-width="2.4" />
+        </g>)}
+        {draw?.stage === 'place' && draw.pts.length > 0 && <g>
+          <path d={'M' + draw.pts.map((p) => pt(p.h, p.v)).join('L')} fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="6 4" />
+          {draw.pts.map((p, i) => { const [x, y] = pt(p.h, p.v).split(','); return <circle key={i} cx={x} cy={y} r={i === 0 ? 5 : 3.5} fill={i === 0 ? '#ffd000' : '#fff'} stroke="#0b0e12" />; })}
+        </g>}
+      </svg>
+      <div class="bp-viewer-hint" role="status">
+        {draw?.stage === 'place'
+          ? `Drawing ${role ? role.label : 'a line'} in the ${view} view: click on the car to place points; double-click or Enter to finish, Esc cancels.`
+          : `${view[0].toUpperCase()}${view.slice(1)} view. Choose a line to draw (guide step, or Draw line) and click on the car.`}
+      </div>
+    </div>
+  );
+}

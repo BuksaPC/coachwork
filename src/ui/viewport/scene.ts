@@ -706,6 +706,11 @@ export class SceneController {
     const dist = size * 1.75 * (Math.tan(THREE.MathUtils.degToRad(32 / 2)) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     const dirs: Record<string, [number, number, number]> = {
       front34: [0.72, -0.85, 0.42],
+      // exactly axis-aligned views for drawing blueprint lines over the car (blueprint-v2)
+      'bp-side': [1, 0, 0],
+      'bp-front': [0, -1, 0],
+      'bp-rear': [0, 1, 0],
+      'bp-top': [0, -0.001, 1],
       side: [1, 0, 0.12],
       front: [0, -1, 0.14],
       rear: [0, 1, 0.14],
@@ -884,6 +889,28 @@ export class SceneController {
     const plane = new THREE.Plane(new THREE.Vector3().crossVectors(R, U), 0);
     const hit = this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
     return hit ? [hit.dot(R), hit.dot(U)] : null;
+  }
+
+  /** Plane point (view-plane h, v) under a pointer for a blueprint view (the plane through the car's centre); null if parallel. */
+  viewPlanePoint(view: ReferenceImage['view'], clientX: number, clientY: number): [number, number] | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const ax = VIEW_AXES[view], R = new THREE.Vector3(...ax.right), U = new THREE.Vector3(...ax.up);
+    const hit = this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3().crossVectors(R, U), 0), new THREE.Vector3());
+    return hit ? [hit.dot(R), hit.dot(U)] : null;
+  }
+
+  /** Screen position (pixels inside the canvas) of a blueprint-view plane point, plus a key that changes when the camera moves. */
+  projectPlane(view: ReferenceImage['view'], h: number, v: number): { x: number; y: number } {
+    const ax = VIEW_AXES[view], p = new THREE.Vector3(...ax.right).multiplyScalar(h).addScaledVector(new THREE.Vector3(...ax.up), v);
+    p.project(this.camera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return { x: (p.x + 1) / 2 * rect.width, y: (1 - p.y) / 2 * rect.height };
+  }
+  cameraKey(): string {
+    const e = this.camera.matrixWorld.elements, r = this.renderer.domElement;
+    return `${e[12].toFixed(4)},${e[13].toFixed(4)},${e[14].toFixed(4)},${e[0].toFixed(5)},${e[5].toFixed(5)},${this.camera.fov.toFixed(3)},${r.clientWidth},${r.clientHeight}`;
   }
 
   frame() {
