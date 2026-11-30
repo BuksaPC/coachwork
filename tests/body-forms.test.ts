@@ -41,6 +41,9 @@ describe('additive body form controls', () => {
 
   it.each(BODY_TYPES.map(b => b.id))('keeps default %s and old saved geometry byte-identical', type => {
     const c = buildCage(bodyPreset(type), {});
+    // cabover_truck's baseline was re-recorded on purpose (fit-quality2): its 0.45 m front overhang is shorter than its wheel arch, which
+    // folded the nose stations back over the fender (nose normals turning 170 degrees); buildCage now keeps a corner run ahead of the arch.
+    // Every other preset is byte-identical to the old baseline.
     expect(hash([c.pos, c.sharpU, c.sharpV])).toBe(baseline[type as keyof typeof baseline]);
     const d = createDefaultDesign(type), old = edit(d, {});
     for (const p of bodyFormParamDefs) delete old.body.values[p.id];

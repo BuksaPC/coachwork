@@ -10,7 +10,7 @@
  * fairness and a hard feasibility projection after each pass. Caps are closed faces, not outline functions.
  */
 import type { BlueprintCurve, BlueprintFit, BlueprintHandle, BodyBlueprint, CarDesign, ReferenceView } from '../core/design';
-import { buildCage, KH, NS, RING, ROW, ST, type Cage } from './cage';
+import { buildCage, KH, NS, RING, ROW, ST, ringIndex, type Cage } from './cage';
 import { subdivide } from './subdiv';
 import { blueprintCreases, blueprintDetail } from './blueprint-resolution';
 import { bandFalloff, constrainBlueprint, constrainOffsets, constrainPackaging, fairSystem, adaptBreaks, fitBasis, BASE_BREAKS, type FairSystem } from './blueprint-regularize';
@@ -129,6 +129,27 @@ export function blueprintActive(b: BodyBlueprint | undefined): b is BodyBlueprin
   return !!b && b.enabled === true;
 }
 
+/**
+ * The cabin cross-creases (roof end, deck start, tail top) belong to a template that bends there. A fit can draw the surface
+ * straight through such a station (a hatch glass running on into the tailgate): a crease that is left on a nearly straight
+ * profile only rounds a few millimetres and shows as a dimple in the reflections, so its sharpness follows the bend that is
+ * really there (under 6 degrees none, full from 24).
+ */
+export function softenStraightCreases(cage: Cage): void {
+  const at = (s: number, k: number): number[] => [0, 1, 2].map((c) => cage.pos[(s * RING + k) * 3 + c]);
+  for (const st of [ST.roofEnd, ST.deckStart, ST.tailTop]) for (let k = ROW.belt; k < KH; k++) {
+    const m = ringIndex(k, 1);
+    if (cage.sharpU[st * RING + m] <= 0) continue;
+    const a = at(st - 1, m), b = at(st, m), c = at(st + 1, m);
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
+    const lu = Math.hypot(...u), lv = Math.hypot(...v);
+    if (lu < 1e-6 || lv < 1e-6) continue;
+    const bend = Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (lu * lv)))) * 180 / Math.PI;
+    const t = Math.max(0, Math.min(1, (bend - 6) / 18)), keep = t * t * (3 - 2 * t);
+    for (const side of [1, -1]) cage.sharpU[st * RING + ringIndex(k, side)] *= keep;
+  }
+}
+
 /** Replays the stored fit on a freshly built cage. Pushes a warning instead of failing when the data is unusable. */
 export function applyBlueprint(cage: Cage, b: BodyBlueprint | undefined, warnings: string[]): void {
   if (!blueprintActive(b)) return;
@@ -140,6 +161,7 @@ export function applyBlueprint(cage: Cage, b: BodyBlueprint | undefined, warning
   const reference = { ...cage, pos: new Float64Array(cage.pos) };
   applyOffsets(cage.pos, f.offsets, strength);
   constrainBlueprint(reference, cage.pos);
+  softenStraightCreases(cage);
   if (strength < 0.999) warnings.push(`Blueprint fit was eased to ${Math.round(strength * 100)}% so the surface does not fold; smooth the curves or reduce the change.`);
 }
 

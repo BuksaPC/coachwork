@@ -17,6 +17,9 @@ import { num, numOrAuto, resolveParams, str, bool } from '../core/params';
 import { tireDims } from '../core/wheels';
 import { bodyParamDefs, type TailType } from './params';
 
+/** Smallest run (m) of body corner kept in front of the front arch / behind the rear arch (see buildCage). */
+const CORNER_RUN = 0.05;
+
 export const NS = 42;
 export const KH = 14; // rows per half including both centre rows
 export const RING = 26;
@@ -186,13 +189,18 @@ export function buildCage(values: Values, wheels: Values): Cage {
   // ---- overall dimensions
   const wb = n('size.wheelbase');
   let L = n('size.length');
-  if (L < wb + 0.5) {
+  // An overhang shorter than the wheel arch (opening half-span plus its edge margin) puts the arch edge station beyond the nose
+  // tip: the nose stations fold back over the fender and the body crumples. Each overhang keeps a run of corner in front of
+  // (behind) the arch.
+  const archSpan = (axle: 'front' | 'rear') => (tireDims(wheels, axle).radius + n('arches.wheelGap')) * (str(P, 'arches.shape') === 'flattop' ? 1.06 : 1);
+  const minOhF = archSpan('front') + 0.03 + CORNER_RUN, minOhR = archSpan('rear') + 0.03 + CORNER_RUN;
+  if (L < wb + minOhF + minOhR) {
     warnings.push('Length is shorter than the wheelbase plus minimal overhangs; using the minimum.');
-    L = wb + 0.5;
+    L = wb + minOhF + minOhR;
   }
   const requestedOhF = n('size.frontOverhang') + n('engineBay.frontOverhang');
-  const ohF = clamp(requestedOhF, 0.25, L - wb - 0.25);
-  if (ohF !== requestedOhF) warnings.push('Front overhang leaves too little rear overhang; clamped.');
+  const ohF = clamp(requestedOhF, minOhF, L - wb - minOhR);
+  if (ohF !== requestedOhF) warnings.push(ohF < requestedOhF ? 'Front overhang leaves too little rear overhang; clamped.' : 'Front overhang is shorter than the wheel arch needs; clamped.');
   const yF = -wb / 2 - ohF;
   const yR = yF + L;
   const yAF = -wb / 2;
