@@ -59,14 +59,14 @@ function Sec({ title, children, open }: { title: string; children: preact.Compon
 }
 
 /** Live handling readout shown above the chassis sliders. */
-export function HandlingPanel({ car }: { car: BuiltLite | null }) {
+export function HandlingPanel({ car, omitBrakes, omitFigures }: { car: BuiltLite | null; omitBrakes?: boolean; omitFigures?: boolean }) {
   const a = useAnalysis(car);
   if (!a) return null;
   const finalDrive = 1;
   const radius = a.input.drive === 'FWD' ? a.input.front.tyreRadius : a.input.rear.tyreRadius;
   return (
     <div class="handling-panel" data-testid="handling-panel">
-      <KeyFigures a={a} />
+      {!omitFigures && <KeyFigures a={a} />}
       <Sec title="Understeer / oversteer" open>
         <UndersteerChart a={a} />
         <p class="muted" title={helpTitle('chassis.characteristicSpeed')}>Steering needed at {(a.handling.refSpeed * 3.6).toFixed(0)} km/h. Above the dashed neutral line the car understeers, below it oversteers. Characteristic speed: {a.handling.characteristicSpeed ? `${(a.handling.characteristicSpeed * 3.6).toFixed(0)} km/h` : a.handling.criticalSpeed ? `critical ${(a.handling.criticalSpeed * 3.6).toFixed(0)} km/h (oversteer)` : 'neutral'}.</p>
@@ -89,9 +89,11 @@ export function HandlingPanel({ car }: { car: BuiltLite | null }) {
       <Sec title="Speed per gear vs rpm">
         <GearChart gears={a.performance.gearing.map((g) => ({ label: g.label, ratio: g.ratio }))} maxRpm={a.input.maxRpm} idle={a.input.idleRpm} redline={a.input.redlineRpm} tyreRadius={radius} finalDrive={finalDrive} />
       </Sec>
-      <Sec title="Brakes: torque, balance and fade">
-        <BrakePanel input={a.input} />
-      </Sec>
+      {!omitBrakes && (
+        <Sec title="Brakes: torque, balance and fade">
+          <BrakePanel input={a.input} />
+        </Sec>
+      )}
       <Sec title="g-g diagram (estimate)">
         <GgChart a={a} />
       </Sec>

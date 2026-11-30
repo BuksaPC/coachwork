@@ -1,5 +1,5 @@
 import { EngineFitNotice } from '../components/EngineFitNotice';
-import { HandlingPanel } from '../components/HandlingPanel';
+import { HandlingPanel, useAnalysis } from '../components/HandlingPanel';
 import { useState } from 'preact/hooks';
 import { BodyGallery } from '../components/BodyGallery';
 import { changeBodyType } from '../state/design-ops';
@@ -13,6 +13,7 @@ import { ValuesPanel } from '../components/ValuesPanel';
 import { SuspensionSection, nonSuspensionDefs } from '../components/SuspensionPanel';
 import { buildStore } from '../state/app';
 import { useStore } from '../state/store';
+import { BrakePanel } from '../components/BrakePanel';
 
 export function BodyTab() {
   const [open, setOpen] = useState(false);
@@ -35,13 +36,21 @@ export const WheelsTab = () => <div class="stack"><div class="row-actions wrap" 
 export const InteriorTab = () => <ValuesPanel defs={interiorParamDefs} target={{ kind: 'interior' }} id="interior-params" empty="The parts module does not define interior parameters yet." />;
 export { PaintTab } from './PaintTab';
 
+type ChassisSection = 'suspension' | 'brakes' | 'steering' | 'structure';
+const CH_LABELS: Record<ChassisSection, string> = { suspension: 'Suspension', brakes: 'Brakes', steering: 'Steering & tyres', structure: 'Structure & mass' };
+const CH_GROUPS: Record<ChassisSection, string[] | undefined> = { suspension: undefined, brakes: ['Brakes'], steering: ['Steering', 'Tyres'], structure: undefined };
+
 export function ChassisTab() {
   const car = useStore(buildStore, (s) => s.car);
+  const [section, setSection] = useState<ChassisSection>('suspension');
   const v = car?.vehicle as (BeamNGVehicle & { weightDistribution?: number; frontWeightFraction?: number }) | undefined;
   const front = v?.frontWeightFraction ?? v?.weightDistribution;
+  const a = useAnalysis(car);
+  const claimed = new Set(Object.values(CH_GROUPS).flatMap((g) => g ?? []));
+  const sectionDefs = (id: ChassisSection) => nonSuspensionDefs.filter((d) => (id === 'structure' ? !claimed.has(d.group ?? '') : (CH_GROUPS[id] ?? []).includes(d.group ?? '')));
   return (
-    <div>
-      <div class="cards" data-testid="chassis-summary">
+    <div class="stack">
+      <div class="cards ch-summary" data-testid="chassis-summary">
         <div class="card">
           <div class="card-k">Mass</div>
           <div class="card-v mono">{v ? Math.round(v.massKg) : '-'}<small> kg</small></div>
@@ -59,9 +68,24 @@ export function ChassisTab() {
           <div class="card-v mono">{car ? `${car.body.layout.trackFront.toFixed(2)} / ${car.body.layout.trackRear.toFixed(2)}` : '-'}<small> m</small></div>
         </div>
       </div>
-      <HandlingPanel car={car} />
-      <SuspensionSection car={car} />
-      <ValuesPanel defs={nonSuspensionDefs} target={{ kind: 'chassis' }} id="chassis-params" empty="The BeamNG module does not define chassis parameters yet." />
+      <div class="seg ch-sections" role="group" aria-label="Chassis section" data-testid="chassis-sections">
+        {(Object.keys(CH_LABELS) as ChassisSection[]).map((id) => (
+          <button key={id} type="button" class={section === id ? 'on' : ''} aria-pressed={section === id} data-section={id} onClick={() => setSection(id)}>{CH_LABELS[id]}</button>
+        ))}
+      </div>
+      {section === 'suspension' && <SuspensionSection car={car} />}
+      {section === 'brakes' && (
+        <section class="stack" data-section="brakes">
+          <ValuesPanel defs={sectionDefs('brakes')} target={{ kind: 'chassis' }} id="chassis-brakes" openFirst={1} />
+          {a && <BrakePanel input={a.input} />}
+        </section>
+      )}
+      {section === 'steering' && <ValuesPanel defs={sectionDefs('steering')} target={{ kind: 'chassis' }} id="chassis-steering" openFirst={2} />}
+      {section === 'structure' && <ValuesPanel defs={sectionDefs('structure')} target={{ kind: 'chassis' }} id="chassis-params" empty="The BeamNG module does not define chassis parameters yet." />}
+      <details class="chart-wrap ch-charts" data-testid="chassis-charts">
+        <summary class="sub">Handling charts and analysis</summary>
+        <HandlingPanel car={car} omitBrakes />
+      </details>
     </div>
   );
 }
