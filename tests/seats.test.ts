@@ -51,7 +51,7 @@ describe('seat styles', () => {
     for (const s of ['bucket', 'comfort', 'bench']) expect(mats(s)).not.toContain('carbon');
     const D = Object.fromEntries(styles.map((s) => [s, dims(s)]));
     expect(D.bench.h).toBeLessThan(D.comfort.h);
-    expect(D.racing.h).toBeGreaterThan(D.bucket.h);
+    expect(D.racing.h).toBeLessThan(D.bucket.h + 0.03); // shell never towers over the sport bucket
     expect(D.racing.w).toBeLessThan(D.comfort.w);
     expect(tris(only('racing'))).toBeGreaterThan(tris(only('bench')));
     expect(tris(only('comfort'))).toBeGreaterThan(tris(only('bench')));
@@ -79,6 +79,8 @@ describe('seats fit every body type', () => {
         const b = meshBounds(k.done('s'));
         const over = Math.max(layout.cabin.min[0] - b.min[0], b.max[0] - layout.cabin.max[0]);
         if (over > 0.005) bad.push(`${t.id}/${s} +${over.toFixed(3)}`);
+        const hi = b.max[2] - (layout.cabin.max[2] - 0.05);
+        if (hi > 0.002) bad.push(`${t.id}/${s} top +${hi.toFixed(3)}`);
       }
     }
     expect(bad).toEqual([]);
