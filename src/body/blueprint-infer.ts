@@ -2,6 +2,7 @@
 import type { BlueprintCurve, CarDesign, Values } from '../core/design';
 import { bodyParamDefs } from './params';
 import { sampleCurve } from './blueprint';
+import { curveWords, paramWords } from './blueprint-words';
 import { cabinValuesFromCurves } from './blueprint-features';
 import { tireDims } from '../core/wheels';
 import { ROW, RING, buildCage } from './cage';
@@ -54,7 +55,7 @@ export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
       if (!Number.isFinite(value)) return;
       const raw = value;
       if (def?.kind === 'number') value = clamp(value, def.min, def.max);
-      if (Math.abs(raw - value) > 0.0001) warnings.push(`${id} held at the limit (${value}).`);
+      if (Math.abs(raw - value) > 0.0001) warnings.push(`The ${paramWords(id)} your drawing asks for is beyond what the body can do, so it was held at its limit.`);
       value = Math.round(value * 1e5) / 1e5;
     }
     values[id] = value; inferred.push({ id, value, source, ...(approximate ? { approximate: true } : {}) });
@@ -146,7 +147,7 @@ export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
   }
   for (const glass of [ws, rw]) if (glass && top) {
     const miss = Math.max(...glass.points.map(p => Math.abs((at(top, p.h) ?? p.v) - p.v)));
-    if (miss > 0.05) warnings.push(`${glass.id} and profile top disagree by up to ${(miss * 1000).toFixed(0)} mm; glass and profile are independent constraints.`);
+    if (miss > 0.05) warnings.push(`The ${curveWords(glass.id)} and the roofline are ${(miss * 1000).toFixed(0)} mm apart in places; the glass and the roofline are fitted separately, so a small step can show where they meet.`);
   }
   const tail = drawnTail(input);
   if (tail) put('rear.tailType', tail, 'rear glass and profile landing', true);
@@ -230,7 +231,7 @@ export function inferBlueprintGlobals(input: CarDesign): GlobalInference {
   const cabin = cabinValuesFromCurves(design);
   for (const [id, v] of Object.entries(cabin)) put(id, v, 'windscreen/rear glass cabin pins');
   design = { ...design, body: { ...design.body, values: { ...design.body.values, ...values } } };
-  if (!top) warnings.push('Draw the profile top to infer length, height and overhangs.');
+  if (!top) warnings.push('Draw the roofline (the top line of the side view) so the length, height and overhangs can be worked out.');
   if (!af || !ar) warnings.push('Both arch lips are needed to infer wheelbase and tyre envelopes.');
   if (!plan && !sec) warnings.push('Draw a plan outline or cabin section to infer width and track.');
   return { design, values, wheels, inferred, warnings };

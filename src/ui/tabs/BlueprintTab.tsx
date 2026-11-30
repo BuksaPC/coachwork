@@ -421,7 +421,7 @@ function FitInfo({ info, testid = 'blueprint-info' }: { info: string; testid?: s
   const head = fitted ? `The car follows your lines (worst miss ${Math.round(+miss![1])} mm).` : rest.slice(0, 2).join(' ');
   const more = [...rest.slice(fitted ? 2 : 2), ...kept, ...sliders];
   return <div class="stack" data-testid={testid} role="status">
-    <p class={/held at the limit/.test(info) || large ? 'warn-text' : 'muted'}>{head}{kept.length > 0 ? ` ${kept.length} area${kept.length === 1 ? ' was' : 's were'} smoothed to keep the body clean.` : ''}</p>
+    <p class={/held at (the|its) limit|held at the lowest height/.test(info) || large ? 'warn-text' : 'muted'}>{head}{kept.length > 0 ? ` ${kept.length} area${kept.length === 1 ? ' was' : 's were'} smoothed to keep the body clean.` : ''}</p>
     {large && <p class="warn-text">The body is more than 5 cm from your lines somewhere: it gave way to stay smooth. Fewer, smoother points fit best, and every view should draw the same car.</p>}
     {more.length > 0 && <details class="bp-more"><summary>{more.length} detail{more.length === 1 ? '' : 's'}: what was smoothed or limited</summary><ul>{more.map((x, i) => <li key={i} class="muted">{x}</li>)}</ul></details>}
   </div>;

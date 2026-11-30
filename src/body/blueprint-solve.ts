@@ -7,12 +7,15 @@ import type { BodyBlueprint, CarDesign, Values } from '../core/design';
 import { applyOffsets, extractBlueprint, fitBlueprint, type BlueprintFitResult, type PackageFloor } from './blueprint';
 import { cabinValuesFromCurves, featureCurvesFrom, fitArchLips } from './blueprint-features';
 import { builtFeatures } from './blueprint-fidelity';
-import { buildCage } from './cage';
+import { buildCage, RING, ROW, ST } from './cage';
 import { inferBlueprintGlobals, type InferredSetting } from './blueprint-infer';
 import { constrainOffsets } from './blueprint-regularize';
 import { blueprintCreases } from './blueprint-resolution';
 import { cleanPass } from './blueprint-clean';
 import { linesToCuts } from './panel-lines';
+import { resolveDrawing, resolveWithBody } from './blueprint-resolve';
+import { saneEnds } from './blueprint-ends';
+import { isSmooth, roughness } from './blueprint-smooth';
 
 export interface BlueprintSolveResult extends BlueprintFitResult {
   /** Global slider values inferred from the drawing, including the existing cabin-pin solve. */
@@ -40,18 +43,37 @@ export function cabinValuesCached(design: CarDesign): Record<string, number> {
   return out;
 }
 
-/**
- * Solves everything the curves of `design` ask for; returns the updated design (values and fit) and the report.
- * First infers global dimensions and body sliders from the drawing (when `inferGlobals` is on), then fits the local cage.
- * `quick` is for live dragging: global inference is skipped (the sliders of the last full fit stay), fewer solver passes;
- * the full solve follows on release.
- */
-export function solveBlueprint(design: CarDesign, floors: PackageFloor[] | ((design: CarDesign) => PackageFloor[]) = [], quick = false): { design: CarDesign; result: BlueprintSolveResult } {
-  const bp = design.body.blueprint!;
-  const global = !quick && bp.inferGlobals !== false ? inferBlueprintGlobals(design) : null;
-  const values = global?.values ?? cabinValuesCached(design);
-  const d1: CarDesign = global?.design ?? (Object.keys(values).length ? { ...design, body: { ...design.body, values: { ...design.body.values, ...values } } } : design);
-  const r = fitBlueprint(d1, typeof floors === 'function' ? floors(d1) : floors, quick);
+/** Height of the sill-lip row between the wheel arches on the slider body (the lowest line the sill curve can be pulled to). */
+function lipHeight(d: CarDesign): number {
+  const cage = buildCage(d.body.values, d.wheels);
+  let z = Infinity;
+  for (let s = ST.fArch1 + 1; s < ST.rArch0; s++) z = Math.min(z, cage.pos[(s * RING + ROW.lip) * 3 + 2]);
+  return z;
+}
+
+function stationYOf(d: CarDesign): (s: number) => number {
+  const cage = buildCage(d.body.values, d.wheels);
+  return (s) => cage.pos[(s * RING + ROW.roof) * 3 + 1];
+}
+
+/** One solve; `resolve` settles contradictory lines and unsafe end shapes first (see solveBlueprint for when that is used). */
+export function solveBlueprintMode(design: CarDesign, floors: PackageFloor[] | ((design: CarDesign) => PackageFloor[]), quick: boolean, resolve: boolean): { design: CarDesign; result: BlueprintSolveResult } {
+  const drawn = design.body.blueprint!;
+  // Contradictory lines are settled on a copy before anything is fitted; the user's drawing is stored untouched.
+  const notes: string[] = [];
+  const drawing = resolve ? resolveDrawing(drawn.curves, notes) : { curves: drawn.curves, notes };
+  const withCurves = (d: CarDesign, curves: typeof drawn.curves): CarDesign => ({ ...d, body: { ...d.body, blueprint: { ...d.body.blueprint!, curves } } });
+  const bp = { ...drawn, curves: drawing.curves };
+  const global = !quick && bp.inferGlobals !== false ? inferBlueprintGlobals(withCurves(design, drawing.curves)) : null;
+  let values = global?.values ?? cabinValuesCached(withCurves(design, drawing.curves));
+  const d00: CarDesign = global?.design ?? (Object.keys(values).length ? { ...design, body: { ...design.body, values: { ...design.body.values, ...values } } } : design);
+  const d0 = resolve && global && !quick ? saneEnds(d00, notes) : d00;
+  if (d0 !== d00) values = { ...values, ...Object.fromEntries(Object.keys(d0.body.values).filter((k) => d0.body.values[k] !== d00.body.values[k]).map((k) => [k, d0.body.values[k]])) } as Values;
+  const floorList = typeof floors === 'function' ? floors(d0) : floors;
+  const resolved = resolve ? resolveWithBody(drawing.curves, { lipZ: lipHeight(d0), stationY: stationYOf(d0), floors: floorList }, notes) : { curves: drawing.curves, floors: floorList };
+  const d1 = withCurves(d0, resolved.curves);
+  const r = fitBlueprint(d1, resolved.floors, quick, resolve);
+  r.warnings.unshift(...notes);
   r.warnings.push(...(global?.warnings ?? []));
   const offsets = r.fit.offsets.slice();
   const cage = buildCage(d1.body.values, d1.wheels);
@@ -67,13 +89,34 @@ export function solveBlueprint(design: CarDesign, floors: PackageFloor[] | ((des
   const archResidual = fitArchLips(cage, fittedBp, offsets, r.fit.strength, applyConstrained, quick ? 7e-4 : 0);
   constrainOffsets(cage, offsets, r.fit.strength);
   // Clean base body first: smooth locally wherever the defect checker still finds a dent, crease, fold or intersection.
-  const clean = quick ? null : cleanPass({ ...d1, body: { ...d1.body, blueprint: fittedBp } }, cage, offsets, r.fit.strength);
+  // the stored design keeps the lines as drawn, and the defect report the user sees is made on that design: clean against it
+  const stored = fittedBp.curves.map((c) => { const o = drawn.curves.find((x) => x.id === c.id); return o && (c.id === 'belt' || c.id === 'rocker') ? { ...c, points: o.points } : c; });
+  const clean = quick ? null : cleanPass({ ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } }, cage, offsets, r.fit.strength, resolve);
   if (clean) r.warnings.push(...clean.warnings);
-  const fit = { ...r.fit, offsets };
-  let solved = { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, fit } } };
+  const fit = { ...r.fit, offsets, ...(resolve ? { resolved: true } : {}) };
+  // the stored design keeps the lines as drawn; the fit is what the relaxed copy produced
+  let solved = { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored, fit } } };
   // Saved cut UVs belong to the previous surface: reproject the drawn seams after the surface changes.
   if (bp.panelLines?.some((c) => c.visible !== false)) solved = { ...solved, body: { ...solved.body, cuts: linesToCuts(solved).cuts } };
   return { design: solved, result: { ...r, fit, values, inferred: global?.inferred ?? [], wheelValues: global?.wheels ?? {}, archResidual, residual: Math.max(r.residual, archResidual) } };
+}
+
+/**
+ * Solves everything the curves of `design` ask for; returns the updated design (values and fit) and the report.
+ * First infers global dimensions and body sliders from the drawing (when `inferGlobals` is on), then fits the local cage.
+ * `quick` is for live dragging: global inference is skipped (the sliders of the last full fit stay), fewer solver passes;
+ * the full solve follows on release.
+ *
+ * A trace that fits cleanly is left exactly as drawn. Only when the plain fit still shows a defect (or the body is not smooth)
+ * are the contradictory lines settled first and the fit repeated (blueprint-resolve.ts, blueprint-ends.ts); the user is told
+ * what was adjusted. A drag follows the mode of the last full fit so the two never disagree.
+ */
+export function solveBlueprint(design: CarDesign, floors: PackageFloor[] | ((design: CarDesign) => PackageFloor[]) = [], quick = false): { design: CarDesign; result: BlueprintSolveResult } {
+  if (quick) return solveBlueprintMode(design, floors, true, design.body.blueprint?.fit?.resolved === true);
+  const plain = solveBlueprintMode(design, floors, false, false);
+  if (isSmooth(plain.design)) return plain;
+  const settled = solveBlueprintMode(design, floors, false, true);
+  return roughness(settled.design) <= roughness(plain.design) ? settled : plain;
 }
 
 /**

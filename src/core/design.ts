@@ -281,6 +281,8 @@ export interface BlueprintFit {
   strength: number;
   /** Signature of the curves this fit was solved for (blueprint-ops curveSig): a fit whose curves have since changed is stale. */
   sig?: string;
+  /** True when the lines were settled first (contradictions resolved, see blueprint-resolve.ts); a live drag then does the same. */
+  resolved?: boolean;
 }
 
 export interface BodyBlueprint {

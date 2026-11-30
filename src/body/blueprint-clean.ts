@@ -37,9 +37,10 @@ export function fairEnds(offsets: number[], reach = 15, passes = 24): void {
   }
 }
 
-export function cleanPass(design: CarDesign, cage: Cage, offsets: number[], strength: number): CleanReport {
+export function cleanPass(design: CarDesign, cage: Cage, offsets: number[], strength: number, guardClosing = false): CleanReport {
   const bp = design.body.blueprint!;
   const withFit = () => ({ ...design, body: { ...design.body, blueprint: { ...bp, enabled: true, fit: { offsets, strength } } } });
+  const withFit2 = (o: number[]) => ({ ...design, body: { ...design.body, blueprint: { ...bp, enabled: true, fit: { offsets: o, strength } } } });
   const moved = new Map<string, { mm: number; area: string }>();
   const original = offsets.slice();
   let eased = false, rippleFixed = 0;
@@ -170,11 +171,30 @@ export function cleanPass(design: CarDesign, cage: Cage, offsets: number[], stre
     if (cost(next) < cost(state) - 0.05) { offsets.splice(0, offsets.length, ...trial); state = next; } else gain *= 0.5;
   }
   if (ripples0 && wavy(state).length < ripples0) rippleFixed = ripples0 - wavy(state).length;
+  // the closing hard-limit pass may move nodes after the last check: keep it only if it does not bring a dent / crease back
+  const solid = (ds: SurfaceDefect[]) => ds.length - wavy(ds).length;
+  const settled = offsets.slice();
   constrainOffsets(cage, offsets, strength);
+  if (guardClosing) {
+    const closing = blueprintDefects(withFit()).defects;
+    if (solid(closing) > solid(state)) offsets.splice(0, offsets.length, ...settled); else state = closing;
+  }
+  // A single pinched station (one node far from the average of its neighbours along the car) reads as a ripple: even it out.
+  if (guardClosing && wavy(state).length) for (let pass = 0; pass < 3 && wavy(state).length; pass++) {
+    const trial = offsets.slice();
+    for (let st = 14; st <= 27; st++) for (let k = ROW.floorEdge; k <= ROW.belt; k++) {
+      if (cage.sharpV[st * RING + k] >= 0.5) continue;
+      const i = (st * KH + k) * 3, avg = [0, 1, 2].map((c) => (offsets[i - KH * 3 + c] + offsets[i + KH * 3 + c]) / 2);
+      if (Math.hypot(...[0, 1, 2].map((c) => offsets[i + c] - avg[c])) < 0.02) continue;
+      for (let c = 0; c < 3; c++) trial[i + c] = Math.round((avg[c] + (offsets[i + c] - avg[c]) * 0.2) * 1e5) / 1e5;
+    }
+    const next = blueprintDefects(withFit2(trial)).defects;
+    if (cost(next) < cost(state) - 0.05) { offsets.splice(0, offsets.length, ...trial); state = next; } else break;
+  }
   remaining += wavy(state).length;
   const areas = new Map<string, number>();
   for (const m of moved.values()) areas.set(m.area, Math.max(areas.get(m.area) ?? 0, m.mm));
-  const warnings = [...areas].map(([area, mm]) => `Kept clean: the fit around the ${area} was smoothed (up to ${mm.toFixed(0)} mm off the drawn curves) to avoid a dent, crease or fold.`);
+  const warnings = [...areas].map(([area, mm]) => `Kept clean: the fit around the ${area} was smoothed ${mm < 15 ? 'slightly' : mm < 60 ? `(by up to ${Math.round(mm / 10)} cm)` : 'strongly, so the body there is plainer than your lines'} to avoid a dent, crease or fold.`);
   if (rippleFixed) warnings.push(`Kept clean: ${rippleFixed} wavy patch${rippleFixed === 1 ? '' : 'es'} on the body side were faired out (the fit was relaxed there).`);
   if (eased) warnings.push('Kept clean: the character line was blended into a wheel arch (it sat within centimetres of the lip).');
   if (remaining) warnings.push(`${remaining} surface defect${remaining === 1 ? '' : 's'} could not be removed automatically; see the defect report.`);
