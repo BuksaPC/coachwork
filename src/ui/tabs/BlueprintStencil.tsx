@@ -6,7 +6,8 @@ import { designStore, notify } from '../state/app';
 import { session, useSession } from '../state/blueprint-session';
 import { useStore } from '../state/store';
 import { removeReference, updateReference } from '../reference/reference';
-import { addStencil, calibrateStencil, readStencilFile, stencilOf } from '../reference/stencil';
+import { setupGuides } from '../../body/blueprint-setup';
+import { addStencil, calibrateStencil, calibrateStencilToWheels, readStencilFile, stencilOf } from '../reference/stencil';
 
 const NAMES: Record<ReferenceView, string> = { side: 'side', top: 'top', front: 'front', rear: 'rear' };
 
@@ -15,7 +16,7 @@ export function StencilBar({ view }: { view: ReferenceView }) {
   const pts = useSession((s) => s.stencilPts);
   const r = stencilOf(refs, view);
   const file = useRef<HTMLInputElement>(null);
-  const [metres, setMetres] = useState('');
+  const [typed, setMetres] = useState('');
   const [open, setOpen] = useState(false);
   const set = (patch: Parameters<typeof updateReference>[2], key?: string) => designStore.update((d) => updateReference(d, r!.id, patch), key ? `stencil:${r!.id}:${key}` : undefined);
 
@@ -32,12 +33,17 @@ export function StencilBar({ view }: { view: ReferenceView }) {
   };
   const apply = () => {
     if (!r || !pts || pts.length < 2) return;
-    const patch = calibrateStencil(r, pts[0], pts[1], Number(metres));
+    // a side picture calibrated on the wheelbase also snaps onto the wheels (the proportions are known)
+    const g = r.view === 'side' ? setupGuides(designStore.design) : null;
+    const onWheels = !!g && Math.abs(Number(metres) - g.wheelbase) < 0.01;
+    const patch = onWheels ? calibrateStencilToWheels(r, pts[0], pts[1], { h: g!.wheelF.h, v: g!.wheelF.r }, { h: g!.wheelR.h, v: g!.wheelR.r }) : calibrateStencil(r, pts[0], pts[1], Number(metres));
     if (!patch) { notify('Click two clearly different points and enter a distance above zero.', 'error'); return; }
     set(patch);
     session.patch({ stencilPts: null });
-    notify('Stencil calibrated.');
+    notify(onWheels ? 'Stencil scaled and placed on the wheels.' : 'Stencil calibrated. Use Adjust to move it into place.');
   };
+  // the wheelbase is the usual known distance: it is filled in for a side picture
+  const metres = typed || (r?.view === 'side' ? setupGuides(designStore.design).wheelbase.toFixed(2) : '');
   const widthM = r ? r.width * referenceScales(r).x : 0;
   return (
     <div class="bp-stencil stack" data-testid="bp-stencil">
@@ -55,7 +61,7 @@ export function StencilBar({ view }: { view: ReferenceView }) {
         </div>
         <div class="row-actions wrap">
           <button class={`btn small ${pts ? 'on' : ''}`} data-testid="stencil-calibrate" aria-pressed={!!pts} onClick={() => session.patch({ stencilPts: pts ? null : [], draw: null })} title="Click two points on the picture whose real distance you know (e.g. the wheel centres), then enter it">{pts ? 'Cancel calibration' : 'Calibrate: 2 points'}</button>
-          {pts && <span class="muted" role="status">{pts.length < 2 ? `Click point ${pts.length + 1} of 2 on the picture.` : 'Real distance between the points (m):'}</span>}
+          {pts && <span class="muted" role="status">{pts.length < 2 ? `Click point ${pts.length + 1} of 2 on the picture.` : 'Real distance between the two points (m); the wheelbase is filled in:'}</span>}
           {pts && pts.length === 2 && <>
             <input class="numeric mono" type="number" min={0.05} step={0.01} placeholder="e.g. 2.60" aria-label="Real distance in metres" data-testid="stencil-distance" value={metres} onInput={(e) => setMetres((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === 'Enter') apply(); }} />
             <button class="btn small primary" data-testid="stencil-apply" disabled={!(Number(metres) > 0)} onClick={apply}>Apply</button>

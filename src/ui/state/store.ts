@@ -54,6 +54,9 @@ export interface DesignState {
 
 const HISTORY_LIMIT = 200;
 const COALESCE_MS = 1200;
+/** Keys of one pointer gesture (a sculpt stroke, a cage or pillar drag): unique per gesture and ended by endCoalesce on release,
+ * so a slow rebuild between two samples (a heavy body, a paused hand) must not split the stroke into two undo steps. */
+const gestureKey = (key: string | undefined) => key !== undefined && /^(sculpt|cage|pillar):/.test(key);
 
 /**
  * The design store. `state.design` is the design of the active trim (src/core/trims.ts): for a design without trims or with
@@ -67,6 +70,7 @@ export class DesignStore {
   private current: CarDesign;
   private lastKey: string | null = null;
   private lastTime = 0;
+  private closedKey: string | null = null;
   private revCounter = 0;
 
   constructor(initial: CarDesign, private now: () => number = () => Date.now()) {
@@ -111,7 +115,9 @@ export class DesignStore {
     const cur = this.current;
     if (next === cur) return;
     const t = this.now();
-    const coalesce = key !== undefined && key === this.lastKey && t - this.lastTime < COALESCE_MS && this.past.length > 0;
+    // the last result of a gesture can land just after its release (endCoalesce): it still belongs to that gesture's step
+    const straggler = gestureKey(key) && this.lastKey === null && key === this.closedKey;
+    const coalesce = key !== undefined && (straggler || (key === this.lastKey && (gestureKey(key) || t - this.lastTime < COALESCE_MS))) && this.past.length > 0;
     if (!coalesce) {
       this.past.push(cur);
       if (this.past.length > HISTORY_LIMIT) this.past.shift();
@@ -144,6 +150,7 @@ export class DesignStore {
 
   /** Ends the current coalescing run, so the next change starts a new undo step. */
   endCoalesce(): void {
+    if (this.lastKey !== null) this.closedKey = this.lastKey;
     this.lastKey = null;
   }
 
@@ -151,7 +158,7 @@ export class DesignStore {
     const prev = this.past.pop();
     if (!prev) return;
     this.future.push(this.current);
-    this.lastKey = null;
+    this.lastKey = null; this.closedKey = null;
     this.publish(prev);
   }
 

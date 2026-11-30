@@ -57,6 +57,18 @@ describe('DesignStore history', () => {
     expect(steps).toBe(4);
   });
 
+  it('a sculpt stroke stays one undo step however slowly its samples arrive', () => {
+    const { store, tick } = setup();
+    const d0 = store.design;
+    for (const w of [2.6, 2.7, 2.8]) { tick(4000); store.commit(wb(store.design, w), 'sculpt:7:123'); }
+    store.endCoalesce();
+    store.commit(wb(store.design, 2.85), 'sculpt:7:123'); // the last in-flight sample lands after the release
+    store.commit(wb(store.design, 2.9), 'sculpt:8:456');
+    store.undo(); expect(store.design.body.values['size.wheelbase']).toBeCloseTo(2.85);
+    store.undo(); expect(store.design).toBe(d0);
+    expect(store.state.get().canUndo).toBe(false);
+  });
+
   it('clears redo on a new change and tracks dirty against the saved design', () => {
     const { store } = setup();
     store.commit(wb(store.design, 2.7));

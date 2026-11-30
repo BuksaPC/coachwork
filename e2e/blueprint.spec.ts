@@ -39,6 +39,8 @@ test('blueprint offers blank or edit-current, and the guide builds the car live 
   await expect(page.getByTestId('engine-fit-status')).toHaveCount(0);
   await expect(page.getByTestId('warnings-btn')).toContainText('0 warnings');
   await expect(page.getByTestId('guide-example')).toBeVisible();
+  // a blank build has no body yet, so no engine / head-room packaging labels on the canvas
+  await expect(page.getByTestId('blueprint-packaging-overlay')).toHaveCount(0);
   // redraw the front arch (3-point arc; the rear one stays on its seeded wheel): the guide moves on by itself and the car updates without a Fit press
   await page.getByTestId('guide-draw-archF').click();
   for (const p of [[-1.7, 0.2], [-1.32, 0.68], [-0.95, 0.2]]) await click(page, p[0], p[1]);
@@ -98,5 +100,21 @@ test('drawing in the 3D viewer places the same line as the panel canvas', async 
   await page.waitForTimeout(1500);
   await page.mouse.click(cx - 230, cy + 60); await page.mouse.click(cx - 190, cy - 5); await page.mouse.click(cx - 150, cy + 60);
   await expect(page.getByTestId('guide-draw-archF')).toContainText('✓', { timeout: 10000 });
+  expect(errors).toEqual([]);
+});
+
+test('the windscreen is two clicks and Enter, and its Finish button says why it is disabled', async ({ page }) => {
+  const errors = await open(page);
+  await page.getByTestId('bp-start-blank').click();
+  await page.getByTestId('setup-continue').click();
+  await page.getByTestId('guide-step-glass').click();
+  await page.getByTestId('guide-draw-wsSide').click();
+  await click(page, -0.9, 0.8);
+  await expect(page.getByTestId('blueprint-draw-finish')).toBeDisabled();
+  await expect(page.getByTestId('blueprint-draw-finish')).toHaveAttribute('title', /at least 2 points/);
+  await click(page, -0.3, 1.2);
+  await expect(page.getByTestId('blueprint-draw-finish')).toBeEnabled();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('guide-draw-wsSide')).toContainText('\u2713');
   expect(errors).toEqual([]);
 });

@@ -9,15 +9,15 @@ import { SetupCard } from './BlueprintSetup';
 export function EntryChoice({ onBlank, onCurrent, busy }: { onBlank(): void; onCurrent(): void; busy?: boolean }) {
   return (
     <div class="bp-entry" data-testid="bp-entry">
-      <p class="muted">Draw the car body as lines. The body follows your lines as you draw. How do you want to begin?</p>
+      <p class="muted">Shape the car body by drawing lines. The body follows as you draw.</p>
       <div class="bp-entry-cards">
         <button class="bp-entry-card primary" data-testid="bp-start-blank" onClick={onBlank}>
           <strong>Start from blank</strong>
-          <span>A plain neutral body and a step-by-step guide. Draw the car from nothing.</span>
+          <span>Replaces the body with a plain one and walks you through drawing it. Parts and engine are kept.</span>
         </button>
         <button class="bp-entry-card" data-testid="bp-edit-current" disabled={busy} onClick={onCurrent}>
           <strong>Edit current car</strong>
-          <span>Turn the car you have now into lines you can drag. Nothing is lost.</span>
+          <span>Turns the current body into lines you can drag. Nothing changes until you move a handle.</span>
         </button>
       </div>
     </div>
@@ -74,7 +74,7 @@ export function GuidePanel({ bp, step, drawingRole, onGo, onDrawRole, onClose, o
   return (
     <div class="bp-guide" data-testid="bp-guide">
       <div class="bp-guide-head">
-        <strong>{left === 0 ? 'All required lines drawn' : `Step ${step} of ${GUIDE_STEPS.length - 1}`}</strong>
+        <strong>{left === 0 ? 'Lines done' : `Step ${step} of ${GUIDE_STEPS.length - 1}`}</strong>
         <div class="bp-guide-steps" role="list" aria-label="Guide steps">
           {GUIDE_STEPS.map((s, i) => <button key={s.id} role="listitem" class={`bp-step ${i === step ? 'on' : ''} ${!s.setup && stepDone(s, drawn) ? 'done' : ''}`} data-testid={`guide-step-${s.id}`} data-done={!s.setup && stepDone(s, drawn) ? 'true' : 'false'} title={`${s.title}${s.optional ? ' (optional)' : ''}`} aria-current={i === step ? 'step' : undefined} onClick={() => onGo(i)}>{!s.setup && stepDone(s, drawn) ? '\u2713' : i}</button>)}
         </div>
@@ -94,8 +94,8 @@ export function GuidePanel({ bp, step, drawingRole, onGo, onDrawRole, onClose, o
       {!cur.setup && <div class="row-actions wrap">
         {cur.roles.map((r) => <button key={r} class={`btn small ${drawingRole === r ? 'on' : ''}`} data-testid={`guide-draw-${r}`} onClick={() => onDrawRole(r, cur)} title={drawn.has(r) ? 'Draw this line again (replaces it)' : 'Draw this line'}>
           <span class="bp-dot" style={{ background: roleColor(r) }} />{drawn.has(r) ? '\u2713 ' : ''}{roleInfo(r)?.short ?? r}</button>)}
-        <button class="btn small" data-testid="guide-back" disabled={step === 0} onClick={() => onGo(step - 1)}>Back</button>
-        <button class="btn small" data-testid="guide-skip" disabled={last} onClick={() => onGo(step + 1)}>{todo.length ? 'Skip' : 'Next'}</button>
+        <button class="btn small" data-testid="guide-back" disabled={step === 0} title={step === 0 ? 'This is the first step' : 'Go back one step'} onClick={() => onGo(step - 1)}>Back</button>
+        <button class="btn small" data-testid="guide-skip" disabled={last} title={last ? 'This is the last step' : todo.length ? 'Leave this step for now (its lines stay undrawn)' : 'Go to the next step'} onClick={() => onGo(step + 1)}>{todo.length ? 'Skip' : 'Next'}</button>
       </div>}
     </div>
   );

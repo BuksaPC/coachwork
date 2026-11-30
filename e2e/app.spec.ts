@@ -143,6 +143,11 @@ test('sculpt drag on the body does not error and keeps orbit working', async ({ 
   for (let i = 0; i < 8; i++) await page.mouse.move(cx + i * 10, cy + i * 4);
   await page.mouse.up();
   await page.screenshot({ path: 'out/screenshots/sculpt.png' });
+  // one stroke is one undo step, even when its last sample lands after the button is released
+  await expect(page.locator('.sculpt-clear .muted')).toContainText('edited points', { timeout: 15000 });
+  await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: /^Undo/ }).first().click();
+  await expect(page.locator('.sculpt-clear .muted')).toHaveText('No sculpting yet');
   expect(errors).toEqual([]);
 });
 

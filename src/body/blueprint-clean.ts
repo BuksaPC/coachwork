@@ -68,6 +68,49 @@ export function cleanPass(design: CarDesign, cage: Cage, offsets: number[], stre
   if (rounds === MAX_ROUNDS) remaining = blueprintDefects(withFit()).defects.filter((d) => d.kind !== 'ripple').length;
   if (best < remaining) { offsets.splice(0, offsets.length, ...bestOffsets); remaining = best; }
   constrainOffsets(cage, offsets, strength);
+  // Last resort for a defect the neighbour-averaging could not remove (the drawing itself asks for it, e.g. two lines that
+  // disagree): let the fit give way towards the plain body around it. The sliders body is clean, so blending the offsets down
+  // there trades fidelity for a smooth surface, as the product rule asks.
+  if (remaining) {
+    const bad = (o: number[]) => blueprintDefects({ ...design, body: { ...design.body, blueprint: { ...bp, enabled: true, fit: { offsets: o, strength } } } }).defects.filter((d) => d.kind !== 'ripple');
+    let cur = bad(offsets), keep = offsets.slice();
+    for (let round = 0; round < 6 && cur.length; round++) {
+      const trial = keep.slice(), gain = Math.min(0.95, 0.5 + 0.1 * round);
+      for (const d of cur) {
+        let nb = Infinity, bs = 0, bk = 0;
+        for (let s = 3; s < NS - 3; s++) for (let k = ROW.floorEdge; k < KH - 1; k++) {
+          const e = Math.hypot(Math.abs(d.position[0]) - at(s, k, 0), d.position[1] - at(s, k, 1), d.position[2] - at(s, k, 2));
+          if (e < nb) { nb = e; bs = s; bk = k; }
+        }
+        const ws = 4 + 3 * round, wk = 3 + 2 * round;
+        for (let s = Math.max(3, bs - ws); s <= Math.min(NS - 4, bs + ws); s++) for (let k = Math.max(1, bk - wk); k <= Math.min(KH - 2, bk + wk); k++) {
+          const w = gain * bandFalloff((s - bs) / (ws + 0.5)) * bandFalloff((k - bk) / (wk + 0.5));
+          if (w <= 0) continue;
+          const i = (s * KH + k) * 3;
+          for (const c of [0, 1, 2]) trial[i + c] -= trial[i + c] * w;
+          moved.set(`${bs}:${bk}`, { mm: moved.get(`${bs}:${bk}`)?.mm ?? 0, area: d.area });
+        }
+      }
+      for (let i = 0; i < trial.length; i++) trial[i] = Math.round(trial[i] * 1e5) / 1e5;
+      constrainOffsets(cage, trial, strength, false);
+      const next = bad(trial);
+      if (next.length <= cur.length) { keep = trial; cur = next; }
+      if (!next.length) break;
+    }
+    // still not clean: ease the whole fit towards the plain body until it is
+    for (const f of cur.length ? [0.75, 0.5, 0.3, 0.15, 0] : []) {
+      const trial = keep.map((x) => Math.round(x * f * 1e5) / 1e5);
+      const next = bad(trial);
+      if (next.length < cur.length || !next.length) { keep = trial; cur = next; for (const k of moved.keys()) moved.set(k, { ...moved.get(k)!, mm: Math.max(moved.get(k)!.mm, (1 - f) * 100) }); }
+      if (!next.length) break;
+    }
+    if (cur.length < remaining) { offsets.splice(0, offsets.length, ...keep); remaining = cur.length; constrainOffsets(cage, offsets, strength); }
+    for (const [key, m] of moved) {
+      const [bs, bk] = key.split(':').map(Number);
+      for (let s = Math.max(3, bs - 8); s <= Math.min(NS - 4, bs + 8); s++) for (let k = Math.max(1, bk - 3); k <= Math.min(KH - 2, bk + 3); k++)
+        for (const c of [0, 1, 2]) { const i = (s * KH + k) * 3 + c; m.mm = Math.max(m.mm, Math.abs(offsets[i] - original[i]) * 1000); }
+    }
+  }
   // Ripple fairing: relax the offsets along the direction a wave oscillates in, over a window of several waves, as long as
   // that does not add a dent / crease / fold and reduces the waviness. Smoothness beats fidelity to the drawn curves.
   const wavy = (ds: SurfaceDefect[]) => ds.filter((d) => d.kind === 'ripple');
