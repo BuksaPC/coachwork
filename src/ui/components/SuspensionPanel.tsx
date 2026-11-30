@@ -34,7 +34,7 @@ export const SUSPENSION_KINDS: Kind[] = [
   { id: 'solid_axle_leaf', name: 'Solid axle (leaf)', blurb: 'A rigid axle hung from long leaf springs.', pro: 'Cheapest, carries loads.', con: 'Harsh, stiction.', icon: 'M2 22c8-7 20-7 28 0M2 25c8-6 20-6 28 0M16 22v-5M12 17h8' }
 ];
 
-const SUSP_IDS = ['springType', 'springRate', 'progressive', 'antiRollBarOn', 'antiRollBar', 'damperType', 'damperBump', 'damperRebound', 'damperFastBump', 'damperFastRebound', 'geoLowerAngle', 'geoUpperAngle', 'geoUpperRatio', 'geoStrutAngle', 'geoRollCentre', 'geoAntiDive', 'geoAntiSquat', 'geoTieOffset', 'camber', 'toe', 'caster', 'travelBump', 'travelDroop', 'bumpStop', 'bumpStopStart', 'rideHeight', 'tirePressureDelta'];
+const SUSP_IDS = ['springType', 'springRate', 'progressive', 'antiRollBarOn', 'antiRollBar', 'damperType', 'damperBump', 'damperRebound', 'damperFastBump', 'damperFastRebound', 'camber', 'toe', 'caster', 'geoLowerAngle', 'geoUpperAngle', 'geoUpperRatio', 'geoStrutAngle', 'geoRollCentre', 'geoAntiDive', 'geoAntiSquat', 'geoTieOffset', 'travelBump', 'travelDroop', 'bumpStop', 'bumpStopStart', 'rideHeight', 'tirePressureDelta'];
 const GROUP_OF: Record<string, string> = {
   springType: 'Springs', springRate: 'Springs', progressive: 'Springs', antiRollBarOn: 'Springs', antiRollBar: 'Springs',
   damperType: 'Dampers', damperBump: 'Dampers', damperRebound: 'Dampers', damperFastBump: 'Dampers', damperFastRebound: 'Dampers',
@@ -192,13 +192,14 @@ function AxleSection({ axle, a, hidden, chart, onChart }: { axle: Axle; a: Analy
       <div class="susp-options">
         <ValuesPanel defs={defs} target={{ kind: 'chassis' }} derived={derived} id={`susp-${axle}-params`} openFirst={1} />
       </div>
-      <div class="susp-charts">
+      <details class="susp-charts susp-charts-wrap" data-testid={`susp-charts-${axle}`}>
+        <summary class="sub">{label} charts</summary>
         <ChartPicker label={`${label} chart`} testId={`susp-chart-picker-${axle}`} options={SUSP_CHARTS} value={chart} onPick={onChart} />
         <div class="chart-wrap" data-chart-title={chartTitle}>
           <h4 class="sub">{chartTitle}</h4>
           {chartNode}
         </div>
-      </div>
+      </details>
     </section>
   );
 }
@@ -226,7 +227,7 @@ export function SuspensionSection({ car }: { car: BuiltLite | null }) {
       </div>
       <AxleSection axle="front" a={a} hidden={axle !== 'front'} chart={chart} onChart={setChart} />
       <AxleSection axle="rear" a={a} hidden={axle !== 'rear'} chart={chart} onChart={setChart} />
-      <div class="chart-wrap susp-pitch"><h4 class="sub">Pitch under braking and power</h4><PitchChart pitch={h.pitch} /></div>
+      <details class="chart-wrap susp-pitch"><summary class="sub">Pitch under braking and power</summary><PitchChart pitch={h.pitch} /></details>
       <ValuesPanel defs={sharedDefs} target={{ kind: 'chassis' }} id="susp-shared-params" openFirst={1} />
       <p class="muted susp-export" data-testid="susp-export-note">
         <b>Exported to BeamNG:</b> arm lengths and angles, the upper/lower arm ratio and the roll-centre target (as arm mount positions), strut angle, anti-dive on the front and anti-squat on the rear (arm pivot tilt), the Panhard rod height of solid axles, spring, damper, bump-stop and rising rates, and air or hydropneumatic springs as an extra rising-rate bound.

@@ -10,6 +10,7 @@ import { KeyFigures, Stat, balanceWord, useAnalysis } from '../components/Handli
 import { realismScore } from '../../core/proportions';
 import { specSheetText } from '../../analysis/spec-sheet';
 import { TrimCompare } from '../components/TrimCompare';
+import { ChassisSummary } from '../components/ChassisSummary';
 import { StatsPanel, useStats } from '../components/StatsPanel';
 
 const mm = (m: number) => `${Math.round(m * 1000)} mm`;
@@ -144,6 +145,8 @@ export function SummaryTab() {
           <RideTable a={a} />
         </div>
       </div>
+
+      <ChassisSummary a={a} />
 
       <BlueprintDefectBadge compact />
       <div class="summary-grid">

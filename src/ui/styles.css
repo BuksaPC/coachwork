@@ -643,3 +643,26 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .sculpt-advanced { border-top: 1px solid var(--line); padding-top: 6px; }
 .sculpt-advanced > summary { cursor: pointer; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); padding: 6px 0; }
 .sculpt-advanced[open] > summary { color: var(--text); }
+
+/* chassis-drive: drivetrain live panel, chassis sections */
+.dt-live { display: flex; flex-direction: column; gap: 8px; }
+.dt-live-sticky { position: sticky; top: 0; z-index: 5; background: var(--surface-0); padding: 4px 0; }
+.dt-delta { border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 6px 8px; background: var(--surface-1); font-size: 12px; }
+.dt-delta-head { color: var(--text-dim); margin-bottom: 4px; }
+.dt-delta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 2px 12px; }
+.dt-delta-item { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: baseline; }
+.dt-delta-k { color: var(--text-dim); }
+.dt-delta-d { min-width: 44px; text-align: right; color: var(--text-dim); }
+.dt-delta-d.good { color: var(--ok); font-weight: 600; }
+.dt-delta-d.bad { color: var(--warn); font-weight: 600; }
+.dt-live-graph .chart { max-height: 220px; }
+.ch-sections { align-self: stretch; }
+.ch-sections button { white-space: nowrap; }
+.ch-charts > summary, .susp-charts-wrap > summary { cursor: pointer; }
+@media (max-height: 760px) { .dt-delta-grid { grid-template-columns: repeat(2, 1fr); } }
+.dt-live-graph .chart { max-height: 170px; margin: 0 auto; display: block; }
+.dt-live-graph p.muted { display: none; }
+.ch-summary { grid-template-columns: repeat(4, 1fr); }
+.ch-summary .card { padding: 4px 6px; }
+.ch-summary .card-v { font-size: 14px; }
+@media (max-width: 1100px) { .ch-summary { grid-template-columns: repeat(2, 1fr); } }
