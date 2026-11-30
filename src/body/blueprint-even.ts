@@ -7,7 +7,7 @@
  * on the line between its two neighbours at the same fraction of the arc length, which keeps the spacing and removes the
  * kink; the stations outside the window and the lower rows are not touched.
  */
-import { KH, RING, ringIndex, type Cage } from './cage';
+import { KH, NS, RING, ROW, ringIndex, type Cage } from './cage';
 
 /** No node moves further than this (m) from the drawn fit: the lines stay within a centimetre of where the fit put them. */
 export const MAX_MOVE = 0.01;
@@ -40,3 +40,17 @@ export function evenStations(cage: Cage, offsets: number[], strength: number, wi
   }
   for (let i = 0; i < offsets.length; i++) offsets[i] = Math.round(offsets[i] * 1e5) / 1e5;
 }
+
+/**
+ * The tail cap (last station) is a pole: every ring of the surface fans out of its top vertex. The fit lifts the tailgate rows
+ * but leaves the cap at the slider body's height (its offsets taper to zero), so the profile falls several centimetres in one
+ * cell into the pole and then turns rearwards: a round dimple under the rear glass. The cap's upper rows (belt to roof) follow
+ * the last station's offset by `follow` (0 = the old, untouched cap; 1 = the same offset as the last station).
+ */
+export function followTailCap(offsets: number[], follow: number): number[] {
+  const out = offsets.slice();
+  for (let k = ROW.belt; k < KH; k++) for (const c of [1, 2]) out[((NS - 1) * KH + k) * 3 + c] = Math.round(follow * offsets[((NS - 2) * KH + k) * 3 + c] * 1e5) / 1e5;
+  return out;
+}
+/** Candidate `follow` values, tried from the gentlest. */
+export const TAIL_CAP_FOLLOW = [0.4, 0.55, 0.7, 0.8, 0.9, 1];
