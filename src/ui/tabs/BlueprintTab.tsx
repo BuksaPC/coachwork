@@ -23,6 +23,7 @@ import { disagreementsOf } from '../../body/blueprint-disagree';
 import { session, sessionActions, setDraw, useSession, dragging, type DrawState } from '../state/blueprint-session';
 import { curveSig, isFitStale, refitIfStale } from '../state/blueprint-ops';
 import { EntryChoice, GuidePanel, StartOver } from './BlueprintGuide';
+import { cancelFit, runFit } from '../state/blueprint-fit-runner';
 import { StencilBar } from './BlueprintStencil';
 import { undrawnRoles, GUIDE_STEPS, nextOpenStep } from '../../body/blueprint-guide';
 
@@ -236,6 +237,7 @@ export function BlueprintTab() {
   /** Automatic update: any edit of a line (drawing, dragging, deleting, undo, hiding) that leaves the fit stale refits the car after a short pause. */
   const legacySig = useRef<string | undefined>(undefined);
   const failedSig = useRef('');
+  const inflight = useRef('');
   useEffect(() => {
     const b0 = designStore.design.body.blueprint;
     if (b0?.fit && b0.fit.sig === undefined) legacySig.current = curveSig(b0);
@@ -244,28 +246,35 @@ export function BlueprintTab() {
       if (dragging.active) { timer = setTimeout(run, 300); return; }
       const d = designStore.design, b = d.body.blueprint;
       if (!b || !isFitStale(d, legacySig.current) || failedSig.current === curveSig(b)) return;
-      try {
-        const t0 = performance.now();
-        const r = refitIfStale(d, legacySig.current);
-        designStore.amend((cur) => (cur === d ? r.design : cur));
+      const sig = curveSig(b), t0 = performance.now();
+      inflight.current = sig;
+      session.patch({ fitting: true });
+      runFit(d).then((r) => {
+        if (r === 'cancelled') return;
+        inflight.current = '';
+        session.patch({ fitting: false });
+        // the fit solves the body, wheel inference and cuts: take them over only when the lines are still the ones it solved
+        designStore.amend((cur) => cur.body.blueprint && curveSig(cur.body.blueprint) === sig ? { ...cur, wheels: r.design.wheels, body: r.design.body } : cur);
         if (r.result) {
-          const took = performance.now() - t0;
-          setInfo(`The car follows your lines (${Math.round(took)} ms). Worst miss ${(r.result.residual * 1000).toFixed(1)} mm${r.result.fit.strength < 0.999 ? `; eased to ${Math.round(r.result.fit.strength * 100)}% to avoid folds` : ''}.${r.result.warnings.length ? ' ' + r.result.warnings.join(' ') : ''}`);
+          setInfo(`The car follows your lines (${Math.round(performance.now() - t0)} ms). Worst miss ${(r.result.residual * 1000).toFixed(1)} mm${r.result.fit.strength < 0.999 ? `; eased to ${Math.round(r.result.fit.strength * 100)}% to avoid folds` : ''}.${r.result.warnings.length ? ' ' + r.result.warnings.join(' ') : ''}`);
           setInference(r.result);
         }
-      } catch (e) {
-        failedSig.current = curveSig(b);
+      }).catch((e) => {
+        inflight.current = ''; session.patch({ fitting: false });
+        failedSig.current = sig;
         setInfo(`Could not update the car from these lines: ${e instanceof Error ? e.message : String(e)}`);
-      }
+      });
     };
     const schedule = () => {
       clearTimeout(timer);
       const d = designStore.design;
-      if (isFitStale(d, legacySig.current)) timer = setTimeout(() => requestAnimationFrame(run), 350);
+      // a newer edit makes the fit in flight pointless: stop it and start again after the pause
+      if (inflight.current && d.body.blueprint && curveSig(d.body.blueprint) !== inflight.current) { cancelFit(); inflight.current = ''; session.patch({ fitting: false }); }
+      if (!inflight.current && isFitStale(d, legacySig.current)) timer = setTimeout(() => requestAnimationFrame(run), 350);
     };
     const off = designStore.state.subscribe(schedule);
     schedule();
-    return () => { off(); clearTimeout(timer); };
+    return () => { off(); clearTimeout(timer); cancelFit(); session.patch({ fitting: false }); };
   }, []);
   useEffect(() => {
     sessionActions.finishDraw = finishDraw; sessionActions.cancelDraw = cancelDraw;
@@ -292,6 +301,7 @@ export function BlueprintTab() {
   const guideStep = useSession((s) => s.guideStep);
   useSession((s) => s.guideOn);
   const viewerDraw = useSession((s) => s.viewerDraw);
+  const fitting = useSession((s) => s.fitting);
   const auto = bp?.live !== false;
 
   return (
@@ -311,7 +321,7 @@ export function BlueprintTab() {
           {VIEWS.map((v) => <button role="tab" aria-selected={view === v.id} class={view === v.id ? 'on' : ''} onClick={() => changeView(v.id)}>{v.label}</button>)}
         </div>
         <div class="row-actions wrap bp-status">
-          <span class="muted mono" data-testid="blueprint-strength">{bp.fit ? `${auto ? 'Auto-fit' : 'Fit'} ${Math.round(bp.fit.strength * 100)}%` : 'Not fitted yet'}</span>
+          <span class="muted mono" data-testid="blueprint-strength">{fitting ? <><span class="spinner" aria-hidden="true" /> updating…</> : bp.fit ? `${auto ? 'Auto-fit' : 'Fit'} ${Math.round(bp.fit.strength * 100)}%` : 'Not fitted yet'}</span>
           <label class="check" title="Draw the line directly on the 3D car: the viewer switches to a flat orthographic view of this side"><input type="checkbox" data-testid="bp-viewer-draw-toggle" checked={viewerDraw} onChange={(e) => session.patch({ viewerDraw: e.currentTarget.checked })} />Draw in the 3D viewer</label>
           <button class="btn small" data-testid="full-undo-inline" disabled={!canUndo} onClick={() => designStore.undo()} title="Undo (Ctrl+Z)">Undo</button>
           <button class="btn small" disabled={!canRedo} onClick={() => designStore.redo()} title="Redo (Ctrl+Shift+Z)">Redo</button>
@@ -322,7 +332,7 @@ export function BlueprintTab() {
           onPick={(id, replace) => assign(id, replace, draw.pts, view)} onCancel={cancelDraw} />}
         {selId && !draw && <RoleBox bp={bp} selId={selId} error={roleMsg} onReassign={reassign}
           onDelete={() => { designStore.update((d) => deleteCurve(d, selId)); setSel(null); setHl(null); setRoleMsg(''); }} />}
-        <Handle sel={sel} setSel={setSel} onFit={() => bp.live !== false && doFit('bp:live')} />
+        <Handle sel={sel} setSel={setSel} onFit={() => undefined} />
         <StencilBar view={view} />
         <details class="bp-more" data-testid="blueprint-more">
           <summary>More tools</summary>
@@ -386,7 +396,7 @@ export function BlueprintTab() {
           <DisagreePanel onPick={pickCurve} compact />
           {draw?.stage === 'assign' && <RolePicker view={view} bp={bp} points={draw.pts.length} error={roleMsg} onPick={(id, replace) => assign(id, replace, draw.pts, view)} onCancel={cancelDraw} />}
           {selId && !draw && <RoleBox bp={bp} selId={selId} error={roleMsg} onReassign={reassign} onDelete={() => { designStore.update((d) => deleteCurve(d, selId)); setSel(null); setHl(null); setRoleMsg(''); }} />}
-          <Handle sel={sel} setSel={setSel} onFit={() => bp.live !== false && doFit('bp:live')} />
+          <Handle sel={sel} setSel={setSel} onFit={() => undefined} />
         </>} />}
     </div>
   );
@@ -478,12 +488,37 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
   const layout = useStore(buildStore, (s) => s.car?.body.layout);
   const bounds = useMemo(() => blueprintBounds(designStore.design), [values, wheels]);
   const surf = useMemo(() => surfaceCurves(designStore.design), [values, wheels, bp.fit, bp.enabled, bp.curves.length]);
+  // The view frames the car and every drawn line with a margin, and takes the aspect ratio of the box so it fills it.
+  const [aspect, setAspect] = useState(1.5);
+  useEffect(() => {
+    const el = svg.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (r.width > 20 && r.height > 20) setAspect(Math.round((r.width / r.height) * 100) / 100); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const extent = useMemo(() => {
+    // outer extent of the drawn handles in this view, quantised to 0.25 m so dragging a handle does not make the view jump
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const c of allCurves(bp)) if (c.view === view) for (const p of c.points) {
+      const x = toPlane(view, p.h) * 1, y = -p.v;
+      x0 = Math.min(x0, x, view !== 'side' ? -x : x); x1 = Math.max(x1, x, view !== 'side' ? -x : x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    const q = (n: number, up: boolean) => (up ? Math.ceil(n / 0.25) : Math.floor(n / 0.25)) * 0.25;
+    return Number.isFinite(x0) ? { x0: q(x0, false), x1: q(x1, true), y0: q(y0, false), y1: q(y1, true) } : null;
+  }, [bp.curves, bp.panelLines, view]);
   const frame = useMemo(() => {
-    const pad = 0.35;
-    if (view === 'side') return { x: bounds.yF - pad, y: -(bounds.zMax + pad), w: bounds.yR - bounds.yF + 2 * pad, h: bounds.zMax + 2 * pad };
-    if (view === 'top') return { x: -bounds.xMax - pad, y: -(bounds.yR + pad), w: 2 * bounds.xMax + 2 * pad, h: bounds.yR - bounds.yF + 2 * pad };
-    return { x: -bounds.xMax - pad, y: -(bounds.zMax + pad), w: 2 * bounds.xMax + 2 * pad, h: bounds.zMax + 2 * pad };
-  }, [view, bounds]);
+    let x0: number, x1: number, y0: number, y1: number;
+    if (view === 'side') { x0 = bounds.yF; x1 = bounds.yR; y0 = -bounds.zMax; y1 = 0; }
+    else if (view === 'top') { x0 = -bounds.xMax; x1 = bounds.xMax; y0 = -bounds.yR; y1 = -bounds.yF; }
+    else { x0 = -bounds.xMax; x1 = bounds.xMax; y0 = -bounds.zMax; y1 = 0; }
+    if (extent) { x0 = Math.min(x0, extent.x0); x1 = Math.max(x1, extent.x1); y0 = Math.min(y0, extent.y0); y1 = Math.max(y1, extent.y1); }
+    const m = 0.08 * Math.max(x1 - x0, (y1 - y0) * aspect);
+    x0 -= m; x1 += m; y0 -= m; y1 += m;
+    let w = x1 - x0, h = y1 - y0;
+    if (w / h < aspect) { const nw = h * aspect; x0 -= (nw - w) / 2; w = nw; } else { const nh = w / aspect; y0 -= (nh - h) / 2; h = nh; }
+    return { x: x0, y: y0, w, h };
+  }, [view, bounds, extent, aspect]);
   const [vb, setVb] = useState<{ view: ReferenceView; x: number; y: number; w: number; h: number } | null>(null);
   const box = vb && vb.view === view ? vb : { view, ...frame };
   const drag = useRef<{ kind: 'handle'; id: string; i: number; last: number } | { kind: 'tangent'; id: string; i: number; sign: 1 | -1; last: number } | { kind: 'pan'; x: number; y: number } | null>(null);
@@ -623,8 +658,8 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
   const up = () => {
     const d = drag.current;
     drag.current = null;
-    if (d?.kind === 'handle') { dragging.active = false; if (bp.live !== false) onFit(`bp:drag:${d.id}:${d.i}`, false); designStore.endCoalesce(); }
-    if (d?.kind === 'tangent') { dragging.active = false; if (bp.live !== false) onFit(`bp:tan:${d.id}:${d.i}`, false); designStore.endCoalesce(); }
+    if (d?.kind === 'handle') { dragging.active = false; designStore.endCoalesce(); }
+    if (d?.kind === 'tangent') { dragging.active = false; designStore.endCoalesce(); }
   };
   const wheel = (e: WheelEvent) => {
     e.preventDefault();

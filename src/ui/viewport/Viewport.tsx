@@ -15,6 +15,7 @@ import { PhotoPanel } from './PhotoPanel';
 import { PHOTO_DEFAULTS, type PhotoSettings } from './photo';
 import { BlueprintViewerDraw } from './BlueprintViewerDraw';
 import { useSession } from '../state/blueprint-session';
+import { useBlankBuild } from '../state/blueprint-blank';
 
 const VIEWS = [
   ['front34', '3/4'],
@@ -32,6 +33,7 @@ export function Viewport() {
   const st = useStore(ui);
   const design = useStore(designStore.state, (s) => s.design);
   const viewerDraw = useSession((s) => s.viewerDraw);
+  const blank = useBlankBuild();
   const [photo, setPhoto] = useState<PhotoSettings | null>(null);
   const [photoStatus, setPhotoStatus] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -151,6 +153,8 @@ export function Viewport() {
   useEffect(() => {
     sc.current?.setReferences(design.references ?? [], st.referenceMatchOnly);
   }, [design.references, st.referenceMatchOnly]);
+
+  useEffect(() => { sc.current?.setBlankBuild(blank); }, [blank, car]);
 
   useEffect(() => {
     sc.current?.setOrthographic(st.ortho);

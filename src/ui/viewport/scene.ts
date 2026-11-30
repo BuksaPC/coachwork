@@ -352,12 +352,31 @@ export class SceneController {
       this.surfaceDiagnostic.uniforms.curvatureView.value = this.opts.surfaceView === 'curvature';
       this.surfaceDiagnostic.wireframe = this.opts.wireframe;
       mesh.material = diagnostic ? this.surfaceDiagnostic : material;
-      mesh.visible = this.isVisible(part) && !(this.blendedFor && instanceOfMesh(this.car.design.fixtures, mesh.name)?.id === this.blendedFor.id);
+      mesh.visible = this.isVisible(part) && this.blankOk(mesh) && !(this.blendedFor && instanceOfMesh(this.car.design.fixtures, mesh.name)?.id === this.blendedFor.id);
     }
     this.updateOverlay();
   }
 
+  private blankMode: 'off' | 'wheels' | 'body' = 'off';
+  /**
+   * While a blank body is being fitted from a few lines, only its outer skin shows: the inner frames, door shuts, engine-bay
+   * liners and underbody sit just under the skin and poke through (dark scribbles, grey wedges) wherever a partial fit is not yet smooth.
+   */
+  private blankOk(mesh: THREE.Mesh): boolean {
+    if (this.blankMode === 'off') return true;
+    if (mesh.name.startsWith('fx_')) return false;
+    const mat = String(mesh.userData.material);
+    return !/^(wheel_|hub_)/.test(String(mesh.userData.part)) ? (mat === 'paint' || mat === 'glass') && !/underbody|inner/.test(mesh.name) : true;
+  }
+  /** Blank guided build: only the wheels (and the body shell once it can be fitted) show; everything else stays hidden. */
+  setBlankBuild(mode: 'off' | 'wheels' | 'body') {
+    if (mode === this.blankMode) return;
+    this.blankMode = mode;
+    this.refreshMaterials();
+  }
+
   private isVisible(part: string): boolean {
+    if (this.blankMode !== 'off') return /^(wheel_|hub_)/.test(part) ? this.opts.wheels : this.blankMode === 'body' && SHELL.test(part);
     if (this.morphPreview && /^(body|hood|trunk|roof|glass|door_|bumper_|fender_)/.test(part)) return false;
     if (this.opts.engineView) return part === 'engine';
     if (!this.opts.wheels && /^(wheel_|hub_)/.test(part)) return false;
@@ -571,7 +590,7 @@ export class SceneController {
   private clearBlended() {
     this.disposeGroup(this.blended);
     this.blendedFor = null;
-    for (const mesh of this.meshes.values()) if (mesh.name.startsWith('fx_')) mesh.visible = this.isVisible(String(mesh.userData.part));
+    for (const mesh of this.meshes.values()) if (mesh.name.startsWith('fx_')) mesh.visible = this.blankMode === 'off' && this.isVisible(String(mesh.userData.part));
   }
 
   /** Replaces the rigid drag preview of fixture `id` with its blended shape (built when the preview matrix was `builtAt`). */

@@ -25,6 +25,9 @@ test('blueprint offers blank or edit-current, and the guide builds the car live 
   await page.getByTestId('bp-start-blank').click();
   await expect(page.getByTestId('bp-guide')).toBeVisible();
   await expect(page.getByTestId('guide-title')).toHaveText('Wheels and wheelbase');
+  // a blank build shows no car-level warnings (engine fit, unfitted) until the guide is finished
+  await expect(page.getByTestId('engine-fit-status')).toHaveCount(0);
+  await expect(page.getByTestId('warnings-btn')).toContainText('0 warnings');
   await expect(page.getByTestId('guide-example')).toBeVisible();
   // front arch (3-point arc), then the rear arch: the guide moves on by itself and the car updates without a Fit press
   for (const p of [[-1.7, 0.2], [-1.32, 0.68], [-0.95, 0.2]]) await click(page, p[0], p[1]);

@@ -20,8 +20,10 @@ export interface SessionState {
   stencilPts: { h: number; v: number }[] | null;
   /** Draw in the 3D viewer (orthographic camera aligned to the current view). */
   viewerDraw: boolean;
+  /** A full fit is running in the fit worker. */
+  fitting: boolean;
 }
-export const session = new Store<SessionState>({ draw: null, view: 'side', guideOn: null, guideStep: 0, stencilPts: null, viewerDraw: false });
+export const session = new Store<SessionState>({ draw: null, view: 'side', guideOn: null, guideStep: 0, stencilPts: null, viewerDraw: false, fitting: false });
 
 /** Callbacks the Blueprint tab registers while mounted, so the 3D viewer overlay can finish a line the same way the panel does. */
 export const sessionActions: { finishDraw?: (dropLast?: boolean, pts?: BlueprintHandle[]) => void; cancelDraw?: () => void } = {};
