@@ -88,6 +88,24 @@ export function EngineTab() {
   const sections = SECTIONS.filter((x) => ('electric' in x ? electricMode : !electricMode));
   const current = sections.find((x) => x.id === section) ?? sections[0];
   const isDefaultName = (n: string) => n === 'New engine' || /^engine/i.test(n) || ENGINE_PRESETS.some((x) => x.label === n);
+  const setPowertrain = (type: string) => {
+    if ((type === 'electric') === electricMode) return;
+    designStore.update((d) => ({ ...d, engines: d.engines.map((x) => {
+      if (x.id !== variant.id) return x;
+      const values = { ...x.values, type };
+      let name = x.name;
+      if (isDefaultName(x.name) || /^Electric \d/.test(x.name) || x.name === 'Custom combustion engine') {
+        if (type === 'electric') {
+          try {
+            const e = simulateEngine(values).electric;
+            name = e ? `Electric ${Math.round(simulateEngine(values).peakPower.kw)} kW, ${e.placement === 'both' ? 'AWD' : e.placement === 'front' ? 'FWD' : 'RWD'}` : 'Electric drive';
+          } catch { name = 'Electric drive'; }
+        } else name = 'Custom combustion engine';
+      }
+      return { ...x, name, values };
+    }) }));
+    designStore.endCoalesce();
+  };
   const applyPreset = (p: (typeof ENGINE_PRESETS)[number]) => {
     designStore.update((d) => ({ ...d, engines: d.engines.map((x) => (x.id === variant.id ? { ...x, name: isDefaultName(x.name) ? p.label : x.name, values: { ...defaultsOf(engineParamDefs), ...p.values } } : x)) }));
     designStore.endCoalesce();
@@ -173,7 +191,7 @@ export function EngineTab() {
       </label>
       <div class="seg" role="radiogroup" aria-label="Powertrain type" data-testid="powertrain-type">
         {[['combustion', 'Combustion / hybrid'], ['electric', 'Pure electric']].map(([id, label]) => (
-          <button key={id} role="radio" aria-checked={electricMode === (id === 'electric')} class={electricMode === (id === 'electric') ? 'on' : ''} onClick={() => designStore.update((d) => withValue(d, { kind: 'engine', id: variant.id }, 'type', id))}>{label}</button>
+          <button key={id} role="radio" aria-checked={electricMode === (id === 'electric')} class={electricMode === (id === 'electric') ? 'on' : ''} onClick={() => setPowertrain(id)}>{label}</button>
         ))}
       </div>
 

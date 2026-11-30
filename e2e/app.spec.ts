@@ -307,3 +307,13 @@ test('engine tab: apply preset, bore/stroke drive displacement, live graph and f
   await expect(page.getByTestId('engine-params')).toContainText('Battery capacity');
   await expect(page.getByTestId('live-readout')).toContainText('Range');
 });
+
+test('engine tab: switching to pure electric renames a default engine name', async ({ page }) => {
+  await load(page);
+  await page.getByRole('tab', { name: 'Engine' }).click();
+  const name = page.locator('label.field:has(span:text-is("Name")) input');
+  await page.getByRole('radio', { name: 'Pure electric' }).click();
+  await expect(name).toHaveValue(/^Electric \d+ kW, (RWD|FWD|AWD)$/);
+  await page.getByRole('radio', { name: 'Combustion / hybrid' }).click();
+  await expect(name).toHaveValue('Custom combustion engine');
+});

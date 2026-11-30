@@ -151,3 +151,17 @@ describe('full electric powertrain', () => {
     expect(simulateDrivetrain(inputFromCar(c as never)).t0to100).toBeGreaterThan(1);
   });
 });
+
+describe('pure electric switch', () => {
+  it('previews motors, not combustion parts', async () => {
+    const { buildEngineMeshes } = await import('../src/engine');
+    const v = { ...defaultsOf(engineParamDefs), type: 'electric' } as Values;
+    const names = buildEngineMeshes(v, simulateEngine(v)).map((m) => m.name).join(' ');
+    expect(names).toMatch(/motor/);
+    expect(names).not.toMatch(/exhaust|cylinder|block|piston|intake|header/);
+    const d = createDefaultDesign('coupe');
+    Object.assign(d.engines[0].values, { type: 'electric' });
+    const car = buildCar(d, { quality: 'preview' });
+    expect(car.meshes.filter((m) => m.part === 'engine').map((m) => m.name).join(' ')).not.toMatch(/exhaust|cylinder|block/);
+  });
+});
