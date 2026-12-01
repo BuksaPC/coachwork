@@ -144,7 +144,9 @@ test('switching blueprint views (and the viewport view buttons) keeps the car re
   await expect(page.getByTestId('bp-viewer-draw')).toBeVisible();
   const vp = () => page.evaluate(() => { const v = (window as any).__coachwork.viewport; return { cam: v.cameraKey() as string, meshes: v.visibleMeshCount() as number }; });
   const count = async () => Number(await page.locator('.statusbar').getAttribute('data-build-count'));
-  const built = await count();
+  // let the opening auto-fit settle: the count must stop moving before the views are switched
+  let built = await count();
+  for (let i = 0; i < 20; i++) { await page.waitForTimeout(1500); const n = await count(); if (n === built) break; built = n; }
   await expect.poll(async () => (await vp()).meshes).toBeGreaterThan(5);
   let last = (await vp()).cam;
   for (const v of ['Front', 'Rear', 'Top', 'Side']) {

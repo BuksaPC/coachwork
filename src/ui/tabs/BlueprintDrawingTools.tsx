@@ -13,7 +13,7 @@ import type { PackageFloor } from '../../body/blueprint';
 
 /** Straight line (L), arc (A), tangent grips (T) and conflict markers (K): the same buttons in the panel and full-screen editors. */
 export function ToolButtons({ draw, tangents, markers, onTool, setTangents, setMarkers, testPrefix = '' }: { draw: DrawState | null; tangents: boolean; markers: boolean; onTool(t: 'line' | 'arc'): void; setTangents(b: boolean): void; setMarkers(b: boolean): void; testPrefix?: string }) {
-  const on = (t: 'line' | 'arc') => draw?.stage === 'place' && draw.tool === t;
+  const on = (t: 'line' | 'arc') => draw?.stage === 'place' && draw.tool === t && !draw.free;
   const style = useStore(designStore.state, (s) => lineStyleOf(s.design.body.blueprint));
   const smooth = style === 'smooth';
   return <>

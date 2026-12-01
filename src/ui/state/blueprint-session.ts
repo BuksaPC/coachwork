@@ -7,7 +7,7 @@ import { useStore, Store } from './store';
 import type { BlueprintHandle, ReferenceView } from '../../core/design';
 
 /** A line being drawn: placing points, or placed and waiting for its role. `role` is set when drawing a specific role (guide, Missing lines). */
-export interface DrawState { stage: 'place' | 'assign'; pts: BlueprintHandle[]; role?: string; /** Straight-line or 3-point arc tool (free-form when absent). */ tool?: 'line' | 'arc' }
+export interface DrawState { stage: 'place' | 'assign'; pts: BlueprintHandle[]; role?: string; /** Straight-line or 3-point arc tool (free-form when absent). */ tool?: 'line' | 'arc'; /** Started as a free line (no tool chosen): straight under the Straight style, but the Draw line button is the one pressed. */ free?: boolean }
 
 export interface SessionState {
   draw: DrawState | null;

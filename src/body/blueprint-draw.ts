@@ -55,3 +55,26 @@ export function setTangent(c: BlueprintCurve, i: number, t: [number, number] | n
 /** Handles in reverse order; tangents flip because they follow the point order. */
 export const reverseHandles = (pts: BlueprintHandle[]): BlueprintHandle[] =>
   [...pts].reverse().map((p) => (p.t ? { ...p, t: [-p.t[0], -p.t[1]] as P2 } : p));
+
+/** A line drawn as straight segments: every handle (ends included) is an explicit corner and none has a tangent override. */
+export const isStraightLine = (pts: BlueprintHandle[]): boolean => pts.length >= 3 && pts.every((p) => p.corner && !p.t);
+
+/**
+ * The surface fit sees straight lines with their corners rounded (a fillet of at most 0.3 of each neighbouring segment and
+ * 0.12 m), because a sharp kink in a profile folds the cage into the crumpled nose / tail the clean-first rule forbids.
+ * The stored and drawn line stays straight; this is only the copy handed to the fit.
+ */
+export function softenStraightLine(pts: BlueprintHandle[]): BlueprintHandle[] {
+  if (!isStraightLine(pts)) return pts;
+  const out: BlueprintHandle[] = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[i - 1], p = pts[i], b = pts[i + 1];
+    const da = Math.hypot(a.h - p.h, a.v - p.v), db = Math.hypot(b.h - p.h, b.v - p.v);
+    const cos = ((p.h - a.h) * (b.h - p.h) + (p.v - a.v) * (b.v - p.v)) / ((da * db) || 1);
+    if (cos > 0.9994) { out.push({ h: p.h, v: p.v }); continue; } // collinear: nothing to round
+    const ka = Math.min(0.3, 0.3 / (da || 1)), kb = Math.min(0.3, 0.3 / (db || 1));
+    out.push({ h: r5(p.h + (a.h - p.h) * ka), v: r5(p.v + (a.v - p.v) * ka) }, { h: r5(p.h + (b.h - p.h) * kb), v: r5(p.v + (b.v - p.v) * kb) });
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
