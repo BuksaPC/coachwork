@@ -1,7 +1,7 @@
 {
- "coupe/macpherson/multilink": "d85cfd75513546927f5cecac0fb9715d89085255",
- "coupe/double_wishbone/torsion_beam": "e0151c5b470c0674b83e9a113a50e40b3c5b7af0",
- "coupe/pushrod/solid_axle_leaf": "f87f4a44f52ad380d6b2e8c349c872c80fc86120",
- "coupe/macpherson/solid_axle_coil": "c1a470e7375d748308dcf1ebce00c2c9cdb7f678",
- "coupe/multilink/pushrod": "8969e82af34aca52326404dc0d2d03f5aa91eabd"
+  "coupe/macpherson/multilink": "98218e249ca8f473df59702f574271f5d8c26690",
+  "coupe/double_wishbone/torsion_beam": "a1be90d501b7f542de0610fcfd7ad8ad767d10d5",
+  "coupe/pushrod/solid_axle_leaf": "4fc91622015f3727d8ca1f2fa53ccba2ad35394d",
+  "coupe/macpherson/solid_axle_coil": "674a9b21f83e5a3da79fbede810cc64328c16464",
+  "coupe/multilink/pushrod": "96d7b0fbb9084b6e96fa26610d8a1102726a0b72"
 }
