@@ -74,6 +74,8 @@ export function boostAt(s: Statics, rpm: number, mdot0: number, hardwareEnvelope
     // compressor geometry. The export's hardware envelope bypasses this policy.
     const speedReserve = 1 + 1.3 * clamp((.04 - c.turboD) / .01, 0, 1) * Math.max(0, (1 + targetBoost * 1e5 / P0) - 2) ** 2;
     const cap = s.compressorCap * (numOrAuto(c.v, 'ind.compressorFlow') === undefined ? Math.pow(c.x.trim / 55, .6) : 1) * (hardwareEnvelope ? 1 : reserve / speedReserve);
+    // Exhaust pulses are weak and turbine efficiency poor at engine speeds near idle (low blade-speed ratio, leakage), so even a small wheel on a big engine does not make full boost at 1000 rpm.
+    const lowSpeedTurbine = .35 + .65 * smooth((rpm - 700) / 700);
     const at = (p: number) => {
       let mass = mdot0 * p / (1 + .10 * (p - 1));
       const corrected = mass * Math.sqrt(ambient / 288.15);
@@ -90,7 +92,7 @@ export function boostAt(s: Statics, rpm: number, mdot0: number, hardwareEnvelope
       const area = c.x.vgt ? clamp(mexh / 3, nozzle * .52, nozzle) : nozzle;
       const expansion = Math.min(5.2, Math.sqrt(1 + (mexh / Math.max(.001, area)) ** 2));
       const through = Math.min(mexh, area * Math.sqrt(expansion ** 2 - 1));
-      const wt = Math.max(0, through * exhaustJ * (1 - expansion ** (-.248)) - shaftDrag) + assistW;
+      const wt = Math.max(0, through * exhaustJ * lowSpeedTurbine * (1 - expansion ** (-.248)) - shaftDrag) + assistW;
       return { mass, corrected: mass * Math.sqrt(ambient / 288.15), eta, wc, wt, expansion };
     };
     let lo = 1, hi = 16;

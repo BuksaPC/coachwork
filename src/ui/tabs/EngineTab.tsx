@@ -13,6 +13,7 @@ import { defaultsOf } from '../../core/params';
 import { EngineChart, engineBoostCurve, hybridCombinedCurve, hybridCombined } from '../components/charts';
 import { EnginePreview, EngineSummary, SizeReadout } from '../components/EngineExtras';
 import { ref } from '../../engine/fixes';
+import { fixActions, type FixAction } from '../../engine/solutions';
 import { engineFeasibility, type FeasibilityItem } from '../../engine/feasibility';
 import { inputFromCar, simulateDrivetrain, topSpeedOf, plainDriveline, type CarLike } from '../../analysis';
 import { simulateEconomy } from '../../stats';
@@ -132,6 +133,18 @@ export function EngineTab() {
     }
     return list;
   }, [spec, variant.values, drive]);
+  // One-click remedies: each value is found by re-running the model, so compute them for the few items on screen only.
+  const actions = useMemo(() => {
+    const m: Record<string, FixAction[]> = {};
+    if (electricMode) return m;
+    for (const i of items.slice(0, 6)) { try { const a = fixActions(i, variant.values); if (a.length) m[i.label] = a; } catch { /* no fix offered */ } }
+    return m;
+  }, [items, variant.values, electricMode]);
+  const applyFix = (a: FixAction) => {
+    designStore.update((d) => withValue(d, { kind: 'engine', id: variant.id }, a.paramId, a.value));
+    designStore.endCoalesce();
+    setNote(`${a.label}. Undo restores the previous value.`);
+  };
 
   return (
     <div class="engine-tab" data-testid="engine-tab"><div class="engine-grid">
@@ -251,7 +264,7 @@ export function EngineTab() {
               </div>
               <LiveReadout spec={spec} unit={unit} vehicle={vehicle} />
             </div>
-            <Feasibility items={items} onGo={(id) => setSection(id as SectionId)} electric={electricMode} />
+            <Feasibility items={items} actions={actions} onApply={applyFix} onGo={(id) => setSection(id as SectionId)} electric={electricMode} />
           </>
         ) : <div class="empty">Building engine…</div>}
       </aside>
@@ -289,7 +302,7 @@ function LiveReadout({ spec, unit, vehicle }: { spec: EngineSpec; unit: 'kW' | '
 }
 
 /** What is impossible or doubtful about the current settings: red = will not work, amber = doubtful. */
-function Feasibility({ items, onGo, electric }: { items: FeasibilityItem[]; onGo(section: string): void; electric: boolean }) {
+function Feasibility({ items, actions, onApply, onGo, electric }: { items: FeasibilityItem[]; actions: Record<string, FixAction[]>; onApply(a: FixAction): void; onGo(section: string): void; electric: boolean }) {
   const bad = items.filter((i) => i.level === 'bad').length;
   const warn = items.length - bad;
   const known = new Set<string>(SECTIONS.map((x) => x.id));
@@ -310,6 +323,7 @@ function Feasibility({ items, onGo, electric }: { items: FeasibilityItem[]; onGo
                 <strong>{i.label}</strong>
                 {i.detail && <span class="feas-detail"> {i.detail}</span>}
                 {i.fix && <span class="feas-fix"> Fix: {i.fix}</span>}
+                {actions[i.label] && <div class="feas-actions" data-testid="feas-actions">{actions[i.label].map((a) => <button key={a.paramId + String(a.value)} class="btn small feas-apply" data-testid="feas-apply" onClick={() => onApply(a)}>{a.label}</button>)}</div>}
                 {i.section && known.has(i.section) && !(electric && !['motor', 'battery'].includes(i.section)) && <button class="link-btn feas-go" onClick={() => onGo(i.section!)}>Go to settings</button>}
               </div>
             </li>

@@ -759,3 +759,6 @@ input[type='checkbox'] { accent-color: var(--accent); }
 /* bp-polish2: guide finish card */
 .bp-finish { border-top: 1px solid var(--line-strong); padding-top: 8px; gap: 8px; }
 .bp-finish .chip { font-size: 12px; color: var(--muted); padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: 10px; }
+
+.feas-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.feas-apply { border-color: var(--accent); }

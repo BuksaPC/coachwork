@@ -14,6 +14,8 @@ export interface FeasibilityItem {
   detail?: string;
   /** What to change. */
   fix?: string;
+  /** Stable identity of the problem (failure mode, or redline / pistonSpeed / boreStroke / detonationRisk / turboLag / packCurrent) used to offer and verify fixes. */
+  key?: string;
   /** Engine-tab section that holds the controls (see EngineTab SECTIONS). */
   section?: string;
 }
@@ -39,7 +41,7 @@ export function engineFeasibility(spec: EngineSpec, values: Record<string, Param
   const packCurrent = (amps: number | undefined, section: string) => {
     if (!amps || amps <= PACK_CURRENT_WARN_A) return;
     const bad = amps > PACK_CURRENT_BAD_A;
-    add({ level: bad ? 'bad' : 'warn', label: `Pack current ${Math.round(amps)} A at full power`, detail: bad ? 'Beyond what one pack, inverter and cabling can carry.' : 'High-current packs need heavy busbars and inverters.', fix: spec.electric ? `Raise ${ref('electric.voltage')} or lower ${ref('electric.power')}.` : `Raise ${ref('hybrid.voltage')} or lower ${ref('hybrid.power')}.`, section });
+    add({ level: bad ? 'bad' : 'warn', label: `Pack current ${Math.round(amps)} A at full power`, detail: bad ? 'Beyond what one pack, inverter and cabling can carry.' : 'High-current packs need heavy busbars and inverters.', fix: spec.electric ? `Raise ${ref('electric.voltage')} or lower ${ref('electric.power')}.` : `Raise ${ref('hybrid.voltage')} or lower ${ref('hybrid.power')}.`, section, key: 'packCurrent' });
   };
   if (spec.electric) {
     for (const w of spec.warnings) add({ level: 'warn', label: w, section: 'motor' });
@@ -55,18 +57,18 @@ export function engineFeasibility(spec: EngineSpec, values: Record<string, Param
       if (x.status === 'ok') continue;
       const at = x.failureRPM !== undefined ? ` from ${Math.round(x.failureRPM)} rpm` : '';
       const section = ({ valveFloat: 'top', geometry: 'top', detonation: 'fuel', leanMelt: 'fuel', turboOverspeed: 'induction', turboSpool: 'induction', beltSlip: 'induction', overheating: 'tune', oilStarvation: 'tune', headGasket: 'size', rodPiston: 'size', crankTorsion: 'size', bearing: 'size' } as Record<string, string>)[x.mode];
-      add({ level: x.status === 'marginal' ? 'warn' : 'bad', label: x.status === 'marginal' ? `${x.label}: marginal` : x.status === 'impossible' ? `${x.label}: impossible` : `${x.label}${at}`, detail: x.status === 'marginal' ? `Less than ${Math.round(MARGINAL_RESERVE * 100)}% reserve at full load.` : undefined, fix: x.fix, section });
+      add({ level: x.status === 'marginal' ? 'warn' : 'bad', label: x.status === 'marginal' ? `${x.label}: marginal` : x.status === 'impossible' ? `${x.label}: impossible` : `${x.label}${at}`, detail: x.status === 'marginal' ? `Less than ${Math.round(MARGINAL_RESERVE * 100)}% reserve at full load.` : undefined, fix: x.fix, section, key: x.mode });
     }
-    if (f.mechanicalRPM < spec.redlineRPM - 1) add({ level: 'bad', label: `Redline ${Math.round(spec.redlineRPM)} rpm is above what the crank, rods and valvetrain survive (${Math.round(f.mechanicalRPM)} rpm)`, fix: redlineFix(cfg), section: 'tune' });
+    if (f.mechanicalRPM < spec.redlineRPM - 1) add({ level: 'bad', label: `Redline ${Math.round(spec.redlineRPM)} rpm is above what the crank, rods and valvetrain survive (${Math.round(f.mechanicalRPM)} rpm)`, fix: redlineFix(cfg), section: 'tune', key: 'redline' });
   }
   if (cfg && cfg.layout !== 'rotary') {
     const vp = pistonSpeed(cfg.stroke, spec.redlineRPM);
     // Mean piston speed ratings of the weakest of crank, rods and pistons (same table as the rev-limit model): ~20-21 m/s cast, ~24-26 forged/billet.
     const rating = Math.min(SP_CRANK[cfg.crank] ?? 20.5, SP_ROD[cfg.rods] ?? 20.5, SP_PISTON[cfg.pistons] ?? 20.5);
-    if (vp > 25) add({ level: 'bad', label: `Piston speed ${vp.toFixed(1)} m/s at redline`, detail: 'Above 25 m/s is the limit of Formula 1 era race engines.', fix: pistonSpeedFix(cfg), section: 'size' });
-    else if (vp > rating * 1.02) add({ level: 'warn', label: `Piston speed ${vp.toFixed(1)} m/s at redline`, detail: `The weakest of crank, rods and pistons is good for about ${rating.toFixed(0)} m/s (cast about 20, forged 24-26).`, fix: pistonSpeedFix(cfg), section: 'size' });
+    if (vp > 25) add({ level: 'bad', label: `Piston speed ${vp.toFixed(1)} m/s at redline`, detail: 'Above 25 m/s is the limit of Formula 1 era race engines.', fix: pistonSpeedFix(cfg), section: 'size', key: 'pistonSpeed' });
+    else if (vp > rating * 1.02) add({ level: 'warn', label: `Piston speed ${vp.toFixed(1)} m/s at redline`, detail: `The weakest of crank, rods and pistons is good for about ${rating.toFixed(0)} m/s (cast about 20, forged 24-26).`, fix: pistonSpeedFix(cfg), section: 'size', key: 'pistonSpeed' });
     const bs = cfg.bore / cfg.stroke;
-    if (bs < 0.6 || bs > 1.6) add({ level: 'bad', label: `Bore/stroke ratio ${bs.toFixed(2)} is extreme`, detail: `Bore ${mm(cfg.bore)}, stroke ${mm(cfg.stroke)}: the combustion chamber cannot burn well.`, fix: `Change ${ref('bottom.bore')} or ${ref('bottom.stroke')} to keep ${ref('bottom.ratio')} between about 0.75 and 1.3.`, section: 'size' });
+    if (bs < 0.6 || bs > 1.6) add({ level: 'bad', label: `Bore/stroke ratio ${bs.toFixed(2)} is extreme`, detail: `Bore ${mm(cfg.bore)}, stroke ${mm(cfg.stroke)}: the combustion chamber cannot burn well.`, fix: `Change ${ref('bottom.bore')} or ${ref('bottom.stroke')} to keep ${ref('bottom.ratio')} between about 0.75 and 1.3.`, section: 'size', key: 'boreStroke' });
     else if (bs < 0.72 || bs > 1.38) add({ level: 'warn', label: `Bore/stroke ratio ${bs.toFixed(2)} is unusual`, detail: bs < 1 ? 'Very long stroke: high piston speed and a heavy crank.' : 'Very oversquare: poor chamber shape and a huge, heavy bore.', section: 'size' });
     const boostBar = Math.max(spec.turbo?.maxBoostBar ?? 0, spec.supercharger?.maxBoostBar ?? 0);
     const gas = !cfg.fuel.diesel && !['e85', 'methanol'].includes(String(values['fuel.type']));
@@ -79,8 +81,8 @@ export function engineFeasibility(spec: EngineSpec, values: Record<string, Param
       const warnAt = 21 + 3 * k + 3 * k2, badAt = 26 + 4 * k + 4 * k2;
       const aids = [...(cfg.fuel.ron < 100 ? [ref('fuel.type', 'gas100')] : []), ...(cfg.fuel.ron < 105 && String(values['fuel.type']) !== 'e85' ? [ref('fuel.type', 'e85')] : []), ...(cfg.x.waterMeth ? [] : [`${ref('ind.waterMeth')}`]), ...(cfg.ic === 'none' ? [`an ${ref('ind.intercooler')}`] : [])];
       const fix = `Lower ${ref('bottom.compression')} or ${ref('ind.boost')}${aids.length ? `, or use ${orList(aids)}` : ''}.`;
-      if (dyn > badAt) add({ level: 'bad', label: `Detonation risk: ${cfg.cr.toFixed(1)}:1 compression with ${boostBar.toFixed(2)} bar boost`, detail: `Effective ${dyn.toFixed(0)}:1 is far beyond what ${cfg.fuel.ron >= 100 ? 'this' : 'pump'} fuel tolerates.`, fix, section: 'fuel' });
-      else if (dyn > warnAt) add({ level: 'warn', label: `Detonation margin is thin: ${cfg.cr.toFixed(1)}:1 compression with ${boostBar.toFixed(2)} bar boost`, fix, section: 'fuel' });
+      if (dyn > badAt) add({ level: 'bad', label: `Detonation risk: ${cfg.cr.toFixed(1)}:1 compression with ${boostBar.toFixed(2)} bar boost`, detail: `Effective ${dyn.toFixed(0)}:1 is far beyond what ${cfg.fuel.ron >= 100 ? 'this' : 'pump'} fuel tolerates.`, fix, section: 'fuel', key: 'detonationRisk' });
+      else if (dyn > warnAt) add({ level: 'warn', label: `Detonation margin is thin: ${cfg.cr.toFixed(1)}:1 compression with ${boostBar.toFixed(2)} bar boost`, fix, section: 'fuel', key: 'detonationRisk' });
     }
   }
   const t = spec.turbo;
@@ -89,8 +91,8 @@ export function engineFeasibility(spec: EngineSpec, values: Record<string, Param
     const rpmFull = t.boostCurve.find(([, b]) => b >= target)?.[0];
     const used = spec.redlineRPM - spec.idleRPM;
     const late = rpmFull === undefined ? 1 : (rpmFull - spec.idleRPM) / Math.max(1, used);
-    if (t.maxBoostBar > 0.1 && (late > 0.8 || t.spoolFactor < 0.15)) add({ level: 'bad', label: 'Turbo is far too big: it barely spools in the rev range', detail: rpmFull === undefined ? 'Never reaches 90% of target boost.' : `90% boost only at ${Math.round(rpmFull)} rpm.`, fix: `Fit a smaller ${ref('ind.turboSize')} or ${ref('ind.turboAR')}, ${ref('ind.bearing', 'ball')}, or a twin-scroll / twin-turbo ${ref('ind.aspiration')}.`, section: 'induction' });
-    else if (t.maxBoostBar > 0.1 && (late > 0.55 || t.spoolFactor < 0.35)) add({ level: 'warn', label: 'Turbo lag: boost arrives late', detail: rpmFull === undefined ? undefined : `90% boost at ${Math.round(rpmFull)} rpm.`, fix: `Fit a smaller ${ref('ind.turboSize')} or ${ref('ind.turboAR')}, ${ref('ind.bearing', 'ball')} or ${ref('ind.eAssist')}.`, section: 'induction' });
+    if (t.maxBoostBar > 0.1 && (late > 0.8 || t.spoolFactor < 0.15)) add({ level: 'bad', label: 'Turbo is far too big: it barely spools in the rev range', detail: rpmFull === undefined ? 'Never reaches 90% of target boost.' : `90% boost only at ${Math.round(rpmFull)} rpm.`, fix: `Fit a smaller ${ref('ind.turboSize')} or ${ref('ind.turboAR')}, ${ref('ind.bearing', 'ball')}, or a twin-scroll / twin-turbo ${ref('ind.aspiration')}.`, section: 'induction', key: 'turboLag' });
+    else if (t.maxBoostBar > 0.1 && (late > 0.55 || t.spoolFactor < 0.35)) add({ level: 'warn', label: 'Turbo lag: boost arrives late', detail: rpmFull === undefined ? undefined : `90% boost at ${Math.round(rpmFull)} rpm.`, fix: `Fit a smaller ${ref('ind.turboSize')} or ${ref('ind.turboAR')}, ${ref('ind.bearing', 'ball')} or ${ref('ind.eAssist')}.`, section: 'induction', key: 'turboLag' });
   }
   for (const w of [...spec.warnings, ...(spec.nvh?.warnings ?? [])]) add({ level: 'warn', label: w });
   return out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'bad' ? -1 : 1));

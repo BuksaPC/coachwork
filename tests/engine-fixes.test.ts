@@ -171,3 +171,49 @@ describe('hybrid assistance is visible in output, stats and export', () => {
     expect(loadVehicle(axle.vehicle.files, 'default.pc').devices.some((d) => d.type === 'electricMotor')).toBe(true);
   });
 });
+
+import { fixActions } from '../src/engine/solutions';
+import { setEngineValue } from '../src/engine';
+
+describe('one-click fixes', () => {
+  const preset = (id: string) => ({ ...D, ...(ENGINE_PRESETS.find((p) => p.id === id)!.values as Values) });
+  const itemsOf = (v: Values) => engineFeasibility(simulateEngine(v), v);
+  const repro: [string, Values][] = [
+    ['v6_na_3_5 + turbo 2 bar', { ...preset('v6_na_3_5'), 'ind.aspiration': 'turbo', 'ind.boost': 2 }],
+    ['v8_cross_5_0 + twin turbo 2 bar', { ...preset('v8_cross_5_0'), 'ind.aspiration': 'twin_turbo', 'ind.boost': 2 }],
+    ['v6_na_3_5 + twin turbo 2.5 bar', { ...preset('v6_na_3_5'), 'ind.aspiration': 'twin_turbo', 'ind.boost': 2.5 }],
+    ['over-revved cast engine', { ...D, 'bottom.crank': 'cast', 'bottom.rods': 'cast', 'bottom.pistons': 'cast', 'bottom.stroke': 0.1, 'bottom.sizing': 'boreStroke', 'misc.redline': 8500 }],
+    ['detonation', { ...preset('i4_na_1_6'), 'ind.aspiration': 'turbo', 'ind.boost': 2, 'bottom.compression': 12, 'fuel.type': 'gas95' }]
+  ];
+  it.each(repro)('every offered fix clears its own finding: %s', (_n, v) => {
+    const items = itemsOf(v).filter((i) => i.key);
+    expect(items.length).toBeGreaterThan(0);
+    let offered = 0;
+    for (const item of items) {
+      const acts = fixActions(item, v);
+      expect(acts.length).toBeLessThanOrEqual(3);
+      for (const a of acts) {
+        offered++;
+        const fixed = setEngineValue(v, a.paramId, a.value) as Values;
+        expect(itemsOf(fixed).some((i) => i.key === item.key), `${item.label}: ${a.label}`).toBe(false);
+        expect(unknownRefs(`"${a.setting}"`)).toEqual([]);
+      }
+    }
+    expect(offered).toBeGreaterThan(0);
+  });
+  it('switching an NA high-compression engine to boost offers a compression ratio first', () => {
+    const v = { ...preset('v6_na_3_5'), 'ind.aspiration': 'turbo', 'ind.boost': 2 };
+    const gasket = itemsOf(v).find((i) => i.key === 'headGasket')!;
+    const first = fixActions(gasket, v)[0];
+    expect(first.paramId).toBe('bottom.compression');
+    expect(first.label).toMatch(/^Set Compression ratio to \d+\.\d:1$/);
+    expect(Number(first.value)).toBeLessThan(11.3);
+  });
+  it('an item without a key offers nothing', () => { expect(fixActions({ level: 'warn', label: 'x' }, preset('i4_na_1_6'))).toEqual([]); });
+  it('a turbo spools after idle on a big engine (no full boost at 1000 rpm)', () => {
+    const t = simulateEngine({ ...preset('v6_na_3_5'), 'ind.aspiration': 'turbo', 'ind.boost': 2 }).turbo!.boostCurve;
+    expect(t.find(([r]) => r === 1000)![1]).toBeLessThan(0.5);
+    const f = gasket(simulateEngine({ ...preset('v6_na_3_5'), 'ind.aspiration': 'turbo', 'ind.boost': 2 }));
+    expect(f.failureRPM!).toBeGreaterThan(1000);
+  });
+});
