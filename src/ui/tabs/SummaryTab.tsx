@@ -121,7 +121,7 @@ export function SummaryTab() {
             <tbody>
               <tr><th scope="row">Engine</th><td>{variant?.name}</td></tr>
               <tr><th scope="row">Layout</th><td>{e.electric ? 'electric' : `${String(variant?.values['layout.type'] ?? '')} ${e.cylinders}-cyl`}, {e.displacementL ? `${e.displacementL.toFixed(2)} L, ` : ''}{induction}</td></tr>
-              <tr><th scope="row">Output</th><td>{e.peakPower.kw.toFixed(0)} kW @ {Math.round(e.peakPower.rpm)} rpm, {e.peakTorque.nm.toFixed(0)} Nm @ {Math.round(e.peakTorque.rpm)}</td></tr>
+              <tr><th scope="row">Output</th><td>{e.peakPower.kw.toFixed(0)} kW @ {Math.round(e.peakPower.rpm)} rpm, {e.peakTorque.nm.toFixed(0)} Nm @ {Math.round(e.peakTorque.rpm)}{e.hybrid ? `; with motor ${e.hybrid.systemPeakKw.toFixed(0)} kW, ${e.hybrid.systemPeakNm.toFixed(0)} Nm` : ''}</td></tr>
               <tr><th scope="row">Redline</th><td>{Math.round(e.redlineRPM)} rpm</td></tr>
               <tr><th scope="row">Reliability</th><td>{e.reliability.toFixed(0)} / 100{e.warnings.length ? ` (${e.warnings.length} warning${e.warnings.length > 1 ? 's' : ''})` : ''}</td></tr>
               <tr><th scope="row">Drive</th><td>{a.input.drive}, {String(dt['gearbox.type'] ?? '')}{e.electric ? ', single speed' : `, ${a.input.gearRatios.length} gears`}</td></tr>
@@ -160,6 +160,8 @@ export function SummaryTab() {
           <div class="cards">
             <Stat k="Peak power" v={e.peakPower.kw.toFixed(0)} unit="kW" />
             <Stat k="Peak torque" v={e.peakTorque.nm.toFixed(0)} unit="Nm" />
+            {e.hybrid && <Stat k="System power" v={e.hybrid.systemPeakKw.toFixed(0)} unit="kW" />}
+            {e.hybrid && <Stat k="System torque" v={e.hybrid.systemPeakNm.toFixed(0)} unit="Nm" />}
           </div>
         </div>
       </div>

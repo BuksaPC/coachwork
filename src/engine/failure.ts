@@ -4,23 +4,60 @@ import type { Values } from '../core/design';
 import { P0, clamp, pick } from './model/math';
 import type { PointResult } from './model/point';
 import type { Statics } from './model/state';
+import { PCP_BLOCK, PCP_GASKET, sealPressure } from './limits';
+import { orList, ref } from './fixes';
 import { nominalValveGeometry, valveProfile } from './model/breathing';
 
-const MODES: Record<EngineFailureMode, [string, string]> = {
-  valveFloat: ['Over-rev / valve float', 'Lower the limiter, fit stiffer springs or a lighter valvetrain, or reduce cam lift.'],
-  rodPiston: ['Rod / piston failure', 'Lower rpm/boost, shorten the stroke, or upgrade the weakest piston, rod and crank material.'],
-  crankTorsion: ['Crank torsional failure', 'Lower rpm or shorten the crankshaft with fewer cylinders per row. A damper alone does not remove resonance.'],
-  headGasket: ['Head gasket / peak cylinder pressure', 'Reduce boost/compression/timing or use a stronger block and bottom end.'],
-  detonation: ['Detonation', 'Use higher-octane fuel, reduce compression/boost/timing, cool the charge and enable knock protection.'],
-  leanMelt: ['Lean-out / piston melt', 'Fit larger/more injectors and a larger pump; enrich the boosted mixture.'],
-  oilStarvation: ['Oil starvation', 'Use a dry sump, reduce sustained rpm/lateral g, and use suitable hot oil viscosity.'],
-  overheating: ['Overheating', 'Increase cooling capacity/radiator size, add an oil cooler, or reduce sustained load.'],
-  turboOverspeed: ['Turbo overspeed / choke', 'Reduce requested boost or fit larger compressor wheels / more parallel turbos.'],
-  turboSpool: ['Turbo cannot spool in operating range', 'Fit a smaller turbo/turbine or raise the usable speed/displacement. This boosted configuration is infeasible; the core may still run naturally aspirated.'],
-  beltSlip: ['Supercharger belt slip', 'Reduce blower drive ratio/boost or use a larger, more efficient blower.'],
-  bearing: ['NVH bearing overload', 'Lower rpm, add balance shafts, reduce bore, or use a smoother layout.'],
-  geometry: ['Impossible geometry', 'Restore positive displacement and piston-to-valve clearance; reduce lift/overlap/compression.']
+const MODES: Record<EngineFailureMode, string> = {
+  valveFloat: 'Over-rev / valve float',
+  rodPiston: 'Rod / piston failure',
+  crankTorsion: 'Crank torsional failure',
+  headGasket: 'Head gasket / peak cylinder pressure',
+  detonation: 'Detonation',
+  leanMelt: 'Lean-out / piston melt',
+  oilStarvation: 'Oil starvation',
+  overheating: 'Overheating',
+  turboOverspeed: 'Turbo overspeed / choke',
+  turboSpool: 'Turbo cannot spool in operating range',
+  beltSlip: 'Supercharger belt slip',
+  bearing: 'NVH bearing overload',
+  geometry: 'Impossible geometry'
 };
+const R = 'misc.redline';
+/** Fix text per mode: only settings that exist, by their exact UI label, and only upgrades that are still available. */
+export function failureFix(mode: EngineFailureMode, c: Statics['c'], s: Pick<Statics, 'rotary'>): string {
+  const boosted = c.turbos > 0 || !!c.scType;
+  const boostRef = boosted ? [ref('ind.boost')] : [];
+  const springs = !s.rotary && c.valvetrain !== 'pneumatic' && c.valvetrain !== 'desmo' && c.springs !== 'race'
+    ? [c.springs === 'stiff' ? ref('top.springs', 'race') : orList([ref('top.springs', 'stiff'), ref('top.springs', 'race')])] : [];
+  const upgrades = (): string[] => [
+    ...(c.pistons !== 'forged' ? [ref('bottom.pistons', 'forged')] : []),
+    ...(c.rods === 'cast' ? [ref('bottom.rods', 'forged')] : c.rods === 'forged' ? [ref('bottom.rods', 'titanium')] : []),
+    ...(c.crank !== 'billet' ? [c.crank === 'cast' ? ref('bottom.crank', 'forged') : ref('bottom.crank', 'billet')] : [])];
+  switch (mode) {
+    case 'valveFloat': return `Lower ${ref(R)}, ${springs.length ? `fit ${springs[0]}, ` : ''}pick a milder ${ref('top.cam')} or a lighter ${ref('top.valvetrain')}.`;
+    case 'rodPiston': { const u = upgrades(); return `Lower ${ref(R)}${boostRef.length ? ` or ${boostRef[0]}` : ''}, shorten ${ref('bottom.stroke')}${u.length ? `, or upgrade to ${orList(u)}` : ''}.`; }
+    case 'crankTorsion': return `Lower ${ref(R)} or use fewer ${ref('layout.cylinders')} per bank (a different ${ref('layout.type')}). A damper alone does not remove resonance.`;
+    case 'headGasket': {
+      // Whichever of block and gasket is the weaker link is the one worth upgrading.
+      const blockP = PCP_BLOCK[c.block] ?? 160, gasketP = PCP_GASKET[c.gasket] ?? 185;
+      const g = gasketP <= blockP ? (c.gasket === 'composite' ? [ref('bottom.gasket', 'mls'), ref('bottom.gasket', 'copper')] : c.gasket === 'mls' ? [ref('bottom.gasket', 'copper')] : []) : [];
+      const b = blockP <= gasketP && c.block !== 'cgi' ? [ref('bottom.block', 'cgi'), ...(c.block === 'iron' ? [] : [ref('bottom.block', 'iron')])] : [];
+      return `Lower ${ref('bottom.compression')}${boostRef.length ? `, ${boostRef[0]}` : ''} or ${ref('fuel.timing')}${g.length || b.length ? `, or fit ${orList([...g, ...b])}` : ''}.`;
+    }
+    case 'detonation': return `Use a higher-octane ${ref('fuel.type')} (${ref('fuel.type', 'gas100')} or ${ref('fuel.type', 'e85')}), lower ${ref('bottom.compression')}${boostRef.length ? `, ${boostRef[0]}` : ''} or ${ref('fuel.timing')}, ${boosted ? `cool the charge with an ${ref('ind.intercooler')} and ` : ''}keep ${ref('ignition.knockSensor')} on.`;
+    case 'leanMelt': return `Raise ${ref('fuel.injectorSize')} and ${ref('fuel.pump')}, or raise ${ref('fuel.mixture')}.`;
+    case 'oilStarvation': return `Set ${ref('misc.lube', 'dry')}, lower ${ref(R)} or ${ref('misc.lateralG')}, or use a suitable ${ref('misc.oilViscosity')}.`;
+    case 'overheating': return `Raise ${ref('misc.cooling')} or ${ref('misc.radiator')}, fit an ${ref('misc.oilCooler')}, or reduce the sustained load.`;
+    case 'turboOverspeed': return `Lower ${ref('ind.boost')}, fit a larger ${ref('ind.turboSize')}, or use more parallel turbos in ${ref('ind.aspiration')}.`;
+    case 'turboSpool': return `Fit a smaller ${ref('ind.turboSize')} or ${ref('ind.turbineSize')}, or raise ${ref('bottom.displacement')} or ${ref(R)}. This boosted configuration is infeasible; the core may still run naturally aspirated.`;
+    case 'beltSlip': return `Lower ${ref('ind.blowerPulley')} or ${ref('ind.boost')}, or use a larger ${ref('ind.blowerSize')}.`;
+    case 'bearing': return `Lower ${ref(R)}, turn on ${ref('bottom.balance')}, reduce ${ref('bottom.bore')}, or choose a smoother ${ref('layout.type')}.`;
+    case 'geometry': return `Restore a positive ${ref('bottom.displacement')} and piston-to-valve clearance (${ref('top.valvePocket')}); reduce ${ref('top.cam')} or ${ref('bottom.compression')}.`;
+  }
+}
+/** A part running within this share of its capacity at full load is flagged marginal. Production engines are redlined close to their rated speed, so this is deliberately narrow. */
+export const MARGINAL_RESERVE = .06;
 const reserve = (load: number) => 1 - clamp(load, 0, 100);
 
 export function analyzeFailures(s: Statics, samples: PointResult[], raw: Values): EngineFailureAnalysis {
@@ -46,7 +83,7 @@ export function analyzeFailures(s: Statics, samples: PointResult[], raw: Values)
   const pressureScale = (s.diesel ? 1.35 : 1) * (s.rotary ? 2.2 : 1);
   const bottomPressure = Math.min(pick({ cast: 100, hypereutectic: 150, forged: 190 }, c.pistons, 100),
     pick({ cast: 110, forged: 175, titanium: 175 }, c.rods, 110), pick({ cast: 115, forged: 180, billet: 240 }, c.crank, 115)) * pressureScale * 1.15;
-  const blockPressure = pick({ iron: 160, aluminium: 160, cgi: 200, magnesium: 110 }, c.block, 160) * pressureScale * 1.15;
+  const blockPressure = sealPressure(c.block, c.gasket) * pressureScale * 1.15;
   const coolingKw = c.cooling * c.x.radiator * (100 + 74 * c.dispL) * (c.x.oilCooler ? 1.08 : 1);
   const lateralG = Number(c.v['misc.lateralG'] ?? 0);
   const rawNonpositive = (id: string) => typeof raw[id] === 'number' && Number(raw[id]) <= 0;
@@ -58,6 +95,8 @@ export function analyzeFailures(s: Statics, samples: PointResult[], raw: Values)
   const points: EngineFailurePoint[] = samples.filter(p => p.rpm >= s.idle).map(p => {
     const rpm = p.rpm, sp = s.strokeEq * rpm / 30, firing = !p.boost.fuelCut;
     const boostBar = (p.pr - 1) * P0 / 1e5;
+    // Peak pressure scales with the charge actually trapped: poor low-rpm cylinder filling (VE well below the ~0.9 the pressure model is scaled to) lowers it.
+    const pcp = p.pcpBar * Math.min(1, Math.max(.5, p.ve / .9));
     const residualKnock = Math.max(0, p.knockDeficit - p.knockRetard / .9);
     const shaftSpeedLoad = c.turbos ? Math.max(0, p.boost.turboPR - 1) / (c.x.billet ? 3.6 : 3.1)
       * Math.sqrt(Math.max(0, p.mdotAir) / Math.max(.001, s.compressorCap)) : 0;
@@ -71,8 +110,8 @@ export function analyzeFailures(s: Statics, samples: PointResult[], raw: Values)
     const geometryLoad = invalidGeometry ? 2 : tdcLift / clearance;
     const margins: EngineFailurePoint['margins'] = {
       geometry: reserve(geometryLoad),
-      rodPiston: reserve(Math.max((rpm / (speedRPM * 1.04)) ** 2, (rpm / inertiaRPM) ** 2, p.pcpBar / bottomPressure)),
-      headGasket: reserve(p.pcpBar / blockPressure),
+      rodPiston: reserve(Math.max((rpm / (speedRPM * 1.04)) ** 2, (rpm / inertiaRPM) ** 2, pcp / bottomPressure)),
+      headGasket: reserve(pcp / blockPressure),
       oilStarvation: reserve((c.lube === 'dry' ? .08 : .32) * (sp / 32) ** 2
         + lateralG / (c.lube === 'dry' ? 4 : c.layout === 'flat' ? 1.15 : 1.4)
         + Math.max(0, 25 - c.x.viscosity) / 60 * (rpm / 6000) ** 2),
@@ -104,12 +143,12 @@ export function analyzeFailures(s: Statics, samples: PointResult[], raw: Values)
     const worst = Math.min(...available.map(p => p.margins[mode]!));
     const first = available.find(p => p.margins[mode]! <= 0);
     const impossible = !!first && (mode === 'turboSpool' || (mode === 'geometry' || mode === 'detonation') && first === available[0]);
-    findings.push({ mode, label: MODES[mode][0], fix: MODES[mode][1], margin: worst,
-      status: impossible ? 'impossible' : first ? 'willFail' : worst < .15 ? 'marginal' : 'ok',
+    findings.push({ mode, label: MODES[mode], fix: failureFix(mode, c, s), margin: worst,
+      status: impossible ? 'impossible' : first ? 'willFail' : worst < MARGINAL_RESERVE ? 'marginal' : 'ok',
       ...(first ? { failureRPM: first.rpm, boostBar: first.boostBar, throttle: first.throttle } : {}) });
   }
   if (!operating.length) findings.push({ mode: 'geometry', label: 'Limiter below idle speed', status: 'impossible', margin: -1,
-    failureRPM: Math.ceil(s.idle / 250) * 250, boostBar: 0, throttle: 1, fix: 'Raise the limiter above the idle speed required by this cam / layout.' });
+    failureRPM: Math.ceil(s.idle / 250) * 250, boostBar: 0, throttle: 1, fix: `Raise ${ref(R)} above the idle speed required by this cam / layout.` });
   findings.sort((a, b) => (a.failureRPM ?? Infinity) - (b.failureRPM ?? Infinity) || a.margin - b.margin);
   const firstFailure = findings.find(f => f.status === 'impossible' || f.status === 'willFail');
   return { status: findings.some(f => f.status === 'impossible') ? 'impossible' : firstFailure ? 'willFail'

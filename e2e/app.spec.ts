@@ -347,3 +347,23 @@ test('engine tab: switching to pure electric renames a default engine name', asy
   await page.getByRole('radio', { name: 'Combustion / hybrid' }).click();
   await expect(name).toHaveValue('Custom combustion engine');
 });
+
+test('engine tab: a one-click feasibility fix clears the finding and is one undo step', async ({ page }) => {
+  await load(page);
+  await page.getByRole('tab', { name: 'Engine' }).click();
+  await page.getByLabel('Apply preset').selectOption('v6_na_3_5');
+  await page.getByRole('tab', { name: 'Induction' }).click();
+  await page.getByLabel('Induction type', { exact: true }).selectOption('turbo');
+  await page.getByLabel('Max boost value').fill('2');
+  await page.getByLabel('Max boost value').press('Enter');
+  const feas = page.getByTestId('feasibility');
+  const gasket = feas.locator('li', { hasText: /Head gasket/ });
+  await expect(gasket).toBeVisible();
+  const first = gasket.getByTestId('feas-apply').first();
+  await expect(first).toHaveText(/^Set Compression ratio to \d+\.\d:1$/);
+  await feas.screenshot({ path: '/tmp/claude-1000/-home-matko-Downloads-curve-arena-skill/f89f4fe1-4923-46e5-860b-6da2270fc8b0/scratchpad/shots/feasibility-fixes.png' });
+  await first.click();
+  await expect(feas.locator('li', { hasText: /Head gasket/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(feas.locator('li', { hasText: /Head gasket/ })).toBeVisible();
+});

@@ -268,6 +268,12 @@ need in-game visual confirmation, as do other generated vehicles.
     accounting (assist, EV driving, regen, plug-in utility factor). In game the battery does not deplete from crank assist.
   - The assist map is strategy dependent: max assist 100 %, balanced 82 %, charge-sustaining 55 %, EV priority 75 %, each
     capped by the battery. A separate e-axle uses the same `assistTorqueCurve`.
+- **Engine tab output vs export** (hybrids): the Engine tab chart and readout show combustion plus motor (the motor as a shaded share
+  and a dashed combined torque/power line); the same assist-scaled motor curve is what the export writes (added to the
+  `mainEngine` torque table for a crank motor, a separate `electricMotor` for an axle the combustion drive does not power).
+  For an e-axle motor the chart draws the motor torque against engine rpm without its own gearing, so it is an indication, not the
+  wheel torque. The head-gasket / block / internals pressure limits only affect the exported damage thresholds
+  (`headGasketDamageThreshold` etc.), BeamNG has no separate head gasket material.
 - **E-axle mass** (audit #7): the motor, inverter and reducer (`HybridSpec.axleMotorMassKg`, `9 + 0.13 kW + 0.015 Nm`) is
   four `hm1..hm4` nodes at the driven axle of the separate e-axle, not on the engine block, so vehicle mass and weight
   distribution include it. A folded e-axle keeps its mass on the engine nodes.

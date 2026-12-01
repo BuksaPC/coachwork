@@ -1,3 +1,4 @@
+import { SP_CRANK, SP_PISTON, SP_ROD } from '../limits';
 import { layoutDynamics, type LayoutDynamics } from './layout';
 import { numOrAuto } from '../../core/params';
 import type { EngineCfg } from '../config';
@@ -70,9 +71,9 @@ export function statics(c: EngineCfg): Statics {
   const floatLimit = base * spring * clamp(Math.pow(.086 / c.bore, 1.5), 1, 1.3) / Math.sqrt(!rotary && c.x.customCam ? c.x.lift / 0.01 : 1) * (1 + 0.035 * (c.valves - 2)) * (1.03 - 0.025 * c.cam);
   // Assembly speed ratings, m/s. Lightweight rods reduce total reciprocating
   // inertia, but never upgrade a cast piston or bypass the weakest crank/rod.
-  const crankSp = pick({ cast: 20.5, forged: 28, billet: 30 }, c.crank, 20.5);
-  const rodSp = pick({ cast: 20.5, forged: 26, titanium: 29 }, c.rods, 20.5);
-  const pistSp = pick({ cast: 20.5, hypereutectic: 24, forged: 26 }, c.pistons, 20.5)
+  const crankSp = pick(SP_CRANK, c.crank, 20.5);
+  const rodSp = pick(SP_ROD, c.rods, 20.5);
+  const pistSp = pick(SP_PISTON, c.pistons, 20.5)
     * (c.rods === 'titanium' && c.pistons !== 'cast' ? 1.14 : 1);
   const spLimit = Math.min(crankSp, rodSp, pistSp) * clamp(1 + 0.09 * (c.rodRatio - 1.74), 0.82, 1.08) * (0.92 + 0.08 * c.tune) * (diesel ? 0.9 : 1);
   let mechLimit = rotary ? 8800 + 1500 * c.tune : Math.min(floatLimit, (spLimit * 30) / c.stroke);

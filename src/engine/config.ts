@@ -76,7 +76,7 @@ export interface EngineCfg {
   dispL: number; // 4-stroke-equivalent displacement for the cycle model
   dispLNominal: number; // nominal (marketing) displacement
   cr: number;
-  block: string; crank: string; rods: string; pistons: string; balance: boolean;
+  block: string; gasket: string; crank: string; rods: string; pistons: string; balance: boolean;
   head: string; valvetrain: string; valves: number; vvt: string; vvl: boolean; cam: number; springs: string;
   asp: Aspiration;
   turbos: number;
@@ -235,7 +235,7 @@ export function resolveCfg(values: Record<string, ParamValue>): EngineCfg {
   return {
     v, x, layout, cyl, rows, rotors, bore, stroke, deck, spacing, rodLength, rodRatio: stroke > 0 ? rodLength / stroke : 0, chamberL, dispL,
     dispLNominal: rotary ? chamberL * rotors : dispL, cr: v['bottom.compression'] as number,
-    block: v['bottom.block'] as string, crank: v['bottom.crank'] as string, rods: v['bottom.rods'] as string, pistons: v['bottom.pistons'] as string, balance: v['bottom.balance'] as boolean,
+    block: v['bottom.block'] as string, gasket: String(v['bottom.gasket'] ?? 'mls'), crank: v['bottom.crank'] as string, rods: v['bottom.rods'] as string, pistons: v['bottom.pistons'] as string, balance: v['bottom.balance'] as boolean,
     head: v['top.head'] as string, valvetrain, valves: Math.round(v['top.valves'] as number), vvt: valvetrain === 'ohv' || rotary ? 'none' : (v['top.vvt'] as string), vvl: rotary ? false : (v['top.vvl'] as boolean), cam, springs: valvetrain === 'pneumatic' || valvetrain === 'desmo' ? 'race' : (v['top.springs'] as string),
     asp, turbos: turboCount, turboD: v['ind.turboSize'] as number, turboAR: v['ind.turboAR'] as number, boost: asp === 'na' ? 0 : (v['ind.boost'] as number), extWG: v['ind.extWastegate'] as boolean, bov: v['ind.bov'] as boolean, antiLag: turboCount > 0 && (v['ind.antiLag'] as boolean),
     blowerL: v['ind.blowerSize'] as number, blowerRatio: v['ind.blowerPulley'] as number, scType,
