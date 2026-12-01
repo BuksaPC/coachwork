@@ -41,4 +41,21 @@ describe('steering wheel orientation', () => {
       expect(y, style).toBeGreaterThan(layout.steeringWheel[1]); // hub cap sits on the driver side (rear, +y)
     }
   });
+  it('gauge needles rest at the lower left of the dial as the driver sees it (not upside down)', () => {
+    const layout = mockLayout();
+    const d = { fixtures: [], interior: { ...defaultsOf(interiorParamDefs), 'dash.gauges': 'analog' } } as unknown as CarDesign;
+    const needles = buildInterior(d, layout).filter((m) => m.name.startsWith('gauge_needle_'));
+    expect(needles.length).toBe(4);
+    for (const m of needles) {
+      const o = m.prop!.origin as [number, number, number];
+      let best = [0, 0, 0], far = 0;
+      for (let i = 0; i < m.positions.length; i += 3) {
+        const v = [m.positions[i] - o[0], m.positions[i + 1] - o[1], m.positions[i + 2] - o[2]];
+        const dist = Math.hypot(v[0], v[2]);
+        if (dist > far) { far = dist; best = v; }
+      }
+      expect(best[2], m.name).toBeLessThan(0); // tip is below the pivot
+      expect(best[0], m.name).toBeGreaterThan(0); // and toward the driver's left (+x with the nose at -y)
+    }
+  });
 });

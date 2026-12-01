@@ -63,13 +63,13 @@ export const modern_headlight = defFixture({
     nParam('cells', 'Matrix columns', 'Headlight', 2, 14, 1, 6, { visible: (v) => v.style === 'matrix' }),
     cParam('tone', 'DRL colour', 'Headlight', 'white', [['white', 'White'], ['amber', 'Amber']]),
     cParam('bezel', 'Bezel', 'Headlight', 'black', [['black', 'Black'], ['chrome', 'Chrome']]),
-    bParam('lensCover', 'Clear lens cover', 'Headlight', true)
+    bParam('lensCover', 'Clear lens cover', 'Headlight', false)
   ],
   make(k, v) {
     const w = n(v, 'width'), h = n(v, 'height'), style = s(v, 'style'), drl = toneMat(s(v, 'tone'));
     const hx = w / 2, hy = h / 2, top = 0.012;
-    const frame = k.m(s(v, 'bezel') === 'chrome' ? 'trim_chrome' : 'trim_black'), dk = k.m('trim_black');
-    slabInto(dk, 0, 0, -0.022, hx, hy, 0.022 + top, 5, Math.min(hx, hy) * 0.3);
+    const frame = k.m(s(v, 'bezel') === 'chrome' ? 'trim_chrome' : 'trim_black');
+    slabInto(k.m('carbon'), 0, 0, -0.022, hx, hy, 0.022 + top, 5, Math.min(hx, hy) * 0.3); // gloss near-black interior
     // thin bezel rim around the lens opening
     const rim = Math.min(0.006, hy * 0.12);
     extrude(frame, rect(-hx * 0.9, hy * 0.9 - rim, hx * 0.9, hy * 0.9), top - 0.002, top + 0.004);
@@ -121,7 +121,7 @@ export const modern_headlight = defFixture({
       }
       extrude(L, rect(-hx * 0.94, hy * 0.74, hx * 0.94, hy * 0.74 + Math.max(0.004, hy * 0.1)), top - 0.002, top + 0.008);
     }
-    if (bv(v, 'lensCover')) slabInto(k.m('glass'), 0, 0, top + 0.012, hx * 0.97, hy * 0.97, 0.003, 5, Math.min(hx, hy) * 0.28);
+    if (bv(v, 'lensCover')) slabInto(k.m('glass_clear'), 0, 0, top + 0.012, hx * 0.97, hy * 0.97, 0.003, 5, Math.min(hx, hy) * 0.28);
   }
 });
 
@@ -144,7 +144,7 @@ export const modern_taillight = defFixture({
     const w = n(v, 'width'), h = n(v, 'height'), style = s(v, 'style');
     const hx = w / 2, hy = h / 2, top = 0.01;
     const red = k.m('light_tail');
-    slabInto(k.m('trim_black'), 0, 0, -0.022, hx, hy, 0.022 + top, 5, Math.min(hx, hy) * 0.3);
+    slabInto(k.m('carbon'), 0, 0, -0.022, hx, hy, 0.022 + top, 5, Math.min(hx, hy) * 0.3);
     const smoke = (x: number, y: number, hxx: number, hyy: number, z: number): void => slabInto(k.m('glass_tinted_optical'), x, y, z, hxx, hyy, 0.004, 5, Math.min(hxx, hyy) * 0.25);
     const lamps = (): void => {
       if (bv(v, 'indicator')) extrude(k.m('light_indicator'), rect(-hx * 0.9, -hy * 0.86, hx * 0.5, -hy * 0.86 + Math.max(0.004, hy * 0.14)), top - 0.002, top + 0.008);
