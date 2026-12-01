@@ -61,7 +61,7 @@ export function App() {
         <Viewport />
         <Toast />
       </main>
-      <aside class={`panel ${WIDE.includes(tab) ? 'wide' : ''}${tab === 'engine' ? ' xwide' : ''}`} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+      <aside class={`panel ${WIDE.includes(tab) ? 'wide' : ''}${tab === 'engine' || tab === 'chassis' ? ' xwide' : ''}`} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         <h2 class="panel-title">{label}</h2>
         <div class="panel-body">
           <TrimNotice tab={tab} />
