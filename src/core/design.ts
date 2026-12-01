@@ -294,6 +294,8 @@ export interface BodyBlueprint {
   fit?: BlueprintFit;
   /** Refit automatically after every curve edit (default on; false = only the Fit button refits). */
   live?: boolean;
+  /** Style of newly drawn free lines: straight segments between the clicked points (default) or smooth curves through them. Existing lines keep their own corner flags. */
+  lineStyle?: 'straight' | 'smooth';
   /** Sub-cage detail layer (matches small traced detail, can add dents). Off by default: the Blueprint fit gives a clean base body. */
   detail?: boolean;
   /**

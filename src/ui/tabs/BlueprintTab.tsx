@@ -22,7 +22,7 @@ import type { BlueprintSolveResult } from '../../body/blueprint-solve';
 import { arcHandles, lineHandles, setTangent } from '../../body/blueprint-draw';
 import { disagreementsOf } from '../../body/blueprint-disagree';
 import { session, sessionActions, setDraw, useSession, dragging, type DrawState } from '../state/blueprint-session';
-import { curveSig, isFitStale, refitIfStale } from '../state/blueprint-ops';
+import { curveSig, isFitStale, lineStyleOf, refitIfStale } from '../state/blueprint-ops';
 import { EntryChoice, GuidePanel, StartOver } from './BlueprintGuide';
 import { cancelFit, runFit } from '../state/blueprint-fit-runner';
 import { StencilBar } from './BlueprintStencil';
@@ -120,7 +120,9 @@ export function BlueprintTab() {
     const r = role ? roleInfo(role) : undefined;
     if (r) setView(r.views[0]);
     setSel(null); setHl(null); setRoleMsg(''); setInfo('');
-    setDraw({ stage: 'place', pts: [], role, ...(tool ? { tool } : {}) });
+    // free lines follow the Lines style: straight segments unless Smooth is chosen
+    const t = tool ?? (lineStyleOf(designStore.design.body.blueprint) === 'straight' ? 'line' : undefined);
+    setDraw({ stage: 'place', pts: [], role, ...(t ? { tool: t } : {}) });
   };
   const cancelDraw = () => { setDraw(null); setRoleMsg(''); };
   /** Guide: show a step (its view) and start drawing its first missing line. */

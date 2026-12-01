@@ -55,7 +55,7 @@ export function Viewport() {
       setGhost: (m) => scene.setGhost(m)
     });
     const dbg = window as unknown as { __coachwork?: Record<string, unknown> };
-    dbg.__coachwork = { ...dbg.__coachwork, viewport: { pickShell: (x: number, y: number) => scene.pickShell(x, y), hasGhost: () => scene.hasGhost, focusOn: (t: Vec3, e: Vec3) => scene.focusOn(t, e) } };
+    dbg.__coachwork = { ...dbg.__coachwork, viewport: { pickShell: (x: number, y: number) => scene.pickShell(x, y), hasGhost: () => scene.hasGhost, cameraKey: () => scene.cameraKey(), visibleMeshCount: () => scene.visibleMeshCount(), focusOn: (t: Vec3, e: Vec3) => scene.focusOn(t, e) } };
     // Dragging an installed fixture: the rigid preview follows the pointer; the blended shape replaces it shortly after.
     let refineSeq = 0;
     scene.onRefine = (fixture, delta) => {

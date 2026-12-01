@@ -1001,6 +1001,9 @@ export class SceneController {
     const rect = this.renderer.domElement.getBoundingClientRect();
     return { x: (p.x + 1) / 2 * rect.width, y: (1 - p.y) / 2 * rect.height };
   }
+  /** Test hook: how many car meshes are currently shown. */
+  visibleMeshCount(): number { let n = 0; for (const m of this.meshes.values()) if (m.visible) n++; return n; }
+
   cameraKey(): string {
     const e = this.camera.matrixWorld.elements, r = this.renderer.domElement;
     return `${e[12].toFixed(4)},${e[13].toFixed(4)},${e[14].toFixed(4)},${e[0].toFixed(5)},${e[5].toFixed(5)},${this.camera.fov.toFixed(3)},${r.clientWidth},${r.clientHeight}`;
