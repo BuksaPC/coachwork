@@ -42,6 +42,19 @@ export function BlueprintViewerDraw({ scene, host }: { scene: SceneController | 
     return () => clearTimeout(t);
   }, [view]);
 
+  // The viewport's own view buttons (3/4, Side, Front, Rear, Top) move the camera without telling the blueprint: the overlay
+  // would keep drawing the old view's lines on the new camera. A flat view switches the blueprint view to match; 3/4 and the
+  // other free views switch the drawing overlay off, since lines only line up in a flat view.
+  const req = useStore(ui, (s) => s.viewRequest);
+  const seen = useRef(req?.n);
+  useEffect(() => {
+    if (req?.n === seen.current) return; // a request made before the overlay opened is not a click on it
+    seen.current = req?.n;
+    const m = req && /^(side|front|rear|top)$/.exec(req.preset);
+    if (m) { if (m[1] !== session.get().view) session.patch({ view: m[1] as ReferenceView, draw: null }); requestView(`bp-${m[1]}`); }
+    else if (req && !req.preset.startsWith('bp-')) session.patch({ viewerDraw: false });
+  }, [req?.n]);
+
   // the proportions card changed the car's size: frame it again (after the rebuild), unless a line is being drawn
   const sizeKey = `${sg.length.toFixed(2)}:${sg.height.toFixed(2)}`;
   useEffect(() => {

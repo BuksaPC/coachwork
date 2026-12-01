@@ -22,7 +22,7 @@ import type { BlueprintSolveResult } from '../../body/blueprint-solve';
 import { arcHandles, lineHandles, setTangent } from '../../body/blueprint-draw';
 import { disagreementsOf } from '../../body/blueprint-disagree';
 import { session, sessionActions, setDraw, useSession, dragging, type DrawState } from '../state/blueprint-session';
-import { curveSig, isFitStale, refitIfStale } from '../state/blueprint-ops';
+import { curveSig, isFitStale, lineStyleOf, refitIfStale } from '../state/blueprint-ops';
 import { EntryChoice, GuidePanel, StartOver } from './BlueprintGuide';
 import { cancelFit, runFit } from '../state/blueprint-fit-runner';
 import { StencilBar } from './BlueprintStencil';
@@ -120,7 +120,9 @@ export function BlueprintTab() {
     const r = role ? roleInfo(role) : undefined;
     if (r) setView(r.views[0]);
     setSel(null); setHl(null); setRoleMsg(''); setInfo('');
-    setDraw({ stage: 'place', pts: [], role, ...(tool ? { tool } : {}) });
+    // free lines follow the Lines style: straight segments unless Smooth is chosen
+    const t = tool ?? (lineStyleOf(designStore.design.body.blueprint) === 'straight' ? 'line' : undefined);
+    setDraw({ stage: 'place', pts: [], role, ...(t ? { tool: t } : {}), ...(tool ? {} : { free: true }) });
   };
   const cancelDraw = () => { setDraw(null); setRoleMsg(''); };
   /** Guide: show a step (its view) and start drawing its first missing line. */
@@ -387,7 +389,7 @@ export function BlueprintTab() {
           <button class="btn" data-testid="full-undo" disabled={!canUndo} onClick={() => designStore.undo()} title="Undo the last curve edit (Ctrl+Z)">Undo</button>
           <button class="btn" data-testid="full-redo" disabled={!canRedo} onClick={() => designStore.redo()} title={canRedo ? 'Redo (Ctrl+Shift+Z)' : 'Nothing to redo: undo something first'}>Redo</button>
           <button class="btn" disabled={busy || !refs.length} onClick={() => void traceViews()}>Auto-trace all</button>
-          <button class={`btn ${draw?.stage === 'place' && !draw.tool ? 'on' : ''}`} data-testid="full-draw-line" aria-pressed={draw?.stage === 'place' && !draw.tool} title="Free line: click points in the highlighted view, then Finish (or double-click / Enter) and say what the line is" onClick={() => (draw ? cancelDraw() : startDraw())}>{draw?.stage === 'place' ? 'Cancel drawing' : 'Draw line'}<Hint id="blueprint.draw" /></button>
+          <button class={`btn ${draw?.stage === 'place' && (!draw.tool || draw.free) ? 'on' : ''}`} data-testid="full-draw-line" aria-pressed={draw?.stage === 'place' && (!draw.tool || !!draw.free)} title="Free line: click points in the highlighted view, then Finish (or double-click / Enter) and say what the line is" onClick={() => (draw ? cancelDraw() : startDraw())}>{draw?.stage === 'place' ? 'Cancel drawing' : 'Draw line'}<Hint id="blueprint.draw" /></button>
           {draw?.stage === 'place' && <button class="btn" data-testid="full-draw-finish" disabled={draw.pts.length < (draw.tool === 'line' ? 2 : 3)} title={draw.pts.length < (draw.tool === 'line' ? 2 : 3) ? `Place at least ${draw.tool === 'line' ? 2 : 3} points first` : 'Finish this line (or press Enter)'} onClick={() => finishDraw()}>Finish line</button>}
           <ToolButtons draw={draw} tangents={tangents} markers={markers} onTool={(t) => (draw?.tool === t ? cancelDraw() : startDraw(undefined, t))} setTangents={setTangents} setMarkers={setMarkers} testPrefix="full-" />
           <button class={`btn ${pick ? 'on' : ''}`} aria-pressed={pick} data-testid="full-pick" onClick={() => setPick(!pick)}>Click inside<Hint id="blueprint.clickInside" /></button>

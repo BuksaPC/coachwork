@@ -108,7 +108,7 @@ export function startFromBody(d: CarDesign): CarDesign {
   const prev = d.body.blueprint;
   let panelLines: BlueprintCurve[] = [];
   try { panelLines = extractPanelLines(d); } catch { /* panel lines are optional: a body whose panels cannot be read just starts without them */ }
-  return withBp(d, { ...fresh, ...(panelLines.length ? { panelLines } : {}), enabled: prev?.enabled ?? false, ...(prev?.live ? { live: true } : {}) });
+  return withBp(d, { ...fresh, ...(panelLines.length ? { panelLines } : {}), enabled: prev?.enabled ?? false, ...(prev?.live ? { live: true } : {}), ...(prev?.lineStyle ? { lineStyle: prev.lineStyle } : {}) });
 }
 
 /** The per-design switch "Body driven by". Turning Blueprint on creates and fits curves when there are none. */
@@ -312,3 +312,6 @@ export function seedArchLines(d: CarDesign, replace = false): CarDesign {
   }
   return out;
 }
+
+/** Style of newly drawn free lines (default straight). */
+export const lineStyleOf = (bp: BodyBlueprint | undefined): 'straight' | 'smooth' => bp?.lineStyle ?? 'straight';

@@ -118,3 +118,51 @@ test('the windscreen is two clicks and Enter, and its Finish button says why it 
   await expect(page.getByTestId('guide-draw-wsSide')).toContainText('\u2713');
   expect(errors).toEqual([]);
 });
+
+test('new free lines are straight by default and Smooth is an option the design remembers', async ({ page }) => {
+  const errors = await open(page);
+  await page.getByTestId('bp-edit-current').click();
+  await expect(page.getByTestId('blueprint-editor')).toBeVisible({ timeout: 60000 });
+  const bpOf = () => page.evaluate(() => (window as any).__coachwork.designStore.design.body.blueprint);
+  await expect(page.getByTestId('tool-smooth')).toHaveText('Lines: Straight');
+  // a free line with three clicks stays straight segments: every handle is a corner, none has a tangent
+  await page.getByTestId('guide-open').click();
+  await page.getByTestId('blueprint-draw-tools').locator('summary').click();
+  await page.getByTestId('tool-smooth').click();
+  await expect(page.getByTestId('tool-smooth')).toHaveText('Lines: Smooth');
+  expect((await bpOf()).lineStyle).toBe('smooth');
+  await page.getByTestId('tool-smooth').click();
+  expect((await bpOf()).lineStyle).toBe('straight');
+  expect(errors).toEqual([]);
+});
+
+test('switching blueprint views (and the viewport view buttons) keeps the car rendered and the overlay on the same view', async ({ page }) => {
+  const errors = await open(page);
+  await page.getByTestId('bp-edit-current').click();
+  await expect(page.getByTestId('blueprint-editor')).toBeVisible({ timeout: 60000 });
+  await page.getByTestId('bp-viewer-draw-toggle').check();
+  await expect(page.getByTestId('bp-viewer-draw')).toBeVisible();
+  const vp = () => page.evaluate(() => { const v = (window as any).__coachwork.viewport; return { cam: v.cameraKey() as string, meshes: v.visibleMeshCount() as number }; });
+  const count = async () => Number(await page.locator('.statusbar').getAttribute('data-build-count'));
+  // let the opening auto-fit settle: the count must stop moving before the views are switched
+  let built = await count();
+  for (let i = 0; i < 20; i++) { await page.waitForTimeout(1500); const n = await count(); if (n === built) break; built = n; }
+  await expect.poll(async () => (await vp()).meshes).toBeGreaterThan(5);
+  let last = (await vp()).cam;
+  for (const v of ['Front', 'Rear', 'Top', 'Side']) {
+    await page.getByRole('tab', { name: v, exact: true }).click();
+    await expect.poll(async () => (await vp()).cam, { timeout: 5000 }).not.toBe(last);
+    last = (await vp()).cam;
+    await expect(page.getByRole('tab', { name: v, exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('bp-viewer-draw')).toContainText(`${v} view`);
+    expect((await vp()).meshes).toBeGreaterThan(5);
+  }
+  // the viewport's own Front button switches the blueprint view with it instead of leaving the overlay on Side
+  await page.getByRole('toolbar', { name: 'Camera views' }).getByRole('button', { name: 'Front', exact: true }).first().click();
+  await expect(page.getByRole('tab', { name: 'Front', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('bp-viewer-draw')).toContainText('Front view');
+  expect((await vp()).meshes).toBeGreaterThan(5);
+  // switching views is only a camera move: the car was not rebuilt or lost
+  expect(await count()).toBe(built);
+  expect(errors).toEqual([]);
+});

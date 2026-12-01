@@ -13,6 +13,7 @@ import { constrainOffsets } from './blueprint-regularize';
 import { blueprintCreases } from './blueprint-resolution';
 import { cleanPass } from './blueprint-clean';
 import { evenStations, followTailCap, TAIL_CAP_FOLLOW, tailWindow } from './blueprint-even';
+import { isStraightLine, softenStraightLine } from './blueprint-draw';
 import { linesToCuts } from './panel-lines';
 import { resolveDrawing, resolveWithBody } from './blueprint-resolve';
 import { saneEnds } from './blueprint-ends';
@@ -104,8 +105,13 @@ function closeTailCap(offsets: number[], strength: number, design: CarDesign): v
 const TAIL_SMOOTH = 4;
 
 /** One solve; `resolve` settles contradictory lines and unsafe end shapes first (see solveBlueprint for when that is used). */
-export function solveBlueprintMode(design: CarDesign, floors: PackageFloor[] | ((design: CarDesign) => PackageFloor[]), quick: boolean, resolve: boolean): { design: CarDesign; result: BlueprintSolveResult } {
+export function solveBlueprintMode(design0: CarDesign, floors: PackageFloor[] | ((design: CarDesign) => PackageFloor[]), quick: boolean, resolve: boolean): { design: CarDesign; result: BlueprintSolveResult } {
+  const drawn0 = design0.body.blueprint!;
+  // straight-line corners are rounded for the fit only (the stored lines stay straight, restored below)
+  const straightIds = new Set(drawn0.curves.filter((c) => isStraightLine(c.points)).map((c) => c.id));
+  const design: CarDesign = straightIds.size ? { ...design0, body: { ...design0.body, blueprint: { ...drawn0, curves: drawn0.curves.map((c) => (straightIds.has(c.id) ? { ...c, points: softenStraightLine(c.points) } : c)) } } } : design0;
   const drawn = design.body.blueprint!;
+  const original = (id: string) => drawn0.curves.find((x) => x.id === id);
   // Contradictory lines are settled on a copy before anything is fitted; the user's drawing is stored untouched.
   const notes: string[] = [];
   const drawing = resolve ? resolveDrawing(drawn.curves, notes) : { curves: drawn.curves, notes };
@@ -137,7 +143,7 @@ export function solveBlueprintMode(design: CarDesign, floors: PackageFloor[] | (
   constrainOffsets(cage, offsets, r.fit.strength);
   // Clean base body first: smooth locally wherever the defect checker still finds a dent, crease, fold or intersection.
   // the stored design keeps the lines as drawn, and the defect report the user sees is made on that design: clean against it
-  const stored = fittedBp.curves.map((c) => { const o = drawn.curves.find((x) => x.id === c.id); return o && (c.id === 'belt' || c.id === 'rocker') ? { ...c, points: o.points } : c; });
+  const stored = fittedBp.curves.map((c) => { const o = original(c.id); return o && (c.id === 'belt' || c.id === 'rocker' || straightIds.has(c.id)) ? { ...c, points: o.points } : c; });
   const clean = quick ? null : cleanPass({ ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } }, cage, offsets, r.fit.strength, resolve);
   if (clean) r.warnings.push(...clean.warnings);
   if (!quick) evenTail(cage, offsets, r.fit.strength, { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } });
