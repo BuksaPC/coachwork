@@ -357,9 +357,12 @@ export class SceneController {
     for (const mesh of this.meshes.values()) {
       const id = mesh.userData.material as MaterialId;
       const part = String(mesh.userData.part);
-      const look = materialLook(id, paint, this.car.design.partPaint);
+      const baseLook = materialLook(id, paint, this.car.design.partPaint);
+      // a blank body has no floor or interior yet: near-opaque glass keeps the far wheels from showing through the cabin
+      const blankGlass = this.blankMode === 'body' && baseLook.opacity < 1;
+      const look = blankGlass ? { ...baseLook, opacity: 0.98 } : baseLook;
       const xray = this.opts.xray && SHELL.test(part);
-      const material = this.material(mesh.userData.paintChart ? `${id}__atlas` : id, look, xray);
+      const material = this.material(mesh.userData.paintChart ? `${id}__atlas` : blankGlass ? `${id}__blank` : id, look, xray);
       material.map = mesh.userData.paintChart ? this.paintTexture : null;
       if (material.map) material.color.setRGB(1,1,1);
       material.needsUpdate = true;
