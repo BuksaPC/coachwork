@@ -122,10 +122,10 @@ describe('audit #13: detonation feasibility follows the fuel and the model knock
   });
   it('does not recommend water-methanol when it is installed', () => {
     const v = boosted('gas100', { 'bottom.compression': 12, 'ind.boost': 1.25, 'ind.waterMeth': true });
-    for (const i of detonation(v)) expect(i.fix ?? '').not.toMatch(/water-methanol/);
+    for (const i of detonation(v)) expect(i.fix ?? '').not.toMatch(/Water-methanol injection/);
     const without = detonation(boosted('gas95', { 'ind.boost': 1.5 }));
     expect(without.length).toBeGreaterThan(0);
-    expect(without[0].fix).toMatch(/water-methanol/);
+    expect(without[0].fix).toMatch(/Water-methanol injection/);
   });
 });
 

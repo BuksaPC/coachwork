@@ -1,7 +1,7 @@
 import type { DetailedDyno } from '../../engine/cycle';
 import { useState } from 'preact/hooks';
 import type { EngineSpec } from '../../core/contracts';
-import { motorTorqueAt } from '../../engine/hybrid';
+import { hybridOutput } from '../../engine/hybrid';
 import { failureTorqueScale } from '../../engine/failure';
 
 function niceMax(v: number): number {
@@ -36,23 +36,29 @@ export function engineBoostCurve(spec: EngineSpec): [number, number][] | undefin
   const c = spec.turbo?.boostCurve ?? spec.supercharger?.boostCurve;
   return c && c.length ? c : undefined;
 }
-export function hybridCombinedCurve(spec: EngineSpec): [number, number][] | undefined {
-  const h = spec.hybrid;
-  if (!h || h.placement !== 'crank' || !h.motorTorqueCurve?.length) return undefined;
-  return spec.torqueCurve.map(([r, t]) => [r, t + motorTorqueAt(h, r) * (spec.failure ? failureTorqueScale(spec.failure, r) : 1)] as [number, number]);
+/** Combustion + motor torque (and power), with the motor part cut where the failure envelope stops the engine. */
+export function hybridCombined(spec: EngineSpec) {
+  return hybridOutput(spec, (r) => (spec.failure ? failureTorqueScale(spec.failure, r) : 1));
 }
+export function hybridCombinedCurve(spec: EngineSpec): [number, number][] | undefined {
+  return hybridCombined(spec)?.systemTorque;
+}
+/** Closed polygon between a lower and an upper curve (the motor's share stacked on the combustion curve). */
+const band = (lo: [number, number][], hi: [number, number][], sx: (x: number) => number, sy: (y: number) => number) =>
+  `${hi.map(([x, y], i) => `${i ? 'L' : 'M'}${sx(x).toFixed(1)},${sy(y).toFixed(1)}`).join(' ')} ${[...lo].reverse().map(([x, y]) => `L${sx(x).toFixed(1)},${sy(y).toFixed(1)}`).join(' ')} Z`;
 
 export function EngineChart({ spec, unit, showBoost = false, showHybrid = false, detailed }: { detailed?: DetailedDyno; spec: EngineSpec; unit: 'kW' | 'hp'; showBoost?: boolean; showHybrid?: boolean }) {
   const k = unit === 'hp' ? 1.34102 : 1;
   const failureRPM = spec.failure?.status === 'impossible' ? 0 : spec.failure?.firstFailure?.failureRPM;
   const detailedScale = (rpm: number) => spec.failure ? failureTorqueScale(spec.failure, rpm) : 1;
   const boost = engineBoostCurve(spec);
-  const combined = hybridCombinedCurve(spec);
+  const hyb = hybridCombined(spec);
+  const combined = hyb?.systemTorque;
   const [cursor, setCursor] = useState<number | null>(null);
   const maxRpm = Math.max(spec.maxRPM, ...spec.torqueCurve.map((p) => p[0]));
   const xMax = Math.ceil(maxRpm / 1000) * 1000 || 1000;
   const tMax = niceMax(Math.max(...spec.torqueCurve.map((p) => p[1]), ...(detailed?.torqueCurve.map(p => p[1]) ?? []), ...(showHybrid && combined ? combined.map((p) => p[1]) : []), 1));
-  const pMax = niceMax(Math.max(...spec.powerCurve.map((p) => p[1] * k), ...(detailed?.powerCurve.map(p => p[1] * k) ?? []), 1));
+  const pMax = niceMax(Math.max(...spec.powerCurve.map((p) => p[1] * k), ...(showHybrid && hyb ? hyb.systemPower.map((p) => p[1] * k) : []), ...(detailed?.powerCurve.map(p => p[1] * k) ?? []), 1));
   const bMax = boost ? niceMax(Math.max(...boost.map((p) => p[1]), 0.1)) : 1;
   const sx = (x: number) => L + (x / xMax) * (W - L - R);
   const syT = (y: number) => T + (1 - y / tMax) * (H - T - B);
@@ -73,7 +79,9 @@ export function EngineChart({ spec, unit, showBoost = false, showHybrid = false,
     nm: interp(spec.torqueCurve, cursor),
     kw: interp(spec.powerCurve, cursor),
     boost: boost ? interp(boost, cursor) : null,
-    sysNm: showHybrid && combined ? interp(combined, cursor) : null
+    sysNm: showHybrid && combined ? interp(combined, cursor) : null,
+    sysKw: showHybrid && hyb ? interp(hyb.systemPower, cursor) : null,
+    motorNm: showHybrid && hyb ? interp(hyb.motorTorque, cursor) : null
   };
   const nudge = (d: number) => setCursor((c) => Math.max(0, Math.min(xMax, (c ?? spec.peakTorque.rpm) + d)));
   return (
@@ -122,7 +130,12 @@ export function EngineChart({ spec, unit, showBoost = false, showHybrid = false,
           redline
         </text>
         {showBoost && boost && <path class="curve boost" d={path(boost, sx, syB)} data-testid="boost-path" />}
-        {showHybrid && combined && <path class="curve hybrid" d={path(combined, sx, syT)} data-testid="hybrid-path" />}
+        {showHybrid && hyb && <>
+          <path class="motor-area torque" d={band(spec.torqueCurve, hyb.systemTorque, sx, syT)} data-testid="motor-torque-area" />
+          <path class="motor-area power" d={band(power, hyb.systemPower.map(([r, p]) => [r, p * k] as [number, number]), sx, syP)} data-testid="motor-power-area" />
+          <path class="curve hybrid" d={path(combined!, sx, syT)} data-testid="hybrid-path" />
+          <path class="curve hybrid power" d={path(hyb.systemPower.map(([r, p]) => [r, p * k] as [number, number]), sx, syP)} data-testid="hybrid-power-path" />
+        </>}
         <path class="curve torque" d={path(spec.torqueCurve, sx, syT)} data-testid="torque-path" />
         <path class="curve power" d={path(power, sx, syP)} data-testid="power-path" />
         {detailed && <>
@@ -156,7 +169,7 @@ export function EngineChart({ spec, unit, showBoost = false, showHybrid = false,
             <span>{(rd.kw * k).toFixed(0)} {unit}</span>
             {failureRPM !== undefined && rd.rpm >= failureRPM && <span>Failure zone: {spec.failure?.firstFailure?.label}</span>}
             {rd.boost !== null && <span>{rd.boost.toFixed(2)} bar</span>}
-            {rd.sysNm !== null && <span>system {rd.sysNm.toFixed(0)} Nm</span>}
+            {rd.sysNm !== null && <span>system {rd.sysNm.toFixed(0)} Nm / {((rd.sysKw ?? 0) * k).toFixed(0)} {unit} (motor {(rd.motorNm ?? 0).toFixed(0)} Nm)</span>}
             {detailed && <span>Detailed: {(interp(detailed.torqueCurve, cursor!) * detailedScale(cursor!)).toFixed(0)} Nm / {(interp(detailed.powerCurve, cursor!) * k * detailedScale(cursor!)).toFixed(0)} {unit}</span>}
           </>
         ) : (

@@ -8,6 +8,7 @@ import { getGeometry } from './build';
 import { resolveParams, numOrAuto } from '../core/params';
 import { engineParamDefs } from './params';
 import { electricSpec, packCurrentMassKg } from './electric';
+import { PCP_CRANK, PCP_PISTON, PCP_ROD, sealPressure } from './limits';
 import { HYBRID_STRATEGY, ASSIST_BURST_S, ASSIST_WINDOW } from './hybrid';
 
 import { layoutDynamics } from './model/layout';
@@ -27,10 +28,6 @@ export type { PointResult } from './model/point';
 
 const DENS_BLOCK: Record<string, number> = { iron: 1750, aluminium: 1050, cgi: 1500, magnesium: 700 };
 // Production pressure envelopes (bar); cast parts retain their lower ratings.
-const PCP_BLOCK: Record<string, number> = { iron: 160, aluminium: 160, cgi: 200, magnesium: 110 };
-const PCP_PISTON: Record<string, number> = { cast: 100, hypereutectic: 150, forged: 190 };
-const PCP_ROD: Record<string, number> = { cast: 110, forged: 175, titanium: 175 };
-const PCP_CRANK: Record<string, number> = { cast: 115, forged: 180, billet: 240 };
 
 export interface MassBreakdown { total: number; block: number; parts: Record<string, number> }
 
@@ -311,7 +308,7 @@ export function simulateEngine(values: Values): EngineSpec {
   const redlineRatio = redline / s.mechLimit;
   let rel = 96 - (s.rotary ? 14 : 0) + (s.diesel ? 4 : 0);
   rel -= 60 * Math.pow(clamp((redlineRatio - 0.88) / 0.3, 0, 1), 1.3);
-  const matLimit = Math.min(PCP_BLOCK[c.block] * (s.rotary ? 2 : 1), PCP_PISTON[c.pistons], PCP_ROD[c.rods], PCP_CRANK[c.crank]) * (s.diesel ? 1.35 : 1) * (s.rotary ? 2.2 : 1);
+  const matLimit = Math.min(sealPressure(c.block, c.gasket) * (s.rotary ? 2 : 1), PCP_PISTON[c.pistons], PCP_ROD[c.rods], PCP_CRANK[c.crank]) * (s.diesel ? 1.35 : 1) * (s.rotary ? 2.2 : 1);
   const limitEff = s.rotary ? 130 * 1.4 : matLimit;
   rel -= 55 * Math.pow(clamp((maxPcp / limitEff - 0.8) / 0.5, 0, 1), 1.2);
   rel -= 22 * clamp((maxRetard - 8) / 10, 0, 1);

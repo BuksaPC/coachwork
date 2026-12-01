@@ -164,6 +164,11 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .chart .curve { fill: none; stroke-width: 2.2; stroke-linejoin: round; }
 .chart .curve.torque { stroke: var(--accent); }
 .chart .curve.power { stroke: #7ab6ff; }
+.chart .curve.hybrid { stroke: #c08cf0; stroke-dasharray: 5 3; stroke-width: 1.8; }
+.chart .curve.hybrid.power { stroke: #c08cf0; stroke-dasharray: 2 3; }
+.chart .motor-area.torque { fill: rgba(192, 140, 240, 0.28); stroke: none; }
+.chart .motor-area.power { fill: rgba(192, 140, 240, 0.14); stroke: none; }
+.lg.hybrid::before { background: #c08cf0; }
 .chart .peak.torque { fill: var(--accent); }
 .chart .peak.power { fill: #7ab6ff; }
 .chart .rl { stroke: var(--bad); stroke-dasharray: 3 3; opacity: 0.6; }
@@ -231,13 +236,11 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .thumb-empty { width: 24px; height: 24px; border: 2px dashed var(--line-strong); border-radius: 50%; }
 
 .chart .curve.boost { stroke: var(--good, #5fd08a); stroke-dasharray: 5 3; stroke-width: 1.8; }
-.chart .curve.hybrid { stroke: var(--accent); stroke-dasharray: 2 3; stroke-width: 2; opacity: 0.85; }
 .chart .cross line { stroke: var(--text-dim); stroke-width: 1; }
 .chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .readout { display: flex; flex-wrap: wrap; gap: 4px 14px; min-height: 20px; padding: 4px 6px; font-size: 12px; color: var(--text); }
 .readout .dim { color: var(--text-dim); font-family: var(--font-ui); }
 .lg.boost::before { background: var(--good, #5fd08a); }
-.lg.hybrid::before { background: var(--accent); opacity: 0.6; }
 .chips.chart-chips { padding: 2px 6px 4px; }
 .chip[aria-pressed="true"] { background: var(--surface-3); border-color: var(--accent); }
 

@@ -60,6 +60,7 @@ export const engineParamDefs: ParamDef[] = [
   num({ id: 'bottom.compression', label: 'Compression ratio', group: 'Bottom end', min: 4, max: 30, step: 0.1, default: 10.5, unit: ':1', softMin: 7, softMax: 19 }),
   choice({ id: 'bottom.block', label: 'Block material', group: 'Bottom end', default: 'aluminium',
     options: opt('iron:Cast iron', 'aluminium:Aluminium', 'cgi:Compacted graphite iron', 'magnesium:Magnesium') }),
+  choice({ id: 'bottom.gasket', label: 'Head gasket', group: 'Bottom end', default: 'mls', options: opt('composite:Composite', 'mls:Multi-layer steel (MLS)', 'copper:Copper-ringed'), visible: isRecip }),
   choice({ id: 'bottom.crank', label: 'Crankshaft', group: 'Bottom end', default: 'forged', options: opt('cast:Cast', 'forged:Forged steel', 'billet:Billet'), visible: isRecip }),
   choice({ id: 'bottom.rods', label: 'Connecting rods', group: 'Bottom end', default: 'forged', options: opt('cast:Cast', 'forged:Forged steel', 'titanium:Titanium'), visible: isRecip }),
   choice({ id: 'bottom.pistons', label: 'Pistons', group: 'Bottom end', default: 'hypereutectic', options: opt('cast:Cast', 'hypereutectic:Hypereutectic', 'forged:Forged'), visible: isRecip }),

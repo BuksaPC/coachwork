@@ -10,8 +10,9 @@ import { drivetrainParamDefs } from '../../beamng';
 import { bodyParamDefs } from '../../body';
 import { createEngineSound, type EngineSoundController } from '../../engine/sound';
 import { defaultsOf } from '../../core/params';
-import { EngineChart, engineBoostCurve, hybridCombinedCurve } from '../components/charts';
+import { EngineChart, engineBoostCurve, hybridCombinedCurve, hybridCombined } from '../components/charts';
 import { EnginePreview, EngineSummary, SizeReadout } from '../components/EngineExtras';
+import { ref } from '../../engine/fixes';
 import { engineFeasibility, type FeasibilityItem } from '../../engine/feasibility';
 import { inputFromCar, simulateDrivetrain, topSpeedOf, plainDriveline, type CarLike } from '../../analysis';
 import { simulateEconomy } from '../../stats';
@@ -127,7 +128,7 @@ export function EngineTab() {
     const list = engineFeasibility(spec, variant.values);
     const h = spec.hybrid;
     if (h && h.placement !== 'crank' && !separateAxleMotor(h, drive as DriveType)) {
-      list.push({ level: 'warn', label: `The ${h.placement === 'front_axle' ? 'front' : 'rear'} e-axle motor sits on an axle the ${drive} combustion drive already powers`, detail: 'It is exported and analysed as crank assist, not as a separate axle.', fix: 'Put the motor on the other axle for e-AWD, or set the placement to crank.', section: 'hybrid' });
+      list.push({ level: 'warn', label: `The ${h.placement === 'front_axle' ? 'front' : 'rear'} e-axle motor sits on an axle the ${drive} combustion drive already powers`, detail: 'It is exported and analysed as crank assist, not as a separate axle.', fix: `Set ${ref('hybrid.placement', h.placement === 'front_axle' ? 'rear_axle' : 'front_axle')} for e-AWD, or ${ref('hybrid.placement', 'crank')}.`, section: 'hybrid' });
     }
     return list;
   }, [spec, variant.values, drive]);
@@ -239,14 +240,14 @@ export function EngineTab() {
               {(engineBoostCurve(spec) || hybridCombinedCurve(spec)) && (
                 <div class="chips chart-chips" role="group" aria-label="Chart overlays">
                   {engineBoostCurve(spec) && <button class="chip" aria-pressed={showBoost} onClick={() => setShowBoost(!showBoost)}>Boost (bar)</button>}
-                  {hybridCombinedCurve(spec) && <button class="chip" aria-pressed={showHybrid} onClick={() => setShowHybrid(!showHybrid)}>Hybrid torque</button>}
+                  {hybridCombinedCurve(spec) && <button class="chip" aria-pressed={showHybrid} onClick={() => setShowHybrid(!showHybrid)}>Motor assist</button>}
                 </div>
               )}
               <EngineChart spec={spec} detailed={detailed} unit={unit} showBoost={showBoost} showHybrid={showHybrid} />
               <div class="legend">
                 <span class="lg torque">Torque (Nm)</span><span class="lg power">Power ({unit})</span>
                 {showBoost && engineBoostCurve(spec) && <span class="lg boost">Boost (0 to {Math.max(...engineBoostCurve(spec)!.map((p) => p[1])).toFixed(2)} bar, own scale)</span>}
-                {showHybrid && hybridCombinedCurve(spec) && <span class="lg hybrid">Engine + motor torque</span>}
+                {showHybrid && hybridCombinedCurve(spec) && <span class="lg hybrid">Engine + motor (dashed; shaded = motor share)</span>}
               </div>
               <LiveReadout spec={spec} unit={unit} vehicle={vehicle} />
             </div>
@@ -263,13 +264,19 @@ type Vehicle = { result: { t0to100?: number; t0to60mph?: number }; eco: { rangeK
 /** Peak numbers and the car-level result, directly under the live chart. */
 function LiveReadout({ spec, unit, vehicle }: { spec: EngineSpec; unit: 'kW' | 'hp'; vehicle?: Vehicle }) {
   const k = unit === 'hp' ? 1.34102 : 1;
-  const cells: [string, string][] = [
+  const sys = hybridCombined(spec);
+  const cells: [string, string][] = sys ? [
+    ['System power', `${(sys.peakPower.kw * k).toFixed(0)} ${unit} @ ${Math.round(sys.peakPower.rpm)}`],
+    ['System torque', `${sys.peakTorque.nm.toFixed(0)} Nm @ ${Math.round(sys.peakTorque.rpm)}`],
+    ['Engine alone', `${(spec.peakPower.kw * k).toFixed(0)} ${unit}, ${spec.peakTorque.nm.toFixed(0)} Nm`],
+    ['Motor assist', `${(spec.hybrid!.motorKw * (spec.hybrid!.assistScale ?? 1) * k).toFixed(0)} ${unit}, ${(spec.hybrid!.motorNm * (spec.hybrid!.assistScale ?? 1)).toFixed(0)} Nm`]
+  ] : [
     ['Power', `${(spec.peakPower.kw * k).toFixed(0)} ${unit} @ ${Math.round(spec.peakPower.rpm)}`],
     ['Torque', `${spec.peakTorque.nm.toFixed(0)} Nm @ ${Math.round(spec.peakTorque.rpm)}`]
   ];
   if (!spec.electric) cells.push(['Displacement', `${spec.displacementL.toFixed(2)} L`], ['Redline', `${Math.round(spec.redlineRPM)} rpm`]);
   cells.push(['Engine mass', `${Math.round(spec.massKg)} kg`]);
-  if (spec.hybrid) cells.push(['Battery mass', `${Math.round(spec.hybrid.batteryMassKg)} kg`]);
+  if (spec.hybrid) cells.push(['Battery mass', `${Math.round(spec.hybrid.batteryMassKg)} kg`], ['Powertrain mass', `${Math.round(spec.massKg + spec.hybrid.batteryMassKg)} kg`]);
   if (vehicle) {
     cells.push(['0-100 km/h', vehicle.result.t0to100 ? `${vehicle.result.t0to100.toFixed(1)} s` : 'not reached'], ['Top speed', `${Math.round(vehicle.top * 3.6)} km/h`]);
     cells.push(spec.electric ? ['Range', `${Math.round(vehicle.eco.rangeKm)} km`] : ['Fuel use', `${vehicle.eco.l100.toFixed(1)} L/100 km`]);
