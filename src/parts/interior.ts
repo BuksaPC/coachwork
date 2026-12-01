@@ -194,13 +194,11 @@ function seat(k: Kit, style: SeatStyle, x0: number, w0: number, hip: V3, recline
 }
 
 /** Pitch-only frame for a part facing the driver: x = car left, local z toward the eye (in the YZ plane), origin at p. */
+// +z faces the driver, +y is up and +x is the driver's left, so wheel, dials and needles are built upright
+const uprightFrame = (p: V3, pitch: number) => mBasis([-1, 0, 0], [0, -Math.cos(pitch), -Math.sin(pitch)], [0, -Math.sin(pitch), Math.cos(pitch)], p);
 function pitchFrame(p: V3, eye: V3): { M: ReturnType<typeof mBasis>; pitch: number } {
-  const dy = eye[1] - p[1],
-    dz = eye[2] - p[2];
-  const pitch = Math.atan2(-dy, dz);
-  const c = Math.cos(pitch),
-    s = Math.sin(pitch);
-  return { M: mBasis([1, 0, 0], [0, c, s], [0, -s, c], p), pitch };
+  const pitch = Math.atan2(-(eye[1] - p[1]), eye[2] - p[2]);
+  return { M: uprightFrame(p, pitch), pitch };
 }
 
 interface GaugeSpec {
@@ -241,7 +239,7 @@ function needle(g: GaugeSpec, pos: V3, pitch: number): MeshData[] {
   const mb = nk.m('light_indicator');
   const a = g.startDeg * RAD;
   // built in the dial's local frame, then flagged as a prop (vehicle-space positions come from the frame below)
-  const M = mBasis([1, 0, 0], [0, Math.cos(pitch), Math.sin(pitch)], [0, -Math.sin(pitch), Math.cos(pitch)], pos);
+  const M = uprightFrame(pos, pitch);
   mb.at(M, () => {
     bar(mb, [-g.r * 0.12 * Math.cos(a), -g.r * 0.12 * Math.sin(a), 0.0055], [g.r * 0.78 * Math.cos(a), g.r * 0.78 * Math.sin(a), 0.0055], 0.0015, 4);
     lathe(mb, [[0, 0.004], [g.r * 0.11, 0.004], [g.r * 0.11, 0.0075], [0, 0.0085]], { n: 14 });

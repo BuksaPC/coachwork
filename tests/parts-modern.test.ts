@@ -4,12 +4,13 @@ import { assertValidMesh } from '../src/core/mesh';
 import { buildBody } from '../src/body';
 import { createDefaultDesign } from '../src/core/pipeline';
 import { buildVehicle, lintVehicle } from '../src/beamng';
-import { buildFixtures, installFixture, FIXTURE_VARIANTS } from '../src/parts';
+import { buildFixtures, installFixture, FIXTURE_VARIANTS, FIXTURE_TYPES } from '../src/parts';
 import { LIGHT_MATERIALS } from '../src/parts/light-meshes';
 import { mockInput } from './beamng-fixtures';
 
 const MODERN = ['hl_slim_projector', 'hl_light_bar_front', 'hl_drl_signature', 'hl_drl_blade', 'tl_light_bar_rear', 'tl_modern_slim', 'grille_bar_lit',
-  'badge_lit_ring', 'badge_lit_rear', 'mirror_camera', 'sp_active', 'roof_lidar', 'roof_sensor_dome', 'roof_glass_panel'];
+  'badge_lit_ring', 'badge_lit_rear', 'mirror_camera', 'sp_active', 'roof_lidar', 'roof_sensor_dome', 'roof_glass_panel',
+  'hl_mod_projector_eyebrow', 'hl_mod_projector_l', 'hl_mod_projector_c', 'hl_mod_split', 'hl_mod_matrix', 'tl_mod_c', 'tl_mod_l', 'tl_mod_blades', 'tl_mod_blades_full', 'tl_mod_smoked'];
 const BODIES = ['sedan', 'coupe', 'hatchback', 'suv', 'pickup'];
 
 describe('modern parts', () => {
@@ -35,7 +36,7 @@ describe('modern parts', () => {
     const input = mockInput({});
     input.meshes = input.meshes.filter((m) => !m.material.startsWith('light_'));
     input.design.fixtures = [];
-    for (const id of ['hl_light_bar_front', 'hl_drl_signature', 'tl_light_bar_rear', 'tl_modern_slim', 'badge_lit_ring']) input.design.fixtures.push(...installFixture(id, input.body.surface, input.design.fixtures));
+    for (const id of ['hl_light_bar_front', 'hl_drl_signature', 'tl_light_bar_rear', 'tl_modern_slim', 'badge_lit_ring', 'hl_mod_projector_eyebrow', 'tl_mod_blades']) input.design.fixtures.push(...installFixture(id, input.body.surface, input.design.fixtures));
     const fx = buildFixtures(input.design, input.body.surface);
     expect(fx.filter((m) => LIGHT_MATERIALS.has(m.material)).length).toBeGreaterThan(4);
     input.meshes.push(...fx); input.trimRideHeight = false;
@@ -57,5 +58,27 @@ describe('modern parts', () => {
       expect(mx[2] - mn[2], body).toBeGreaterThanOrEqual(0.099); // vertical drop
       expect(mx[1] - mn[1], body).toBeLessThan(0.1); // thin along the car
     }
+  });
+});
+
+describe('modern lamp fixtures', () => {
+  const types = ['modern_headlight', 'modern_taillight'];
+  it('every style builds valid meshes with emissive light materials and a sunk housing', () => {
+    for (const id of types) {
+      const t = FIXTURE_TYPES.find((x) => x.id === id)!;
+      expect(t.category).toBe('Lights');
+      const style = t.paramDefs.find((p) => p.id === 'style') as { options: { value: string }[] };
+      for (const o of style.options) {
+        const meshes = t.build({ style: o.value }, [1, 1, 1]);
+        for (const m of meshes) assertValidMesh(m);
+        expect(meshes.some((m) => LIGHT_MATERIALS.has(m.material)), `${id}/${o.value}`).toBe(true);
+        const zmin = Math.min(...meshes.map((m) => Math.min(...Array.from({ length: m.positions.length / 3 }, (_, i) => m.positions[i * 3 + 2]))));
+        expect(zmin, `${id}/${o.value}`).toBeLessThan(-0.01);
+      }
+    }
+  });
+  it('DRL shapes all build', () => {
+    const t = FIXTURE_TYPES.find((x) => x.id === 'modern_headlight')!;
+    for (const drl of ['eyebrow', 'l', 'c', 'bar']) for (const m of t.build({ style: 'projector', drlShape: drl }, [1, 1, 1])) assertValidMesh(m);
   });
 });

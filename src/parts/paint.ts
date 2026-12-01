@@ -113,7 +113,9 @@ export function paintLook(color: [number, number, number], finish: string): Mate
 }
 
 export function materialLook(id: MaterialId, paint: Values, overrides?: Record<string, PartPaint>): MaterialLook {
-  if (id === 'glass_optical' || id === 'glass_tinted_optical') return materialLook(id === 'glass_optical' ? 'glass' : 'glass_tinted', paint);
+  // optical smoked cover (lamps, sensors, roof panel): always dark-tinted, independent of the cabin glass tint
+  if (id === 'glass_tinted_optical') return { color: [0.035, 0.03, 0.035], metalness: 0, roughness: 0.04, opacity: 0.55, clearcoat: 1 };
+  if (id === 'glass_optical') return materialLook('glass', paint);
   if (id.startsWith('paintpart_') || id.startsWith('paintpart2_')) {
     const secondary = id.startsWith('paintpart2_'), trim = id.startsWith('paintpart_trim_');
     const p = overrides?.[id.slice(trim ? 15 : secondary ? 11 : 10)];
