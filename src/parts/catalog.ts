@@ -93,6 +93,11 @@ add('front_lights', 'hl_slim_projector', 'Slim projector', 'A narrow modern proj
 add('front_lights', 'hl_light_bar_front', 'Full-width light bar', 'A segmented LED bar spanning the whole nose.', 'light_strip', { style: 'bar', tone: 'white', height: 0.016, segments: 16 }, 'front0:0.66', { fit: { length: 0.74 } });
 add('front_lights', 'hl_drl_signature', 'LED DRL signature', 'Hooked daytime-running strip, one per side.', 'light_strip', { style: 'signature', tone: 'white', height: 0.014, hook: 0.045 }, 'front:0.62:0.8', { mirror: true, fit: { length: 0.16 } });
 add('front_lights', 'hl_drl_blade', 'LED DRL blade', 'Slim tapered daytime-running blade, one per side.', 'light_strip', { style: 'blade', tone: 'white', height: 0.02 }, 'front:0.62:0.8', { mirror: true, fit: { length: 0.17 } });
+add('front_lights', 'hl_mod_projector_eyebrow', 'Projector LED, eyebrow DRL', 'Projector headlight under an arched LED eyebrow.', 'modern_headlight', { style: 'projector', drlShape: 'eyebrow' }, FL, { mirror: true, fit: { width: 0.15, height: 0.05 } });
+add('front_lights', 'hl_mod_projector_l', 'Projector LED, L-shaped DRL', 'Projector headlight with an L-shaped daytime signature.', 'modern_headlight', { style: 'projector', drlShape: 'l' }, FL, { mirror: true, fit: { width: 0.15, height: 0.05 } });
+add('front_lights', 'hl_mod_projector_c', 'Projector LED, C-shaped DRL', 'Projector headlight ringed by a C-shaped daytime signature.', 'modern_headlight', { style: 'projector', drlShape: 'c' }, FL, { mirror: true, fit: { width: 0.15, height: 0.055 } });
+add('front_lights', 'hl_mod_split', 'Slim split headlight', 'A thin DRL blade over a lower main-beam row.', 'modern_headlight', { style: 'split' }, FL, { mirror: true, fit: { width: 0.16, height: 0.042 } });
+add('front_lights', 'hl_mod_matrix', 'Matrix LED headlight', 'A grid of small LED cells with a DRL line.', 'modern_headlight', { style: 'matrix', cells: 6 }, FL, { mirror: true, fit: { width: 0.16, height: 0.05 } });
 
 // Rear lights
 const RL = 'rear:0.72:0.62';
@@ -105,6 +110,11 @@ add('rear_lights', 'tl_bar_full', 'Full-width bar', 'One LED bar spanning the wh
 add('rear_lights', 'tl_bar_tall', 'Full-width tall bar', 'A deep full-width light bar.', 'taillight', { style: 'bar', segments: 4 }, 'rear0:0.6', { fit: { width: 0.78, height: 0.045 } });
 add('rear_lights', 'tl_light_bar_rear', 'Full-width rear light bar', 'A red segmented LED bar across the whole tail.', 'light_strip', { style: 'bar', tone: 'red', height: 0.02, segments: 24 }, 'rear0:0.64', { fit: { length: 0.78 } });
 add('rear_lights', 'tl_modern_slim', 'Modern slim tail light', 'A slender wrapped LED tail light, one per side.', 'light_strip', { style: 'wrap', tone: 'red', height: 0.026 }, 'rear:0.66:0.64', { mirror: true, fit: { length: 0.2 } });
+add('rear_lights', 'tl_mod_c', 'C-signature LED tail light', 'Smoked housing with a C-shaped LED signature.', 'modern_taillight', { style: 'c' }, RL, { mirror: true, fit: { width: 0.15, height: 0.05 } });
+add('rear_lights', 'tl_mod_l', 'L-signature LED tail light', 'Smoked housing with an L-shaped LED signature.', 'modern_taillight', { style: 'l' }, RL, { mirror: true, fit: { width: 0.15, height: 0.05 } });
+add('rear_lights', 'tl_mod_blades', '3D blade tail light', 'Stacked LED fins standing out of a black housing.', 'modern_taillight', { style: 'blades', blades: 6 }, RL, { mirror: true, fit: { width: 0.15, height: 0.05 } });
+add('rear_lights', 'tl_mod_blades_full', 'Full-width 3D blade bar', 'A row of LED blades spanning the whole tail.', 'modern_taillight', { style: 'blades', blades: 22, indicator: false }, 'rear0:0.62', { fit: { width: 0.8, height: 0.03 } });
+add('rear_lights', 'tl_mod_smoked', 'Smoked LED tail light', 'Dark smoked lens over rows of LED cells.', 'modern_taillight', { style: 'smoked' }, RL, { mirror: true, fit: { width: 0.15, height: 0.05 } });
 add('rear_lights', 'tl_vertical', 'Vertical stack', 'Tall three-stage vertical lamps at the corners.', 'taillight', { style: 'vertical' }, 'rear:0.85:0.6', { mirror: true, fit: { width: 0.045, height: 0.17 } });
 
 add('rear_lights', 'tl_rect_segments', '1970s rectangular block', 'Horizontal red, amber and white segmented lenses.', 'taillight', { style: 'rect_segments' }, RL, { mirror: true, fit: { width: 0.19, height: 0.08 } });

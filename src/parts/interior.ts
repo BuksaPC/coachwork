@@ -254,7 +254,10 @@ function steering(k: Kit, kStatic: Kit, v: Values, c: V3, eye: V3): number {
   const style = v['steering.style'] as string;
   const D = (v['steering.diameter'] as number) * (style === 'racing' ? 0.92 : 1);
   const g = (v['steering.grip'] as number) / 2;
-  const { M, pitch } = pitchFrame(c, eye);
+  // pitchFrame's local +y points down the dash (its +z faces the driver); the wheel is built with +y up, so roll it 180 degrees about its axis.
+  const { pitch } = pitchFrame(c, eye);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const M = mBasis([-1, 0, 0], [0, -cp, -sp], [0, -sp, cp], c);
   const R = D / 2 - g;
   const grip = k.m('interior'),
     spoke = k.m('trim_black'),
