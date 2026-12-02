@@ -14,6 +14,7 @@ import { buildCage, KH, NS, RING, ROW, ST, ringIndex, type Cage } from './cage';
 import { subdivide } from './subdiv';
 import { blueprintCreases, blueprintDetail } from './blueprint-resolution';
 import { bandFalloff, constrainBlueprint, constrainOffsets, constrainPackaging, fairSystem, adaptBreaks, fitBasis, BASE_BREAKS, type FairSystem } from './blueprint-regularize';
+import { isSharp, sharpStations, SHARP_CREASE } from './blueprint-sharp';
 import { FEATURE_CURVES } from './blueprint-feature-defs';
 import { LEGACY_DOOR_LINES, panelLineDef, type PanelLineDef } from './panel-line-defs';
 
@@ -139,7 +140,7 @@ export function softenStraightCreases(cage: Cage): void {
   const at = (s: number, k: number): number[] => [0, 1, 2].map((c) => cage.pos[(s * RING + k) * 3 + c]);
   for (const st of [ST.roofEnd, ST.deckStart, ST.tailTop]) for (let k = ROW.belt; k < KH; k++) {
     const m = ringIndex(k, 1);
-    if (cage.sharpU[st * RING + m] <= 0) continue;
+    if (cage.sharpU[st * RING + m] <= 0 || cage.sharpU[st * RING + m] >= SHARP_CREASE) continue; // (a corner the user drew stays crisp)
     const a = at(st - 1, m), b = at(st, m), c = at(st + 1, m);
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
     const lu = Math.hypot(...u), lv = Math.hypot(...v);
@@ -603,7 +604,7 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], qui
   if (constrained) {
     // The smooth basis starts coarse; knots are added only where it cannot follow what the unrestricted fair solve wants.
     const full: [FairSystem, FairSystem] = [fairSystem(wx, cage, undefined, null), fairSystem(wz, cage, undefined, null)];
-    let breaks = BASE_BREAKS, fairX = full[0], fairZ = full[1];
+    let breaks = isSharp(design.body.blueprint) ? [...BASE_BREAKS, ...sharpStations(cage, design.body.blueprint!).flatMap((s) => [s, s, s])].sort((a, b) => a - b) : BASE_BREAKS, fairX = full[0], fairZ = full[1];
     // Subdivision pulls the surface in from the cage and the curves are functions of the surface's own y: iterate,
     // correcting the cage by the remaining surface error each pass.
     for (let pass = 0; pass < (quick ? 4 : 16); pass++) {
@@ -661,5 +662,5 @@ export function normalizeBlueprint(input: unknown): BodyBlueprint | undefined {
   const panelLines: BlueprintCurve[] = rawLines.filter((c): c is BlueprintCurve =>
     !!c && typeof c.id === 'string' && !!panelLineDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
   ).map((c) => ({ id: c.id, view: panelLineDef(c.id)!.view, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}), ...tOf(p) })), ...(c.visible === false ? { visible: false } : {}) }));
-  return { enabled: b.enabled === true, curves, ...(typeof b.inferGlobals === 'boolean' ? { inferGlobals: b.inferGlobals } : {}), ...(fit ? { fit } : {}), ...(b.live ? { live: true } : {}), ...(b.detail === true ? { detail: true } : {}), ...(panelLines.length ? { panelLines } : {}) };
+  return { enabled: b.enabled === true, curves, ...(typeof b.inferGlobals === 'boolean' ? { inferGlobals: b.inferGlobals } : {}), ...(fit ? { fit } : {}), ...(b.live ? { live: true } : {}), ...(b.lineStyle === 'smooth' || b.lineStyle === 'straight' ? { lineStyle: b.lineStyle } : {}), ...(b.bodyStyle === 'sharp' ? { bodyStyle: 'sharp' as const } : {}), ...(b.detail === true ? { detail: true } : {}), ...(panelLines.length ? { panelLines } : {}) };
 }

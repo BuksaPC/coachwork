@@ -86,7 +86,7 @@ export function fitDesign(d: CarDesign, quick = false): { design: CarDesign; res
 
 /** What a fit depends on: the cage curves (points, rows, visibility) and whether globals are inferred. */
 export function curveSig(bp: BodyBlueprint): string {
-  return JSON.stringify([bp.inferGlobals !== false, bp.curves.map((c) => [c.id, c.row, c.station, c.visible !== false, c.points])]);
+  return JSON.stringify([bp.inferGlobals !== false, bp.curves.map((c) => [c.id, c.row, c.station, c.visible !== false, c.points]), ...(bp.bodyStyle === 'sharp' ? ['sharp'] : [])]);
 }
 
 /** True when the blueprint drives the body but its stored fit does not match its curves (never fitted, or edited since). */
@@ -108,7 +108,7 @@ export function startFromBody(d: CarDesign): CarDesign {
   const prev = d.body.blueprint;
   let panelLines: BlueprintCurve[] = [];
   try { panelLines = extractPanelLines(d); } catch { /* panel lines are optional: a body whose panels cannot be read just starts without them */ }
-  return withBp(d, { ...fresh, ...(panelLines.length ? { panelLines } : {}), enabled: prev?.enabled ?? false, ...(prev?.live ? { live: true } : {}), ...(prev?.lineStyle ? { lineStyle: prev.lineStyle } : {}) });
+  return withBp(d, { ...fresh, ...(panelLines.length ? { panelLines } : {}), enabled: prev?.enabled ?? false, ...(prev?.live ? { live: true } : {}), ...(prev?.lineStyle ? { lineStyle: prev.lineStyle } : {}), ...(prev?.bodyStyle ? { bodyStyle: prev.bodyStyle } : {}) });
 }
 
 /** The per-design switch "Body driven by". Turning Blueprint on creates and fits curves when there are none. */
@@ -315,3 +315,6 @@ export function seedArchLines(d: CarDesign, replace = false): CarDesign {
 
 /** Style of newly drawn free lines (default straight). */
 export const lineStyleOf = (bp: BodyBlueprint | undefined): 'straight' | 'smooth' => bp?.lineStyle ?? 'straight';
+
+/** How the body follows the lines: smooth (default) rounds and fairs, sharp keeps the corners you drew as creases with flat panels between. */
+export const bodyStyleOf = (bp: BodyBlueprint | undefined): 'smooth' | 'sharp' => bp?.bodyStyle ?? 'smooth';

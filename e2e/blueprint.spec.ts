@@ -133,6 +133,14 @@ test('new free lines are straight by default and Smooth is an option the design 
   expect((await bpOf()).lineStyle).toBe('smooth');
   await page.getByTestId('tool-smooth').click();
   expect((await bpOf()).lineStyle).toBe('straight');
+  // Body: Smooth is the default; Sharp keeps the corners you drew and is remembered with the design
+  await expect(page.getByTestId('tool-body-style')).toHaveText('Body: Smooth');
+  await page.getByTestId('tool-body-style').click();
+  await expect(page.getByTestId('tool-body-style')).toHaveText('Body: Sharp', { timeout: 60000 });
+  expect((await bpOf()).bodyStyle).toBe('sharp');
+  await page.getByTestId('tool-body-style').click();
+  await expect(page.getByTestId('tool-body-style')).toHaveText('Body: Smooth', { timeout: 60000 });
+  expect((await bpOf()).bodyStyle).toBe('smooth');
   expect(errors).toEqual([]);
 });
 

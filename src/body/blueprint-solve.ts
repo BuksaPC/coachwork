@@ -13,6 +13,7 @@ import { constrainOffsets } from './blueprint-regularize';
 import { blueprintCreases } from './blueprint-resolution';
 import { cleanPass } from './blueprint-clean';
 import { evenStations, followTailCap, TAIL_CAP_FOLLOW, tailWindow } from './blueprint-even';
+import { boxEndValues, isSharp } from './blueprint-sharp';
 import { isStraightLine, softenStraightLine } from './blueprint-draw';
 import { linesToCuts } from './panel-lines';
 import { resolveDrawing, resolveWithBody } from './blueprint-resolve';
@@ -108,7 +109,10 @@ const TAIL_SMOOTH = 4;
 export function solveBlueprintMode(design0: CarDesign, floors: PackageFloor[] | ((design: CarDesign) => PackageFloor[]), quick: boolean, resolve: boolean): { design: CarDesign; result: BlueprintSolveResult } {
   const drawn0 = design0.body.blueprint!;
   // straight-line corners are rounded for the fit only (the stored lines stay straight, restored below)
-  const straightIds = new Set(drawn0.curves.filter((c) => isStraightLine(c.points)).map((c) => c.id));
+  const sharp = isSharp(drawn0);
+  // (the sharp body keeps the drawn corners as they are: nothing is rounded)
+  const lineIds = new Set(drawn0.curves.filter((c) => isStraightLine(c.points)).map((c) => c.id));
+  const straightIds = sharp ? new Set<string>() : lineIds;
   const design: CarDesign = straightIds.size ? { ...design0, body: { ...design0.body, blueprint: { ...drawn0, curves: drawn0.curves.map((c) => (straightIds.has(c.id) ? { ...c, points: softenStraightLine(c.points) } : c)) } } } : design0;
   const drawn = design.body.blueprint!;
   const original = (id: string) => drawn0.curves.find((x) => x.id === id);
@@ -120,7 +124,9 @@ export function solveBlueprintMode(design0: CarDesign, floors: PackageFloor[] | 
   const global = !quick && bp.inferGlobals !== false ? inferBlueprintGlobals(withCurves(design, drawing.curves)) : null;
   let values = global?.values ?? cabinValuesCached(withCurves(design, drawing.curves));
   const d00: CarDesign = global?.design ?? (Object.keys(values).length ? { ...design, body: { ...design.body, values: { ...design.body.values, ...values } } } : design);
-  const d0 = resolve && global && !quick ? saneEnds(d00, notes) : d00;
+  // the sharp body keeps the drawn square ends (no easing of the corner radius); the flat end faces follow the profile line
+  const boxed: CarDesign = sharp && global ? { ...d00, body: { ...d00.body, values: { ...d00.body.values, ...boxEndValues(drawn) } } } : d00;
+  const d0 = resolve && global && !quick && !sharp ? saneEnds(boxed, notes) : boxed;
   if (d0 !== d00) values = { ...values, ...Object.fromEntries(Object.keys(d0.body.values).filter((k) => d0.body.values[k] !== d00.body.values[k]).map((k) => [k, d0.body.values[k]])) } as Values;
   const floorList = typeof floors === 'function' ? floors(d0) : floors;
   const resolved = resolve ? resolveWithBody(drawing.curves, { lipZ: lipHeight(d0), stationY: stationYOf(d0), floors: floorList }, notes) : { curves: drawing.curves, floors: floorList };
@@ -143,11 +149,11 @@ export function solveBlueprintMode(design0: CarDesign, floors: PackageFloor[] | 
   constrainOffsets(cage, offsets, r.fit.strength);
   // Clean base body first: smooth locally wherever the defect checker still finds a dent, crease, fold or intersection.
   // the stored design keeps the lines as drawn, and the defect report the user sees is made on that design: clean against it
-  const stored = fittedBp.curves.map((c) => { const o = original(c.id); return o && (c.id === 'belt' || c.id === 'rocker' || straightIds.has(c.id)) ? { ...c, points: o.points } : c; });
+  const stored = fittedBp.curves.map((c) => { const o = original(c.id); return o && (c.id === 'belt' || c.id === 'rocker' || lineIds.has(c.id)) ? { ...c, points: o.points } : c; });
   const clean = quick ? null : cleanPass({ ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } }, cage, offsets, r.fit.strength, resolve);
   if (clean) r.warnings.push(...clean.warnings);
-  if (!quick) evenTail(cage, offsets, r.fit.strength, { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } });
-  if (!quick) closeTailCap(offsets, r.fit.strength, { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } });
+  if (!quick && !sharp) evenTail(cage, offsets, r.fit.strength, { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } });
+  if (!quick && !sharp) closeTailCap(offsets, r.fit.strength, { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } });
   const fit = { ...r.fit, offsets, ...(resolve ? { resolved: true } : {}) };
   // the stored design keeps the lines as drawn; the fit is what the relaxed copy produced
   let solved = { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored, fit } } };
