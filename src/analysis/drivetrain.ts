@@ -730,9 +730,9 @@ export function drivetrainWarnings(v: VehicleInput, dl: DrivelineSpec, res: Driv
   if (!v.electric && rated && peak > rated) out.push(`Peak input torque ${peak.toFixed(0)} Nm (engine plus crank-mounted hybrid assist) exceeds the typical ${rated} Nm rating of a ${dl.type === 'dct' ? 'DCT' : dl.type} gearbox: expect it to be the weak link; pick a stronger gearbox type.`);
   if (dl.converter && dl.converter.stall < v.idleRpm * 1.5) out.push(`Converter stall speed ${dl.converter.stall} rpm is barely above idle: weak launch.`);
   if (dl.converter && dl.converter.stall > peakTorqueRpm * 1.4) out.push(`Converter stall speed ${dl.converter.stall} rpm is far above the torque peak (${peakTorqueRpm.toFixed(0)} rpm): the engine flares and wastes fuel at launch.`);
-  if (!v.electric && res.topLimit === 'rev') out.push(`Top speed (${(res.topSpeed * 3.6).toFixed(0)} km/h) is rev-limited in the last gear: the engine still has power in hand, so a taller top gear would go faster.`);
+  if (!v.electric && res.topLimit === 'rev' && powerBalancedTopSpeed(v).speed > res.topSpeed * 1.03) out.push(`Top speed (${(res.topSpeed * 3.6).toFixed(0)} km/h) is rev-limited in the last gear: the engine still has power in hand, so a taller top gear would go faster.`);
   if (!v.electric && res.topLimit === 'drag' && res.topRpmFraction < 0.8 && dl.type !== 'cvt') out.push(`Top speed is drag-limited at only ${(res.topRpmFraction * 100).toFixed(0)} % of redline: the top gear is too tall to pull; a shorter one would reach a higher speed.`);
-  const big = res.shifts.find((s) => s.drop > 0.38 * s.rpmBefore && s.rpmBefore > 0);
+  const big = res.shifts.find((s) => s.drop > maxShiftDrop(s.from) * s.rpmBefore && s.rpmBefore > 0);
   if (big) out.push(`Gear ${big.from} to ${big.to} drops ${big.drop.toFixed(0)} rpm (${((big.drop / big.rpmBefore) * 100).toFixed(0)} %): the engine falls out of its power band.`);
   const low = res.shifts.find((s) => s.rpmAfter < peakTorqueRpm * 0.7);
   if (low && !big) out.push(`After the ${low.from} to ${low.to} shift the engine is at ${low.rpmAfter.toFixed(0)} rpm, well below the torque peak (${peakTorqueRpm.toFixed(0)} rpm).`);
@@ -747,6 +747,9 @@ export function drivetrainWarnings(v: VehicleInput, dl: DrivelineSpec, res: Driv
   }
   return out;
 }
+
+/** Largest acceptable rpm drop per shift: 1st to 2nd is normally the biggest step (40-50 % in production gearboxes). */
+const maxShiftDrop = (fromGear: number) => (fromGear === 1 ? 0.5 : 0.38);
 
 export interface DrivetrainFixAction {
   /** Settings changed together in one undoable edit. */
@@ -769,17 +772,17 @@ export function drivetrainFixActions(v: VehicleInput, dl: DrivelineSpec, res: Dr
     if (sorted.some((x, i) => Math.abs(x - box[i]) > 1e-9)) {
       out.push({ changes: Object.fromEntries(sorted.map((x, i) => [`gearbox.gear${i + 1}`, Math.round(x * 100) / 100])), label: `Sort Gear 1-${box.length} ratios descending` });
     }
-    const gap = res.shifts.find((s) => s.drop > 0.38 * s.rpmBefore && s.rpmBefore > 0);
+    const gap = res.shifts.find((s) => s.drop > maxShiftDrop(s.from) * s.rpmBefore && s.rpmBefore > 0);
     const overlap = box.some((x, i) => i < box.length - 1 && x / box[i + 1] < 1.04);
     if ((gap || overlap) && sorted.every((x, i) => Math.abs(x - box[i]) < 1e-9)) {
       // gentlest progression that clears both the big-drop and the overlap warnings (falls back to geometric)
-      const ok = (r: number[]) => r.every((x, i) => i === r.length - 1 || (x / r[i + 1] >= 1.04 && 1 - r[i + 1] / x <= 0.38));
+      const ok = (r: number[]) => r.every((x, i) => i === r.length - 1 || (x / r[i + 1] >= 1.04 && 1 - r[i + 1] / x <= maxShiftDrop(i + 1)));
       const tries = [0.4, 0.25, 0.1, 0].map((pr) => progressiveRatios(box[0], box[box.length - 1], box.length, pr));
       const spaced = tries.find(ok) ?? tries[tries.length - 1];
       out.push({ changes: Object.fromEntries(spaced.map((x, i) => [`gearbox.gear${i + 1}`, Math.round(x * 100) / 100])), label: `Auto-space Gear 1-${box.length} ratios` });
     }
-    if (res.topLimit === 'rev' || (res.topLimit === 'drag' && res.topRpmFraction < 0.8)) {
-      const best = powerBalancedTopSpeed(v);
+    const best = powerBalancedTopSpeed(v);
+    if ((res.topLimit === 'rev' && best.speed > res.topSpeed * 1.03) || (res.topLimit === 'drag' && res.topRpmFraction < 0.8)) {
       const ratio = clamp(gearForSpeed(best.speed * 3.6, best.rpm, drivenRadius(v), fd), 0.2, 8);
       const id = `gearbox.gear${box.length}`;
       const rounded = Math.round(ratio * 100) / 100;
