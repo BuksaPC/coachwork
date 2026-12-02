@@ -126,3 +126,20 @@ export function boxEndValues(bp: BodyBlueprint): Record<string, number> {
   }
   return out;
 }
+
+/**
+ * Square end faces. The slider body narrows the nose / tail face stations to a rounded face with a chamfer back to the flank
+ * (the plan outline is not a function of y there, so the fit does not govern them). A box has a flat face that runs out to the
+ * full width and meets the flank in a crisp vertical edge: each face station takes the width of the first fitted station behind
+ * it (never narrower than it already is).
+ */
+export function boxEnds(cage: Cage, offsets: number[], strength: number): void {
+  if (strength <= 0) return;
+  for (const [ref, faces] of [[4, [1, 2, 3]], [NS - 5, [NS - 2, NS - 3, NS - 4]]] as const) {
+    for (let k = 1; k < KH - 1; k++) {
+      const x = (s: number) => cage.pos[(s * RING + k) * 3] + offsets[(s * KH + k) * 3] * strength;
+      const want = x(ref);
+      for (const s of faces) if (want > x(s)) offsets[(s * KH + k) * 3] = (want - cage.pos[(s * RING + k) * 3]) / strength;
+    }
+  }
+}

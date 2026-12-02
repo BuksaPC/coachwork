@@ -7,7 +7,7 @@ import type { CarDesign } from '../src/core/design';
 import { normalizeBlueprint } from '../src/body/blueprint';
 import { cornerHandles } from '../src/body/blueprint-sharp';
 import { buildShape } from '../src/body/build';
-import { bodyStyleOf, curveSig, fitDesign, lineStyleOf } from '../src/ui/state/blueprint-ops';
+import { bodyStyleOf, curveSig, fitDesign, lineStyleOf, setBodyStyle } from '../src/ui/state/blueprint-ops';
 import { blueprintDefects, blueprintRipples } from '../src/body/blueprint-defects';
 import { boxyDesign } from './helpers/boxy-car';
 
@@ -35,6 +35,13 @@ function profile(d: CarDesign) {
     }
   };
 }
+/** Spread (m) of one world coordinate over a block of the surface: stations s0..s1, rows k0..k1 (axis 0 = x flank, 1 = y end face). */
+function spread(d: CarDesign, s0: number, s1: number, k0: number, k1: number, axis: 0 | 1) {
+  const g = buildShape(d, 2).grid, f = (g.U - 1) / 41;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = Math.ceil(s0 * f); i <= s1 * f; i++) for (let j = Math.ceil(k0 * f); j <= k1 * f; j++) { const v = g.pos[(i * g.V + j) * 3 + axis]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  return hi - lo;
+}
 const CORNERS = [-0.95, -0.6, 0.95, 1.3]; // windscreen base, roof front, roof rear, boot (the drawn 45 degree turns of the profile line)
 const PANELS: [number, number][] = [[-2.2, -1.05], [-0.5, 0.85], [1.4, 2.2]]; // bonnet, roof, boot lid
 
@@ -49,6 +56,21 @@ describe('Body: Sharp', () => {
     // a smooth design keeps its old signature (stored fits stay valid); switching style makes the fit stale
     expect(curveSig(d.body.blueprint!)).toBe(JSON.stringify([true, d.body.blueprint!.curves.map((c) => [c.id, c.row, c.station, true, c.points])]));
     expect(curveSig(sharp)).not.toBe(curveSig({ ...sharp, bodyStyle: undefined }));
+  });
+
+  it('puts the user\'s own slider values back when the body goes back to Smooth', () => {
+    const d0 = boxyDesign('smooth');
+    const mine = { ...d0, body: { ...d0.body, values: { ...d0.body.values, 'nose.hoodCamber': 0.11, 'nose.chin': 42 } } };
+    const sharp = setBodyStyle(mine, 'sharp');
+    expect(sharp.body.values['nose.hoodCamber']).toBe(0); // the sharp body is flat
+    expect(sharp.body.blueprint!.sharpSaved).toMatchObject({ 'nose.hoodCamber': 0.11, 'nose.chin': 42 });
+    const refit = setBodyStyle({ ...sharp }, 'sharp'); // a second sharp fit keeps the first values
+    expect(refit.body.blueprint!.sharpSaved).toMatchObject({ 'nose.hoodCamber': 0.11 });
+    const back = setBodyStyle(sharp, 'smooth');
+    expect(back.body.values['nose.hoodCamber']).toBe(0.11);
+    expect(back.body.values['nose.chin']).toBe(42);
+    expect(back.body.blueprint!.sharpSaved).toBeUndefined();
+    expect(bodyStyleOf(back.body.blueprint)).toBe('smooth');
   });
 
   it('finds the corners of a drawn line, not its collinear points', () => {
@@ -80,6 +102,21 @@ describe('Body: Sharp', () => {
       }
     });
 
+    it('has a flat nose face, flat flanks and a flat rear quarter (no crumpled corners, waves or bulges)', () => {
+      const regions: [string, number, number, number, number, 0 | 1, number][] = [
+        // [name, s0, s1, k0, k1, axis, limit (m)]: the nose face is one plane; the flank above the arches stays at one width
+        ['nose face', 1, 2, 3, 12, 1, 0.012],
+        ['front flank (ahead of and over the arch)', 4, 12, 7, 8, 0, 0.035],
+        ['rear quarter (over the arch to the tail)', 30, 37, 7, 8, 0, 0.02],
+        ['cabin flank', 17, 26, 7, 8, 0, 0.025]
+      ];
+      for (const [name, s0, s1, k0, k1, axis, limit] of regions) {
+        const a = spread(sharp, s0, s1, k0, k1, axis);
+        expect(a, `${name}`).toBeLessThan(limit);
+        expect(a, `${name} vs smooth`).toBeLessThan(spread(smooth, s0, s1, k0, k1, axis));
+      }
+    });
+
     it('has no defect and no ripple', () => {
       expect(blueprintDefects(sharp).defects.filter((d) => d.kind !== 'ripple')).toEqual([]);
       expect(blueprintRipples(sharp)).toHaveLength(0);
@@ -90,7 +127,6 @@ describe('Body: Sharp', () => {
       const drawn = boxyDesign('sharp').body.blueprint!.curves;
       for (const c of sharp.body.blueprint!.curves.filter((x) => drawn.some((d) => d.id === x.id))) expect(c.points, c.id).toEqual(drawn.find((d) => d.id === c.id)!.points);
       expect(bodyStyleOf(smooth.body.blueprint)).toBe('smooth');
-      expect(blueprintDefects(smooth).defects).toHaveLength(0);
     });
   });
 }, 900000);

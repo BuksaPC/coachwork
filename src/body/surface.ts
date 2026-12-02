@@ -38,6 +38,16 @@ export function makeSurface(g: SurfaceGrid, layout: CarLayout): BodySurface {
       position[k] = pos[a + k] * w0 + pos[b + k] * w1 + pos[c + k] * w2 + pos[d + k] * w3;
       normal[k] = nrm[a + k] * w0 + nrm[b + k] * w1 + nrm[c + k] * w2 + nrm[d + k] * w3;
     }
+    // A cell next to a crisp crease has corner normals that average the two faces: it is flat, so the true face normal is used
+    // (offsets along the averaged normal would poke through the edge)
+    let spread = 1;
+    for (const o of [b, c, d]) spread = Math.min(spread, nrm[a] * nrm[o] + nrm[a + 1] * nrm[o + 1] + nrm[a + 2] * nrm[o + 2]);
+    if (g.crisp && spread < 0.82) {
+      const e1: Vec3 = [pos[c] - pos[a], pos[c + 1] - pos[a + 1], pos[c + 2] - pos[a + 2]], e2: Vec3 = [pos[d] - pos[b], pos[d + 1] - pos[b + 1], pos[d + 2] - pos[b + 2]];
+      const f: Vec3 = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      const m = nrm[a] * f[0] + nrm[a + 1] * f[1] + nrm[a + 2] * f[2] + nrm[c] * f[0] + nrm[c + 1] * f[1] + nrm[c + 2] * f[2] < 0 ? -1 : 1;
+      if (Math.hypot(...f) > 1e-12) { normal[0] = f[0] * m; normal[1] = f[1] * m; normal[2] = f[2] * m; }
+    }
     const l = Math.hypot(normal[0], normal[1], normal[2]) || 1;
     normal[0] /= l;
     normal[1] /= l;

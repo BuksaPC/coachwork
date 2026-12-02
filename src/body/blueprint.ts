@@ -404,7 +404,7 @@ export interface PackageFloor { y0: number; y1: number; z: number; label: string
 
 /** The undeformed cage's level-2 surface per cage object: curveTargets asks for it on every measuring pass of a fit. */
 const restSurface = new WeakMap<Cage, ReturnType<typeof refine>>();
-export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Float64Array }, floors: PackageFloor[] = [], hit?: Set<string>, holdCabin = false): Targets {
+export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Float64Array }, floors: PackageFloor[] = [], hit?: Set<string>, holdCabin = false, holdSections = false): Targets {
   const N = NS * KH, t: Targets = { x: new Float64Array(N), z: new Float64Array(N), nx: new Float64Array(N), nz: new Float64Array(N) };
   // Exact curve samples outrank falloff bands; outline samples outrank crossing sections.
   const priorityX = new Uint8Array(N), priorityZ = new Uint8Array(N);
@@ -438,9 +438,12 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
     // A section drawn once through the cabin describes the whole greenhouse cross-section: a band of only a few stations
     // would pinch the roof sides into a dent at that one station, so it holds over the cabin and fades out beyond it.
     const cabin = holdCabin && section && s >= ST.header && s <= ST.roofEnd;
-    const lo0 = cabin ? ST.header - 3 : Math.max(0, s - 3), hi0 = cabin ? ST.roofEnd + 3 : Math.min(NS - 1, s + 3);
-    for (let ss = lo0; ss <= hi0; ss++) {
-      const along = cabin ? (ss < ST.header ? bandFalloff((ST.header - ss) / 3.5) : ss > ST.roofEnd ? bandFalloff((ss - ST.roofEnd) / 3.5) : 1) : bandFalloff((ss - s) / 3.5);
+    // Body: Sharp: a section describes the flat flank of its whole stretch (front / cabin / rear), not a few stations around it
+    const hold: [number, number] | null = cabin ? [ST.header, ST.roofEnd] : holdSections && section ? (s < ST.cowl ? [3, ST.cowl] : s <= ST.roofEnd ? [ST.cowl, ST.roofEnd] : [ST.roofEnd, NS - 4]) : null;
+    const lo0 = hold ? hold[0] - 3 : Math.max(0, s - 3), hi0 = hold ? hold[1] + 3 : Math.min(NS - 1, s + 3);
+    for (let ss = Math.max(0, lo0); ss <= Math.min(NS - 1, hi0); ss++) {
+      const along = hold ? (ss < hold[0] ? bandFalloff((hold[0] - ss) / 3.5) : ss > hold[1] ? bandFalloff((ss - hold[1]) / 3.5) : 1) : bandFalloff((ss - s) / 3.5);
+      const archSt = (ss >= ST.fArch0 && ss <= ST.fArch1) || (ss >= ST.rArch0 && ss <= ST.rArch1);
       for (let k = 0; k < KH; k++) {
         if (ss === s && k === row) continue;
         if ((k <= lo || k >= hi) && ss >= ST.fArch0) continue; // (the nose cap keeps its full band: bumper seams sit there)
@@ -451,7 +454,7 @@ export function curveTargets(curves: BlueprintCurve[], cage: Cage, g?: { pos: Fl
         if (w < 0.01) continue;
         const scaleX = Math.min(1, Math.abs(P[(ss * RING + k) * 3]) / Math.max(0.05, Math.abs(P[a])));
         // inside the cabin the drawn section is held as firmly at every station as at its own (equal, not a lone pinch)
-        const held = cabin && ss >= ST.header && ss <= ST.roofEnd && ss !== s;
+        const held = !!hold && ss >= hold[0] && ss <= hold[1] && ss !== s && (cabin || (k >= ROW.shoulder || !archSt));
         add(ss, k, dx === null ? null : baseCo(ss, k, 0) + dx * w * scaleX,
           dz === null ? null : baseCo(ss, k, 2) + dz * w, held ? 1 : 0.35 * w, held ? 2 : 1);
       }
@@ -562,7 +565,7 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], qui
   const cage = buildCage(design.body.values, design.wheels);
   if (design.body.blueprint) blueprintCreases(cage, design.body.blueprint);
   const clamped = new Set<string>();
-  const tg0 = curveTargets(curves, cage, undefined, floors, clamped, holdCabin);
+  const tg0 = curveTargets(curves, cage, undefined, floors, clamped, holdCabin, isSharp(design.body.blueprint));
   const N = NS * KH;
   const wx = new Float32Array(N), wz = new Float32Array(N);
   let constrained = 0;
@@ -581,7 +584,7 @@ export function fitBlueprint(design: CarDesign, floors: PackageFloor[] = [], qui
   };
   const needX = new Float64Array(N), needZ = new Float64Array(N);
   const measure = (g: { pos: Float64Array }, learn: boolean) => {
-    const tg = curveTargets(curves, cage, g, floors, clamped, holdCabin);
+    const tg = curveTargets(curves, cage, g, floors, clamped, holdCabin, isSharp(design.body.blueprint));
     let res = 0;
     for (let s = 0; s < NS; s++) for (let k = 0; k < KH; k++) {
       const i = s * KH + k;
@@ -662,5 +665,5 @@ export function normalizeBlueprint(input: unknown): BodyBlueprint | undefined {
   const panelLines: BlueprintCurve[] = rawLines.filter((c): c is BlueprintCurve =>
     !!c && typeof c.id === 'string' && !!panelLineDef(c.id) && Array.isArray(c.points) && c.points.length >= 2 && c.points.every((p) => p && fin(p.h) && fin(p.v))
   ).map((c) => ({ id: c.id, view: panelLineDef(c.id)!.view, points: c.points.map((p) => ({ h: p.h, v: p.v, ...(p.corner ? { corner: true } : {}), ...tOf(p) })), ...(c.visible === false ? { visible: false } : {}) }));
-  return { enabled: b.enabled === true, curves, ...(typeof b.inferGlobals === 'boolean' ? { inferGlobals: b.inferGlobals } : {}), ...(fit ? { fit } : {}), ...(b.live ? { live: true } : {}), ...(b.lineStyle === 'smooth' || b.lineStyle === 'straight' ? { lineStyle: b.lineStyle } : {}), ...(b.bodyStyle === 'sharp' ? { bodyStyle: 'sharp' as const } : {}), ...(b.detail === true ? { detail: true } : {}), ...(panelLines.length ? { panelLines } : {}) };
+  return { enabled: b.enabled === true, curves, ...(typeof b.inferGlobals === 'boolean' ? { inferGlobals: b.inferGlobals } : {}), ...(fit ? { fit } : {}), ...(b.live ? { live: true } : {}), ...(b.lineStyle === 'smooth' || b.lineStyle === 'straight' ? { lineStyle: b.lineStyle } : {}), ...(b.bodyStyle === 'sharp' ? { bodyStyle: 'sharp' as const } : {}), ...(b.sharpSaved && typeof b.sharpSaved === 'object' && Object.values(b.sharpSaved).every(fin) ? { sharpSaved: { ...b.sharpSaved } } : {}), ...(b.detail === true ? { detail: true } : {}), ...(panelLines.length ? { panelLines } : {}) };
 }

@@ -9,6 +9,8 @@ export interface SurfaceGrid {
   /** Residual subdivision crease flags, independent of panel ownership. */
   sharpU?: Float32Array;
   sharpV?: Float32Array;
+  /** Body: Sharp: cells next to a crisp crease evaluate with their own face normal (see surface.ts). */
+  crisp?: boolean;
   /** Parameter of each u line / v line (fixed per topology). */
   us: Float64Array;
   vs: Float64Array;

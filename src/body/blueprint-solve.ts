@@ -13,7 +13,7 @@ import { constrainOffsets } from './blueprint-regularize';
 import { blueprintCreases } from './blueprint-resolution';
 import { cleanPass } from './blueprint-clean';
 import { evenStations, followTailCap, TAIL_CAP_FOLLOW, tailWindow } from './blueprint-even';
-import { boxEndValues, isSharp } from './blueprint-sharp';
+import { boxEnds, boxEndValues, isSharp } from './blueprint-sharp';
 import { isStraightLine, softenStraightLine } from './blueprint-draw';
 import { linesToCuts } from './panel-lines';
 import { resolveDrawing, resolveWithBody } from './blueprint-resolve';
@@ -125,7 +125,10 @@ export function solveBlueprintMode(design0: CarDesign, floors: PackageFloor[] | 
   let values = global?.values ?? cabinValuesCached(withCurves(design, drawing.curves));
   const d00: CarDesign = global?.design ?? (Object.keys(values).length ? { ...design, body: { ...design.body, values: { ...design.body.values, ...values } } } : design);
   // the sharp body keeps the drawn square ends (no easing of the corner radius); the flat end faces follow the profile line
-  const boxed: CarDesign = sharp && global ? { ...d00, body: { ...d00.body, values: { ...d00.body.values, ...boxEndValues(drawn) } } } : d00;
+  const boxValues = sharp && global ? boxEndValues(drawn) : null;
+  const boxed: CarDesign = boxValues ? { ...d00, body: { ...d00.body, values: { ...d00.body.values, ...boxValues } } } : d00;
+  // the user's own values of the overridden sliders are kept aside (first sharp fit) and put back on Smooth (blueprint-ops setBodyStyle)
+  const sharpSaved = !sharp ? undefined : drawn0.sharpSaved ?? (boxValues ? Object.fromEntries(Object.keys(boxValues).map((k) => [k, Number(design0.body.values[k])]).filter(([, v]) => Number.isFinite(v))) : undefined);
   const d0 = resolve && global && !quick && !sharp ? saneEnds(boxed, notes) : boxed;
   if (d0 !== d00) values = { ...values, ...Object.fromEntries(Object.keys(d0.body.values).filter((k) => d0.body.values[k] !== d00.body.values[k]).map((k) => [k, d0.body.values[k]])) } as Values;
   const floorList = typeof floors === 'function' ? floors(d0) : floors;
@@ -147,6 +150,7 @@ export function solveBlueprintMode(design0: CarDesign, floors: PackageFloor[] | 
   };
   const archResidual = fitArchLips(cage, fittedBp, offsets, r.fit.strength, applyConstrained, quick ? 7e-4 : 0);
   constrainOffsets(cage, offsets, r.fit.strength);
+  if (sharp) boxEnds(cage, offsets, r.fit.strength);
   // Clean base body first: smooth locally wherever the defect checker still finds a dent, crease, fold or intersection.
   // the stored design keeps the lines as drawn, and the defect report the user sees is made on that design: clean against it
   const stored = fittedBp.curves.map((c) => { const o = original(c.id); return o && (c.id === 'belt' || c.id === 'rocker' || lineIds.has(c.id)) ? { ...c, points: o.points } : c; });
@@ -156,7 +160,7 @@ export function solveBlueprintMode(design0: CarDesign, floors: PackageFloor[] | 
   if (!quick && !sharp) closeTailCap(offsets, r.fit.strength, { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored } } });
   const fit = { ...r.fit, offsets, ...(resolve ? { resolved: true } : {}) };
   // the stored design keeps the lines as drawn; the fit is what the relaxed copy produced
-  let solved = { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored, fit } } };
+  let solved = { ...d1, body: { ...d1.body, blueprint: { ...fittedBp, curves: stored, fit, ...(sharpSaved ? { sharpSaved } : {}) } } };
   // Saved cut UVs belong to the previous surface: reproject the drawn seams after the surface changes.
   if (bp.panelLines?.some((c) => c.visible !== false)) solved = { ...solved, body: { ...solved.body, cuts: linesToCuts(solved).cuts } };
   return { design: solved, result: { ...r, fit, values, inferred: global?.inferred ?? [], wheelValues: global?.wheels ?? {}, archResidual, residual: Math.max(r.residual, archResidual) } };

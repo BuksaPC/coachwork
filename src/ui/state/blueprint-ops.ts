@@ -318,3 +318,16 @@ export const lineStyleOf = (bp: BodyBlueprint | undefined): 'straight' | 'smooth
 
 /** How the body follows the lines: smooth (default) rounds and fairs, sharp keeps the corners you drew as creases with flat panels between. */
 export const bodyStyleOf = (bp: BodyBlueprint | undefined): 'smooth' | 'sharp' => bp?.bodyStyle ?? 'smooth';
+
+/**
+ * Switches the body style and refits. Going back to Smooth puts back the slider values the sharp style had overridden
+ * (flat faces, no crowns); they were kept in `sharpSaved`.
+ */
+export function setBodyStyle(d: CarDesign, style: 'smooth' | 'sharp'): CarDesign {
+  const bp = d.body.blueprint;
+  if (!bp) return d;
+  if (style === 'sharp') return fitDesign(patchBlueprint(d, { bodyStyle: 'sharp' })).design;
+  const { sharpSaved, ...rest } = bp;
+  const back = { ...d, body: { ...d.body, values: { ...d.body.values, ...(sharpSaved ?? {}) } } };
+  return fitDesign(withBp(back, { ...rest, bodyStyle: 'smooth' })).design;
+}
