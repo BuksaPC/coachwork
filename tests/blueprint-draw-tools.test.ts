@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { sampleCurve, normalizeBlueprint } from '../src/body/blueprint';
-import { arcHandles, lineHandles, setTangent } from '../src/body/blueprint-draw';
+import { canRemoveHandle, insertHandle, normalizeBlueprint, removeHandle, sampleCurve } from '../src/body/blueprint';
+import { arcHandles, drawingMeasurement, lineHandles, mirrorHandles, setTangent, snapDrawingPoint } from '../src/body/blueprint-draw';
 import { disagreements } from '../src/body/blueprint-disagree';
 import { addDrawnLine, curveOfRole, startFromBlank } from '../src/ui/state/blueprint-ops';
 import { HELP_TEXT } from '../src/ui/help-text';
@@ -48,6 +48,44 @@ describe('straight and arc tools', () => {
     const rad = Math.hypot(ax - ox, ay - oy);
     for (const [h, v] of pts) worst = Math.max(worst, Math.abs(Math.hypot(h - ox, v - oy) - rad));
     expect(worst).toBeLessThan(0.001);
+  });
+});
+
+describe('precision drawing helpers', () => {
+  it('snaps to exact points before axes and grid, with Alt handled by the caller', () => {
+    const r = snapDrawingPoint({ h: 1.018, v: 0.991 }, { radius: 0.04, candidates: [{ h: 1, v: 1, label: 'belt #2' }], axes: { h: [0] }, grid: 0.05 });
+    expect(r).toEqual({ point: { h: 1, v: 1 }, kind: 'point', label: 'belt #2' });
+    expect(snapDrawingPoint({ h: 0.018, v: 0.413 }, { radius: 0.03, axes: { h: [0] }, grid: 0.05 }).point.h).toBe(0);
+    expect(snapDrawingPoint({ h: 0.123, v: 0.277 }, { radius: 0.04, grid: 0.05 })).toMatchObject({ point: { h: 0.1, v: 0.3 }, kind: 'grid' });
+  });
+  it('Shift locks a segment to the nearest 15 degree angle and reports its dimensions', () => {
+    const r = snapDrawingPoint({ h: 0.97, v: 0.22 }, { previous: { h: 0, v: 0 }, radius: 0.01, angleSnap: true, angleStepDeg: 15 });
+    expect(r.kind).toBe('angle');
+    expect(Math.atan2(r.point.v, r.point.h) * 180 / Math.PI).toBeCloseTo(15, 2);
+    expect(drawingMeasurement({ h: 0.3, v: 0.4 }, { h: 0, v: 0 })).toEqual({ hMm: 300, vMm: 400, lengthMm: 500, angleDeg: 53.1 });
+  });
+  it('mirrors positions and custom tangents without mutating the source', () => {
+    const a = [{ h: 0.4, v: 1, t: [0.2, -0.1] as [number, number] }, { h: 0, v: 1.2, corner: true }];
+    expect(mirrorHandles(a)).toEqual([{ h: -0.4, v: 1, t: [-0.2, -0.1] }, { h: 0, v: 1.2, corner: true }]);
+    expect(a[0].h).toBe(0.4);
+  });
+  it('inserts at the projected location and keeps straight segments straight', () => {
+    const c: BlueprintCurve = { id: 'wsSide', view: 'side', points: lineHandles([{ h: 0, v: 0 }, { h: 2, v: 1 }]) };
+    const n = insertHandle(c, 0.8, 0.9);
+    expect(n.points).toHaveLength(4);
+    const p = n.points[1];
+    expect(p.v).toBeCloseTo(p.h / 2, 4);
+    expect(p.corner).toBe(true);
+    for (const [h, v] of sampleCurve(n.points)) expect(v).toBeCloseTo(h / 2, 8);
+  });
+  it('deletes any point of a closed outline but protects open endpoints and the minimum three points', () => {
+    const loop: BlueprintCurve = { id: 'dloF', view: 'side', points: [{ h: 0, v: 0 }, { h: 1, v: 0 }, { h: 1, v: 1 }, { h: 0, v: 1 }] };
+    expect(canRemoveHandle(loop, 0)).toBe(true);
+    expect(removeHandle(loop, 0).points).toHaveLength(3);
+    expect(canRemoveHandle(removeHandle(loop, 0), 0)).toBe(false);
+    const open: BlueprintCurve = { ...loop, id: 'wsSide' };
+    expect(canRemoveHandle(open, 0)).toBe(false);
+    expect(canRemoveHandle(open, 2)).toBe(true);
   });
 });
 

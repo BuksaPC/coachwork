@@ -113,13 +113,14 @@ export function GuidePanel({ bp, step, drawingRole, onGo, onDrawRole, onClose, o
         <button class="btn small" data-testid="guide-close" onClick={onClose} title="Hide the guide (your lines stay)">Hide</button>
       </div>
       {cur.setup && <>
-        <div class="bp-guide-text"><strong data-testid="guide-title" title={cur.why}>{cur.title}</strong><span class="muted" data-testid="guide-hint">{cur.hint}</span></div>
+        <div class="bp-guide-text"><strong data-testid="guide-title" title={cur.why}>{cur.title}</strong><span class="muted" data-testid="guide-hint">{cur.hint}</span><span class="bp-guide-why"><b>Controls:</b> {cur.why}</span></div>
         <SetupCard onContinue={onSetupNext} onReseed={onReseed} />
       </>}
       {!cur.setup && <div class="bp-guide-card">
         <div class="bp-guide-text">
           <strong data-testid="guide-title" title={cur.why}>{cur.title}{cur.optional ? ' (optional)' : ''}</strong>
           <span class="muted" data-testid="guide-hint">{cur.hint}</span>
+          <span class="bp-guide-why"><b>Controls:</b> {cur.why}</span>
         </div>
         <StepExample step={cur} role={drawingRole && cur.roles.includes(drawingRole) ? drawingRole : todo[0] ?? cur.roles[0]} />
       </div>}

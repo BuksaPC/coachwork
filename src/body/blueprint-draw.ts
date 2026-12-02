@@ -5,7 +5,72 @@
 import type { BlueprintCurve, BlueprintHandle } from '../core/design';
 
 type P2 = [number, number];
-const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
+const r5 = (x: number) => { const n = Math.round(x * 1e5) / 1e5; return Object.is(n, -0) ? 0 : n; };
+
+export type DrawingSnapKind = 'point' | 'anchor' | 'axis' | 'grid' | 'angle' | null;
+export interface DrawingPoint { h: number; v: number }
+export interface DrawingSnapCandidate extends DrawingPoint { kind?: 'point' | 'anchor'; label?: string }
+export interface DrawingSnapOptions {
+  /** Previous point of a segment; required for Shift angle locking. */
+  previous?: DrawingPoint;
+  candidates?: DrawingSnapCandidate[];
+  /** Maximum model-space distance for point / axis / grid snapping. */
+  radius: number;
+  /** Grid pitch in metres; omitted or zero disables the grid. */
+  grid?: number;
+  /** Vertical and horizontal construction axes to snap to. */
+  axes?: { h?: number[]; v?: number[] };
+  angleSnap?: boolean;
+  angleStepDeg?: number;
+}
+export interface DrawingSnapResult { point: DrawingPoint; kind: DrawingSnapKind; label?: string }
+
+/**
+ * CAD-like geometry snap used by both the SVG editor and the 3D viewer. Exact handles / wheel anchors win, then
+ * construction axes, Shift angle lock, and finally the grid. Image-line snapping is view-specific and happens before this.
+ */
+export function snapDrawingPoint(raw: DrawingPoint, o: DrawingSnapOptions): DrawingSnapResult {
+  let best: DrawingSnapCandidate | null = null, bd = o.radius + 1e-12;
+  for (const p of o.candidates ?? []) {
+    const d = Math.hypot(raw.h - p.h, raw.v - p.v);
+    if (d < bd) { bd = d; best = p; }
+  }
+  if (best) return { point: { h: r5(best.h), v: r5(best.v) }, kind: best.kind ?? 'point', label: best.label };
+
+  let ah: number | undefined, av: number | undefined, dh = o.radius + 1e-12, dv = o.radius + 1e-12;
+  for (const h of o.axes?.h ?? []) if (Math.abs(raw.h - h) < dh) { dh = Math.abs(raw.h - h); ah = h; }
+  for (const v of o.axes?.v ?? []) if (Math.abs(raw.v - v) < dv) { dv = Math.abs(raw.v - v); av = v; }
+  if (ah !== undefined || av !== undefined) return { point: { h: r5(ah ?? raw.h), v: r5(av ?? raw.v) }, kind: 'axis', label: ah !== undefined && av !== undefined ? 'axes' : ah !== undefined ? 'centre line' : 'ground / axis' };
+
+  if (o.angleSnap && o.previous) {
+    const dx = raw.h - o.previous.h, dy = raw.v - o.previous.v, len = Math.hypot(dx, dy);
+    if (len > 1e-9) {
+      const step = ((o.angleStepDeg ?? 15) * Math.PI) / 180;
+      const a = Math.round(Math.atan2(dy, dx) / step) * step;
+      return { point: { h: r5(o.previous.h + len * Math.cos(a)), v: r5(o.previous.v + len * Math.sin(a)) }, kind: 'angle', label: `${Math.round((a * 180) / Math.PI)}°` };
+    }
+  }
+
+  if ((o.grid ?? 0) > 0) {
+    const g = o.grid!, p = { h: r5(Math.round(raw.h / g) * g), v: r5(Math.round(raw.v / g) * g) };
+    if (Math.hypot(raw.h - p.h, raw.v - p.v) <= o.radius) return { point: p, kind: 'grid', label: `${Math.round(g * 1000)} mm grid` };
+  }
+  return { point: { h: r5(raw.h), v: r5(raw.v) }, kind: null };
+}
+
+/** Position and the segment leading into it, for the live drawing readout. */
+export function drawingMeasurement(point: DrawingPoint, previous?: DrawingPoint): { hMm: number; vMm: number; lengthMm?: number; angleDeg?: number } {
+  const out: { hMm: number; vMm: number; lengthMm?: number; angleDeg?: number } = { hMm: Math.round(point.h * 1000), vMm: Math.round(point.v * 1000) };
+  if (previous) {
+    const dx = point.h - previous.h, dy = point.v - previous.v;
+    out.lengthMm = Math.round(Math.hypot(dx, dy) * 1000);
+    out.angleDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI * 10) / 10;
+  }
+  return out;
+}
+
+/** Reflection in a blueprint view's centre line, including custom tangent direction. */
+export const mirrorHandles = (pts: BlueprintHandle[]): BlueprintHandle[] => pts.map((p) => ({ ...p, h: r5(-p.h), ...(p.t ? { t: [r5(-p.t[0]), r5(p.t[1])] as P2 } : {}) }));
 
 /** Straight polyline: every handle a corner, so each segment is exactly straight. Two points get a midpoint (lines need 3 handles). */
 export function lineHandles(pts: BlueprintHandle[]): BlueprintHandle[] {

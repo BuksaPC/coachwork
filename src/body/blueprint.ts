@@ -365,21 +365,31 @@ export function moveHandle(c: BlueprintCurve, i: number, h: number, v: number): 
 export function toggleCorner(c: BlueprintCurve, i: number): BlueprintCurve {
   return { ...c, points: c.points.map((p, j) => { if (j !== i) return p; const { corner, t: _t, ...rest } = p; return corner ? rest : { ...rest, corner: true }; }) };
 }
+/** Closed outlines have no privileged first/last handle; open curves keep their endpoints and every curve keeps 3 handles. */
+export function canRemoveHandle(c: BlueprintCurve, i: number): boolean {
+  if (i < 0 || i >= c.points.length || c.points.length <= 3) return false;
+  const d = curveDef(c.id), closed = !!d && (('kind' in d && d.kind === 'loop') || ('closed' in d && !!d.closed));
+  return closed || (i > 0 && i < c.points.length - 1);
+}
 export function removeHandle(c: BlueprintCurve, i: number): BlueprintCurve {
-  return c.points.length <= 3 || i === 0 || i === c.points.length - 1 ? c : { ...c, points: c.points.filter((_, j) => j !== i) };
+  return canRemoveHandle(c, i) ? { ...c, points: c.points.filter((_, j) => j !== i) } : c;
 }
 /** Inserts a handle on the curve nearest to (h, v). */
 export function insertHandle(c: BlueprintCurve, h: number, v: number): BlueprintCurve {
-  const poly = sampleCurve(c.points), per = 14;
-  let best = 0, bd = Infinity;
+  const d = curveDef(c.id), closed = !!d && (('kind' in d && d.kind === 'loop') || ('closed' in d && !!d.closed));
+  const per = 14, source = closed ? [...c.points, { ...c.points[0], corner: true }] : c.points;
+  const poly = sampleCurve(source, per);
+  let best = 0, bd = Infinity, at: P2 = poly[0] ?? [h, v];
   for (let i = 0; i + 1 < poly.length; i++) {
-    const d = segDist([h, v], poly[i], poly[i + 1]);
-    if (d < bd) { bd = d; best = i; }
+    const a = poly[i], b = poly[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-12;
+    const t = Math.min(1, Math.max(0, ((h - a[0]) * dx + (v - a[1]) * dy) / l2));
+    const q: P2 = [a[0] + dx * t, a[1] + dy * t], dd = Math.hypot(h - q[0], v - q[1]);
+    if (dd < bd) { bd = dd; best = i; at = q; }
   }
-  const seg = Math.min(c.points.length - 2, Math.floor(best / per));
-  const near = poly[Math.min(poly.length - 1, best)];
+  const seg = Math.min(c.points.length - (closed ? 1 : 2), Math.floor(best / per));
   const pts = [...c.points];
-  pts.splice(seg + 1, 0, { h: r5(near[0]), v: r5(near[1]) });
+  const straight = c.points.every((p) => p.corner && !p.t);
+  pts.splice(seg + 1, 0, { h: r5(at[0]), v: r5(at[1]), ...(straight ? { corner: true } : {}) });
   return { ...c, points: pts };
 }
 

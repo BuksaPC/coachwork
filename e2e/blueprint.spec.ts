@@ -110,6 +110,11 @@ test('the windscreen is two clicks and Enter, and its Finish button says why it 
   await page.getByTestId('guide-step-glass').click();
   await page.getByTestId('guide-draw-wsSide').click();
   await click(page, -0.9, 0.8);
+  await expect(page.getByTestId('blueprint-draw-status')).toContainText('1 point');
+  // Drawing-local undo removes the draft point, rather than undoing an unrelated design change.
+  await page.keyboard.press('Control+z');
+  await expect(page.getByTestId('blueprint-draw-status')).toContainText('0 points');
+  await click(page, -0.9, 0.8);
   await expect(page.getByTestId('blueprint-draw-finish')).toBeDisabled();
   await expect(page.getByTestId('blueprint-draw-finish')).toHaveAttribute('title', /at least 2 points/);
   await click(page, -0.3, 1.2);
