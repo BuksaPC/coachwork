@@ -431,10 +431,13 @@ export function analysePerformance(v: VehicleInput): Performance {
 export function brakeState(v: VehicleInput, speed: number) {
   const L = v.wheelbase;
   const d = downforce(v, speed);
-  const rWheel = (v.front.tyreRadius + v.rear.tyreRadius) / 2;
-  const cmd = v.brakeTorqueTotal / rWheel; // total brake force the hardware can apply
   const eta = v.abs ? 0.95 : 0.85;
   const bias = clamp(v.brakeBias, 0.05, 0.95);
+  // The chassis setting and the BeamNG export split *torque*, not road force. Using one
+  // average wheel radius made staggered tyres produce the wrong balance and stopping force.
+  const cmdF = (v.brakeTorqueTotal * bias) / v.front.tyreRadius;
+  const cmdR = (v.brakeTorqueTotal * (1 - bias)) / v.rear.tyreRadius;
+  const cmd = cmdF + cmdR;
   const drag = 0.5 * v.airDensity * v.cdA * speed * speed + v.rollingResistance * v.massKg * G;
   let a = 8;
   let fb = cmd;
@@ -446,24 +449,51 @@ export function brakeState(v: VehicleInput, speed: number) {
     const wr = (1 - v.frontFrac) * v.massKg * G + d.r - dyn;
     const capF = eta * 2 * tyrePeak(v.front, Math.max(0, wf) / 2);
     const capR = eta * 2 * tyrePeak(v.rear, Math.max(0, wr) / 2);
-    const lockF = capF / bias,
-      lockR = capR / (1 - bias);
+    const pedalF = capF / Math.max(1e-9, cmdF),
+      pedalR = capR / Math.max(1e-9, cmdR);
     if (v.abs) {
-      const f1 = Math.min(capF, bias * cmd),
-        r1 = Math.min(capR, (1 - bias) * cmd);
+      const f1 = Math.min(capF, cmdF),
+        r1 = Math.min(capR, cmdR);
       fb = f1 + r1;
       ff = f1;
     } else {
-      fb = Math.min(cmd, lockF, lockR);
-      ff = bias * fb;
+      const pedal = Math.min(1, pedalF, pedalR);
+      fb = pedal * cmd;
+      ff = pedal * cmdF;
     }
-    limit = lockF < cmd * 0.995 || lockR < cmd * 0.995 ? (lockF < lockR ? 'front lockup' : 'rear lockup') : 'brake torque';
-    if (Math.abs(lockF - lockR) / Math.max(lockF, lockR) < 0.03 && limit !== 'brake torque') limit = 'balanced';
+    limit = pedalF < 0.995 || pedalR < 0.995 ? (pedalF < pedalR ? 'front lockup' : 'rear lockup') : 'brake torque';
+    if (Math.abs(pedalF - pedalR) / Math.max(pedalF, pedalR) < 0.03 && limit !== 'brake torque') limit = 'balanced';
     const a2 = (fb + drag) / v.massKg;
     if (Math.abs(a2 - a) < 1e-4) break;
     a = (a + a2) / 2;
   }
   return { a: (fb + drag) / v.massKg, limit, frontFraction: fb > 0 ? ff / fb : bias };
+}
+
+/**
+ * Cold low-speed brake setup that reaches both axle grip limits together. `bias` is
+ * front *torque* share (matching the setting/export); different tyre radii therefore
+ * matter. `torque` is the sum of all four wheel torques needed at the tyre limit.
+ */
+export function idealBrakeSetup(v: VehicleInput): { bias: number; torque: number; peakG: number } {
+  const eta = v.abs ? 0.95 : 0.85;
+  let a = G;
+  let capF = 0,
+    capR = 0;
+  for (let i = 0; i < 30; i++) {
+    const dyn = (v.massKg * a * v.cogHeight) / v.wheelbase;
+    const wf = v.frontFrac * v.massKg * G + dyn;
+    const wr = (1 - v.frontFrac) * v.massKg * G - dyn;
+    capF = eta * 2 * tyrePeak(v.front, Math.max(0, wf) / 2);
+    capR = eta * 2 * tyrePeak(v.rear, Math.max(0, wr) / 2);
+    const next = (capF + capR) / v.massKg;
+    if (Math.abs(next - a) < 1e-6) break;
+    a = (a + next) / 2;
+  }
+  const tf = capF * v.front.tyreRadius,
+    tr = capR * v.rear.tyreRadius,
+    torque = tf + tr;
+  return { bias: torque > 0 ? tf / torque : v.brakeBias, torque, peakG: (capF + capR) / v.massKg / G };
 }
 
 export function analyseBraking(v: VehicleInput) {

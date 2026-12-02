@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildCar, createDefaultDesign } from '../src/core/pipeline';
-import { analyse, inputFromCar, simulateLap, TRACKS, brakeFade, specOf } from '../src/analysis';
+import { analyse, inputFromCar, simulateLap, TRACKS, brakeFade, idealBrakeSetup, specOf } from '../src/analysis';
+import { brakeState } from '../src/analysis/model';
 import type { VehicleInput } from '../src/analysis';
 import type { CarDesign } from '../src/core/design';
 import { compoundOf } from '../src/core/tyre-compounds';
@@ -93,6 +94,31 @@ describe('brakes', () => {
     const big = specOf(inputOf('coupe', (d) => void (d.chassis['brakes.discScale'] = 1.6)));
     expect(big.front.clamped).toBe(true);
     expect(big.front.discR).toBeLessThan(big.front.rimR);
+  });
+  it('converts front and rear torque through their own tyre radii', () => {
+    const v = clone(base);
+    v.front.tyreRadius = 0.3;
+    v.rear.tyreRadius = 0.4;
+    v.brakeTorqueTotal = 1000;
+    v.brakeBias = 0.6;
+    v.cdA = 0;
+    v.rollingResistance = 0;
+    // Low torque stays below tyre grip: F = Tf/rf + Tr/rr.
+    expect(brakeState(v, 5).a).toBeCloseTo((600 / 0.3 + 400 / 0.4) / v.massKg, 5);
+  });
+  it('finds a torque bias that reaches both axle limits together, independent of the current bias', () => {
+    const a = idealBrakeSetup(base);
+    const other = clone(base);
+    other.brakeBias = 0.3;
+    const b = idealBrakeSetup(other);
+    expect(a.bias).toBeCloseTo(b.bias, 10);
+    const balanced = clone(base);
+    balanced.brakeBias = a.bias;
+    balanced.brakeTorqueTotal = a.torque * 1.01;
+    expect(brakeState(balanced, 0).limit).toBe('balanced');
+    const reportA = brakeFade(base, 2);
+    const reportB = brakeFade(other, 2);
+    expect(reportA.idealFrontShare).toBeCloseTo(reportB.idealFrontShare, 10);
   });
 });
 

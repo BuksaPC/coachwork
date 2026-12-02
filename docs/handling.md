@@ -57,10 +57,10 @@ inverting the axle force curve with the load-transferred tyre loads (`axleState`
 - **yaw-rate gain** `r / delta = v / (L + K_rad v^2 / g)` with K evaluated at each speed (so downforce shows up);
 - **maximum lateral g**: the largest ay at which both axles still satisfy `Fy_needed <= sum Fy,max` (bisection); the axle with the higher
   demand/supply ratio at that point decides `limitBalance` (front = understeer at the limit, within 2 % = neutral);
-- **g-g estimate**: a friction ellipse from max lateral g, peak launch acceleration and peak braking decel. It is a sketch, not a simulation.
+- **g-g estimate**: a friction ellipse from max lateral g, peak launch acceleration and peak braking decel. It is a sketch, not a simulation; the chart uses equal x/y scale so the balance is not visually distorted.
 
-Not modelled: camber and toe effects on grip, aligning torque, steering compliance, roll steer, tyre temperature, anti-dive/anti-squat,
-Ackermann geometry. Roll-centre height is a per-type constant, as above.
+Not modelled: toe and caster effects on grip, aligning torque, steering compliance, tyre temperature and Ackermann geometry. Static
+camber and kinematic camber in roll do affect grip; anti-dive/squat affect pitch; solved roll-centre height affects roll and load transfer.
 
 ## Ride
 
@@ -79,9 +79,11 @@ flat-ride ratio = rear / front frequency (aim 1.1 to 1.3). The fast-damping spli
   dead time (manual 0.30 s, automatic 0.25, sequential 0.08, DCT 0.06). Gives 0-100, 0-200, quarter mile and trap speed.
 - Top speed: highest speed at which the best gear's force (limited to max rpm) still exceeds resistance; reported as limited by
   power or by gearing.
-- **Braking 100-0**: brake force capacity `T_total / r`, split by the bias. Each axle's grip is `0.95` (ABS) or `0.85` (no ABS) of
+- **Braking 100-0**: the bias splits wheel torque, exactly like the export, then axle forces are `T_front/r_front` and
+  `T_rear/r_rear` (important with staggered tyre radii). Each axle's grip is `0.95` (ABS) or `0.85` (no ABS) of
   `sum Fy,max` at the braking load (static +- `m a h / L` + downforce). With ABS each axle saturates independently; without it the
-  earlier locking axle caps the total. Aero drag helps. Integrated in 0.25 m/s steps; the result says what limits it.
+  earlier locking axle caps the total. The ideal torque bias and torque needed to reach tyre grip are solved at low speed from both
+  dynamic axle loads, independently of the current bias. Aero drag helps. Integrated in 0.25 m/s steps; the result says what limits it.
 - Power-to-weight is peak crank power x efficiency over mass.
 
 ## Aero estimate (`aeroFromFixtures`)
@@ -141,6 +143,16 @@ Exported to BeamNG: arm lengths and angles, upper/lower ratio and roll-centre ta
 
 ### Warnings
 
-Ride frequency outside 0.8-3.5 Hz, damping ratio below 0.2 or above 1.0, rear frequency below 0.8 x front, bump travel under half the static deflection, static deflection above three times droop, roll centre above 0.45 m, anti-dive/squat above 80 %, outside tyre above +3 deg camber at 1 g.
+Ride frequency outside 0.8-3.5 Hz, damping ratio below 0.2 or above 1.0, rear frequency below 0.8 x front, roll centre above 0.45 m,
+anti-dive/squat above 80 %, outside tyre above +3 deg camber at 1 g. The Chassis tab also compares bump travel with the sum of the body's
+wheel gap, wheelhouse depth and ride-height offset, then offers a ride-height/travel fix. Static spring deflection is intentionally not subtracted from
+bump travel: the exporter preloads the spring so the design position is zero travel.
+
+### Chassis tuning helpers
+
+Comfort, Sport and Track set front/rear ride-frequency targets, calculate wheel spring rates with the tyre in series, calculate bump and
+rebound damping from target damping ratios, and match the anti-roll bars to the spring rates. One preset click writes all values in one
+undo step. The steering panel estimates kerb-to-kerb turning diameter from wheelbase, front track and road-wheel lock, and reports
+steering-wheel turns lock-to-lock from ratio x lock.
 
 Drive traction uses the tyre grip times LONG_MU_RATIO (1.18, mu_x/mu_y), and a standing start loses 2-7 % of peak traction to wheelspin (fading out by 43 km/h). 0-100, top speed and the acceleration curve come from simulateDrivetrain on every tab.

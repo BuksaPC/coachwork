@@ -59,7 +59,7 @@ function Sec({ title, children, open }: { title: string; children: preact.Compon
 }
 
 /** Live handling readout shown above the chassis sliders. */
-export function HandlingPanel({ car, omitBrakes, omitFigures }: { car: BuiltLite | null; omitBrakes?: boolean; omitFigures?: boolean }) {
+export function HandlingPanel({ car, omitBrakes, omitFigures, omitPowertrain }: { car: BuiltLite | null; omitBrakes?: boolean; omitFigures?: boolean; omitPowertrain?: boolean }) {
   const a = useAnalysis(car);
   if (!a) return null;
   const finalDrive = 1;
@@ -80,15 +80,11 @@ export function HandlingPanel({ car, omitBrakes, omitFigures }: { car: BuiltLite
       <Sec title="Ride frequency and damping">
         <RideTable a={a} />
       </Sec>
-      <Sec title="Tractive force vs speed">
-        <TractiveChart a={a} />
-      </Sec>
-      <Sec title="Acceleration">
-        <AccelChart a={a} />
-      </Sec>
-      <Sec title="Speed per gear vs rpm">
-        <GearChart gears={a.performance.gearing.map((g) => ({ label: g.label, ratio: g.ratio }))} maxRpm={a.input.maxRpm} idle={a.input.idleRpm} redline={a.input.redlineRpm} tyreRadius={radius} finalDrive={finalDrive} />
-      </Sec>
+      {!omitPowertrain && <>
+        <Sec title="Tractive force vs speed"><TractiveChart a={a} /></Sec>
+        <Sec title="Acceleration"><AccelChart a={a} /></Sec>
+        <Sec title="Speed per gear vs rpm"><GearChart gears={a.performance.gearing.map((g) => ({ label: g.label, ratio: g.ratio }))} maxRpm={a.input.maxRpm} idle={a.input.idleRpm} redline={a.input.redlineRpm} tyreRadius={radius} finalDrive={finalDrive} /></Sec>
+      </>}
       {!omitBrakes && (
         <Sec title="Brakes: torque, balance and fade">
           <BrakePanel input={a.input} />

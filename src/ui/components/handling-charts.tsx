@@ -53,7 +53,8 @@ export function LineChart({
   markers = [],
   regions,
   closed,
-  vline
+  vline,
+  squarePlot
 }: {
   series: Series[];
   xLabel: string;
@@ -69,6 +70,8 @@ export function LineChart({
   closed?: boolean;
   /** A dashed vertical marker at this x (e.g. the travel scrubber). */
   vline?: number;
+  /** Keep one x unit the same visual size as one y unit (used by the g-g envelope). */
+  squarePlot?: boolean;
 }) {
   const pts = series.flatMap((s) => s.points).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
   const xs = pts.map((p) => p.x),
@@ -82,9 +85,12 @@ export function LineChart({
     if (y1 > 0) y1 += pad;
     if (y0 < 0) y0 -= pad;
   }
-  const sx = (x: number) => L + ((x - x0) / (x1 - x0 || 1)) * (W - L - R);
+  const plotWidth = squarePlot ? H - T - B : W - L - R;
+  const plotLeft = squarePlot ? (W - plotWidth) / 2 : L;
+  const plotRight = plotLeft + plotWidth;
+  const sx = (x: number) => plotLeft + ((x - x0) / (x1 - x0 || 1)) * plotWidth;
   const sy = (y: number) => T + (1 - (y - y0) / (y1 - y0 || 1)) * (H - T - B);
-  const d = (p: { x: number; y: number }[]) => p.filter((q) => Number.isFinite(q.y)).map((q, i) => `${i ? 'L' : 'M'}${sx(q.x).toFixed(1)},${sy(q.y).toFixed(1)}`).join(' ') + (closed ? ' Z' : '');
+  const d = (p: { x: number; y: number }[]) => p.filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y)).map((q, i) => `${i ? 'L' : 'M'}${sx(q.x).toFixed(1)},${sy(q.y).toFixed(1)}`).join(' ') + (closed ? ' Z' : '');
   const xt = ticks(x0, x1),
     yt = ticks(y0, y1);
   return (
@@ -92,19 +98,19 @@ export function LineChart({
       <svg class="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={aria} data-testid={testId}>
         {yt.map((v) => (
           <g key={`y${v}`}>
-            <line class="grid" x1={L} x2={W - R} y1={sy(v)} y2={sy(v)} />
-            <text class="tick" x={L - 6} y={sy(v) + 3} text-anchor="end">{fmt(v)}</text>
+            <line class="grid" x1={plotLeft} x2={plotRight} y1={sy(v)} y2={sy(v)} />
+            <text class="tick" x={plotLeft - 6} y={sy(v) + 3} text-anchor="end">{fmt(v)}</text>
           </g>
         ))}
         {xt.map((v) => (
           <text key={`x${v}`} class="tick" x={sx(v)} y={H - B + 14} text-anchor="middle">{fmt(v)}</text>
         ))}
         {vline !== undefined && vline >= x0 && vline <= x1 && <line class="vline" x1={sx(vline)} x2={sx(vline)} y1={T} y2={H - B} />}
-        {zeroLine && y0 < 0 && y1 > 0 && <line class="zero" x1={L} x2={W - R} y1={sy(0)} y2={sy(0)} />}
+        {zeroLine && y0 < 0 && y1 > 0 && <line class="zero" x1={plotLeft} x2={plotRight} y1={sy(0)} y2={sy(0)} />}
         {regions && (
           <>
-            <text class="region" x={L + 8} y={T + 14}>{regions.top}</text>
-            <text class="region" x={L + 8} y={H - B - 16}>{regions.bottom}</text>
+            <text class="region" x={plotLeft + 8} y={T + 14}>{regions.top}</text>
+            <text class="region" x={plotLeft + 8} y={H - B - 16}>{regions.bottom}</text>
           </>
         )}
         {series.map((s, i) => (
@@ -116,7 +122,7 @@ export function LineChart({
             <text class="tick marker-label" x={m.anchor === 'end' ? sx(m.x) - 7 : sx(m.x) + 6} y={sy(m.y) - 6} text-anchor={m.anchor === 'end' ? 'end' : 'start'}>{m.label}</text>
           </g>
         ))}
-        <text class="axis-title" x={(L + W - R) / 2} y={H - 6} text-anchor="middle">{xLabel}</text>
+        <text class="axis-title" x={(plotLeft + plotRight) / 2} y={H - 6} text-anchor="middle">{xLabel}</text>
         <text class="axis-title" transform={`translate(12 ${(T + H - B) / 2}) rotate(-90)`} text-anchor="middle">{yLabel}</text>
       </svg>
       {series.length > 1 && (
@@ -222,6 +228,7 @@ export function GgChart({ a }: { a: Analysis }) {
       yRange={[-m, m]}
       closed
       zeroLine
+      squarePlot
     />
   );
 }
