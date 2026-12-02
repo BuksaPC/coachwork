@@ -191,6 +191,8 @@ export interface DrivelineInputs {
   electric: boolean;
   /** Efficiency of the electric reduction gear (default 0.9 overall). */
   electricEfficiency?: number;
+  /** Dual-motor EV demand sent to the rear motor; undefined for a single drive unit. */
+  electricRearShare?: number;
 }
 
 export const wheelInertia = (tyreRadius: number) => 0.6 * (5 + 48 * tyreRadius) * tyreRadius * tyreRadius;
@@ -208,7 +210,8 @@ export function drivelineFromValues(d: Values, o: DrivelineInputs): DrivelineSpe
       finalDrive: 1,
       engineInertia: o.engineInertia,
       outputInertia: 0.01,
-      wheelInertia: wi
+      wheelInertia: wi,
+      ...(o.electricRearShare !== undefined ? { independentAxles: { rearShare: clamp(o.electricRearShare, 0, 1) } } : {})
     };
   }
   const type = String(d['gearbox.type'] ?? 'manual') as GearboxType;
@@ -259,14 +262,15 @@ export function plainDriveline(v: VehicleInput): DrivelineSpec {
     finalDrive: 1,
     engineInertia: v.electric ? 0.05 : 0.2,
     outputInertia: 0.03,
-    wheelInertia: wheelInertia(v.drive === 'FWD' ? v.front.tyreRadius : v.rear.tyreRadius)
+    wheelInertia: wheelInertia(v.primaryDrive === 'FWD' || (!v.primaryDrive && v.drive === 'FWD') ? v.front.tyreRadius : v.rear.tyreRadius)
   };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Power delivery
 
-const drivenRadius = (v: VehicleInput) => (v.drive === 'FWD' ? v.front.tyreRadius : v.rear.tyreRadius);
+/** Radius turned by the main engine/gearbox branch (not necessarily the overall driven layout on an e-AWD hybrid). */
+const drivenRadius = (v: VehicleInput) => (v.primaryDrive === 'FWD' || (!v.primaryDrive && v.drive === 'FWD') ? v.front.tyreRadius : v.rear.tyreRadius);
 const peakPowerRpm = (v: VehicleInput) => v.torqueCurve.reduce((b, [r, t]) => (t * r > b.p ? { r, p: t * r } : b), { r: v.idleRpm * 2, p: 0 }).r;
 const COUPLING_POINT = 0.85;
 
@@ -304,6 +308,9 @@ export interface PowerState {
   ratio: number;
   /** 0-1: how much of the engine inertia is dragged along with the car (0 while the clutch slips). */
   coupled: number;
+  /** Separate force paths are retained so a through-the-road hybrid is traction-limited at the correct axle. */
+  engineForce?: number;
+  motorForce?: number;
 }
 
 const cut = (rpm: number, ratio: number): PowerState => ({ rpm, force: 0, ratio, coupled: 1 });
@@ -321,9 +328,10 @@ export function powerAt(v: VehicleInput, dl: DrivelineSpec, gear: number, speed:
   const p = engineAt(v, dl, gear, speed);
   const m = v.axleMotor;
   if (!m) return p;
-  const mrpm = (speed / drivenRadius(v)) * m.ratio / RPM2RAD;
-  if (mrpm > m.maxRpm) return p;
-  return { ...p, force: p.force + (interp(m.curve, mrpm) * m.ratio * m.efficiency) / drivenRadius(v) };
+  const mrpm = (speed / m.tyreRadius) * m.ratio / RPM2RAD;
+  if (mrpm > m.maxRpm) return { ...p, engineForce: p.force, motorForce: 0 };
+  const motorForce = (interp(m.curve, mrpm) * m.ratio * m.efficiency) / m.tyreRadius;
+  return { ...p, force: p.force + motorForce, engineForce: p.force, motorForce };
 }
 
 function engineAt(v: VehicleInput, dl: DrivelineSpec, gear: number, speed: number): PowerState {
@@ -376,6 +384,11 @@ export function allocateTraction(v: VehicleInput, dl: DrivelineSpec, demand: num
   const lim = axleLimits(v, ax, speed);
   if (v.drive === 'FWD') return { total: Math.min(demand, lim.front), rear: 0 };
   if (v.drive === 'RWD') return { total: Math.min(demand, lim.rear), rear: 1 };
+  if (dl.independentAxles) {
+    const sr = dl.independentAxles.rearShare;
+    const rear = Math.min(demand * sr, lim.rear), front = Math.min(demand * (1 - sr), lim.front);
+    return { total: rear + front, rear: rear / Math.max(1e-9, rear + front) };
+  }
   const awd = dl.awd ?? { system: 'permanent', rearSplit: 0.6, primary: 'front', coupling: 700, centre: { kind: 'open', preload: 0, power: 0, coast: 0, bias: 1, viscousTorque: 0, activeTorque: 0 } as LockSpec };
   const r = drivenRadius(v);
   const cross = (f: number) => (lockTorque(awd.centre, (f * r) / Math.max(1, dl.finalDrive)) * Math.max(1, dl.finalDrive)) / r;
@@ -405,6 +418,20 @@ export function allocateTraction(v: VehicleInput, dl: DrivelineSpec, demand: num
     front = weakIsRear ? strong : Lw;
   const out = pack(rear, front);
   return out.total > demand ? pack((rear * demand) / out.total, (front * demand) / out.total) : out;
+}
+
+/** Independent engine and e-axle branches cannot trade torque through an imaginary centre differential. */
+function allocatePowerState(v: VehicleInput, dl: DrivelineSpec, st: PowerState, ax: number, speed: number): { total: number; rear: number } {
+  if (!v.axleMotor || !v.primaryDrive || st.engineForce === undefined || st.motorForce === undefined) return allocateTraction(v, dl, st.force, ax, speed);
+  const lim = axleLimits(v, ax, speed);
+  const engineRear = v.primaryDrive === 'RWD';
+  const motorRear = v.axleMotor.axle === 'rear';
+  const scale = st.force / Math.max(1e-9, st.engineForce + st.motorForce);
+  const rearDemand = ((engineRear ? st.engineForce : 0) + (motorRear ? st.motorForce : 0)) * scale;
+  const frontDemand = ((!engineRear ? st.engineForce : 0) + (!motorRear ? st.motorForce : 0)) * scale;
+  const rear = Math.min(rearDemand, lim.rear);
+  const front = Math.min(frontDemand, lim.front);
+  return { total: rear + front, rear: rear / Math.max(1e-9, rear + front) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -451,8 +478,8 @@ export interface DrivetrainResult {
   tractive: { gears: { label: string; points: Point[] }[]; resistance: Point[]; tractionLimit: Point[]; envelope: Point[] };
   /** Wheel torque (Nm, both driven wheels together) of the envelope and the traction limit. */
   wheelTorque: { envelope: Point[]; tractionLimit: Point[] };
-  /** Per gear: speed at redline (km/h), effective-mass factor (rotating inertia) and overall efficiency. */
-  gears: { label: string; ratio: number; vRedline: number; massFactor: number; efficiency: number }[];
+  /** Per gear/range end: redline speed and maximum usable speed (km/h), plus what limits that gear. */
+  gears: { label: string; ratio: number; vRedline: number; vMax: number; limit: 'drag' | 'rev'; massFactor: number; efficiency: number }[];
 }
 
 const GEAR_LABEL = (v: VehicleInput, g: number) => (v.electric ? 'D' : String(g + 1));
@@ -561,7 +588,7 @@ export function simulateDrivetrain(v: VehicleInput, driveline?: DrivelineSpec, o
     if (force > 0) {
       let a = Math.max(0, axEng);
       for (let i = 0; i < 5; i++) {
-        const alloc = allocateTraction(v, dl, force, a, sp);
+        const alloc = allocatePowerState(v, dl, { ...st, force }, a, sp);
         rearShare = alloc.rear;
         // wheelspin overshoot at a standing start: grip delivered sits a little under the peak until the car is rolling
         const spin = LAUNCH_SPIN[dl.type] * Math.max(0, 1 - sp / LAUNCH_SPIN_SPEED);
@@ -605,10 +632,19 @@ export function simulateDrivetrain(v: VehicleInput, driveline?: DrivelineSpec, o
   const vMax = Math.max(30, top.speed * 1.08);
   const gears: DrivetrainResult['tractive']['gears'] = [];
   const table: DrivetrainResult['gears'] = [];
-  const count = cvt ? Math.min(n, 4) : n;
+  const gearLimit = (g: number, ratio: number) => {
+    const red = (v.redlineRpm * RPM2RAD * r) / ratio;
+    let usable = 0;
+    for (let s = 0.5; s <= red + 1e-9; s += 0.25) {
+      if (powerAt(v, dl, g, s).force >= resistance(v, s)) usable = Math.min(s, red);
+      else if (usable > 0) break;
+    }
+    return { red, usable, limit: usable >= red - 0.26 ? 'rev' as const : 'drag' as const };
+  };
   for (let g = 0; g < n; g++) {
     const ratio = v.gearRatios[g];
-    const vRed = (v.redlineRpm * RPM2RAD * r) / ratio;
+    const gl = gearLimit(g, ratio);
+    const vRed = gl.red;
     const vHi = Math.min(vMax, vRed);
     const vLo = g === 0 ? 0.5 : Math.min(vHi * 0.9, (v.idleRpm * 1.05 * RPM2RAD * r) / ratio);
     const pts: Point[] = [];
@@ -616,8 +652,21 @@ export function simulateDrivetrain(v: VehicleInput, driveline?: DrivelineSpec, o
       const s = vLo + ((vHi - vLo) * i) / 24;
       pts.push({ x: s * 3.6, y: powerAt(v, dl, g, s).force });
     }
-    if (!cvt || g < count) gears.push({ label: GEAR_LABEL(v, g), points: pts });
-    table.push({ label: GEAR_LABEL(v, g), ratio, vRedline: vRed * 3.6, massFactor: effectiveMass(v, dl, ratio, 1) / v.massKg, efficiency: dl.gearEff[g] ?? v.driveEfficiency });
+    if (!cvt) gears.push({ label: GEAR_LABEL(v, g), points: pts });
+    if (!cvt) table.push({ label: GEAR_LABEL(v, g), ratio, vRedline: vRed * 3.6, vMax: gl.usable * 3.6, limit: gl.limit, massFactor: effectiveMass(v, dl, ratio, 1) / v.massKg, efficiency: dl.gearEff[g] ?? v.driveEfficiency });
+  }
+  if (cvt) {
+    const pts: Point[] = [];
+    for (let i = 0; i <= 40; i++) {
+      const s = 0.5 + ((vMax - 0.5) * i) / 40;
+      pts.push({ x: s * 3.6, y: powerAt(v, dl, 0, s).force });
+    }
+    gears.push({ label: 'CVT', points: pts });
+    const ends = [Math.max(...v.gearRatios), Math.min(...v.gearRatios)];
+    for (const [i, ratio] of ends.entries()) {
+      const red = (v.redlineRpm * RPM2RAD * r) / ratio;
+      table.push({ label: i === 0 ? 'Low' : 'High', ratio, vRedline: red * 3.6, vMax: top.speed * 3.6, limit: top.limit, massFactor: effectiveMass(v, dl, ratio, 1) / v.massKg, efficiency: dl.gearEff[0] ?? v.driveEfficiency });
+    }
   }
   const res: Point[] = [],
     lim: Point[] = [],
@@ -669,20 +718,76 @@ export function upshiftDrops(ratios: number[], rpm: number): number[] {
 // ---------------------------------------------------------------------------------------------------------------
 // Warnings
 
+/** Typical rated input torque (Nm) of each gearbox family; a heuristic for the capacity warning, not a part spec. */
+export const GEARBOX_RATED_TORQUE: Record<GearboxType, number> = { manual: 700, sequential: 900, dct: 800, automatic: 900, cvt: 400 };
+
 export function drivetrainWarnings(v: VehicleInput, dl: DrivelineSpec, res: DrivetrainResult): string[] {
   const out: string[] = [];
   const peak = Math.max(...v.torqueCurve.map((p) => p[1]));
   const peakTorqueRpm = v.torqueCurve.reduce((b, p) => (p[1] > b[1] ? p : b), v.torqueCurve[0])[0];
   if (dl.clutchCapacity !== undefined && dl.clutchCapacity < peak * 1.05) out.push(`Clutch capacity ${dl.clutchCapacity.toFixed(0)} Nm is below ${(peak * 1.05).toFixed(0)} Nm (1.05 x peak torque): it will slip under full power and the car loses acceleration.`);
+  const rated = (GEARBOX_RATED_TORQUE as Record<string, number>)[dl.type];
+  if (!v.electric && rated && peak > rated) out.push(`Peak input torque ${peak.toFixed(0)} Nm (engine plus crank-mounted hybrid assist) exceeds the typical ${rated} Nm rating of a ${dl.type === 'dct' ? 'DCT' : dl.type} gearbox: expect it to be the weak link; pick a stronger gearbox type.`);
   if (dl.converter && dl.converter.stall < v.idleRpm * 1.5) out.push(`Converter stall speed ${dl.converter.stall} rpm is barely above idle: weak launch.`);
   if (dl.converter && dl.converter.stall > peakTorqueRpm * 1.4) out.push(`Converter stall speed ${dl.converter.stall} rpm is far above the torque peak (${peakTorqueRpm.toFixed(0)} rpm): the engine flares and wastes fuel at launch.`);
-  if (!v.electric && res.topLimit === 'rev') out.push(`Top speed (${(res.topSpeed * 3.6).toFixed(0)} km/h) is rev-limited in the last gear: the engine still has power in hand, so a taller top gear would go faster.`);
+  if (!v.electric && res.topLimit === 'rev' && powerBalancedTopSpeed(v).speed > res.topSpeed * 1.03) out.push(`Top speed (${(res.topSpeed * 3.6).toFixed(0)} km/h) is rev-limited in the last gear: the engine still has power in hand, so a taller top gear would go faster.`);
   if (!v.electric && res.topLimit === 'drag' && res.topRpmFraction < 0.8 && dl.type !== 'cvt') out.push(`Top speed is drag-limited at only ${(res.topRpmFraction * 100).toFixed(0)} % of redline: the top gear is too tall to pull; a shorter one would reach a higher speed.`);
-  const big = res.shifts.find((s) => s.drop > 0.38 * s.rpmBefore && s.rpmBefore > 0);
+  const big = res.shifts.find((s) => s.drop > maxShiftDrop(s.from) * s.rpmBefore && s.rpmBefore > 0);
   if (big) out.push(`Gear ${big.from} to ${big.to} drops ${big.drop.toFixed(0)} rpm (${((big.drop / big.rpmBefore) * 100).toFixed(0)} %): the engine falls out of its power band.`);
   const low = res.shifts.find((s) => s.rpmAfter < peakTorqueRpm * 0.7);
   if (low && !big) out.push(`After the ${low.from} to ${low.to} shift the engine is at ${low.rpmAfter.toFixed(0)} rpm, well below the torque peak (${peakTorqueRpm.toFixed(0)} rpm).`);
   const sorted = [...v.gearRatios].sort((a, b) => b - a);
   if (!v.electric && dl.type !== 'cvt' && sorted.some((x, i) => x !== v.gearRatios[i])) out.push('Gear ratios are not in descending order.');
+  if (!v.electric && dl.type !== 'cvt') {
+    const nearDuplicate = v.gearRatios.findIndex((x, i) => i < v.gearRatios.length - 1 && x / v.gearRatios[i + 1] < 1.04);
+    if (nearDuplicate >= 0) out.push(`Gear ${nearDuplicate + 1} and Gear ${nearDuplicate + 2} overlap (less than a 4 % ratio step): the extra shift adds almost no speed range.`);
+    const firstTrace = res.trace.filter((p) => p.gear === 1 && p.kmh > 2);
+    const limitedShare = firstTrace.filter((p) => p.tractionLimited).length / Math.max(1, firstTrace.length);
+    if (res.gears[0]?.vRedline < 30 && limitedShare > 0.6) out.push(`Gear 1 reaches redline at only ${res.gears[0].vRedline.toFixed(0)} km/h and is traction-limited for most of the run: a taller first gear can avoid an early shift without hurting launch.`);
+  }
+  return out;
+}
+
+/** Largest acceptable rpm drop per shift: 1st to 2nd is normally the biggest step (40-50 % in production gearboxes). */
+const maxShiftDrop = (fromGear: number) => (fromGear === 1 ? 0.5 : 0.38);
+
+export interface DrivetrainFixAction {
+  /** Settings changed together in one undoable edit. */
+  changes: Record<string, number>;
+  label: string;
+}
+
+/** Verified, conservative one-click remedies for warnings that have an unambiguous drivetrain-setting fix. */
+export function drivetrainFixActions(v: VehicleInput, dl: DrivelineSpec, res: DrivetrainResult): DrivetrainFixAction[] {
+  const out: DrivetrainFixAction[] = [];
+  const peak = Math.max(...v.torqueCurve.map((p) => p[1]));
+  if (dl.clutchCapacity !== undefined && dl.clutchCapacity < peak * 1.05) {
+    const cap = Math.ceil((peak * 1.15) / 10) * 10;
+    out.push({ changes: { 'clutch.capacity': cap }, label: `Set Clutch torque capacity to ${cap} Nm` });
+  }
+  if (!v.electric && dl.type !== 'cvt') {
+    const fd = Math.max(1e-9, dl.finalDrive);
+    const box = v.gearRatios.map((x) => x / fd);
+    const sorted = [...box].sort((a, b) => b - a);
+    if (sorted.some((x, i) => Math.abs(x - box[i]) > 1e-9)) {
+      out.push({ changes: Object.fromEntries(sorted.map((x, i) => [`gearbox.gear${i + 1}`, Math.round(x * 100) / 100])), label: `Sort Gear 1-${box.length} ratios descending` });
+    }
+    const gap = res.shifts.find((s) => s.drop > maxShiftDrop(s.from) * s.rpmBefore && s.rpmBefore > 0);
+    const overlap = box.some((x, i) => i < box.length - 1 && x / box[i + 1] < 1.04);
+    if ((gap || overlap) && sorted.every((x, i) => Math.abs(x - box[i]) < 1e-9)) {
+      // gentlest progression that clears both the big-drop and the overlap warnings (falls back to geometric)
+      const ok = (r: number[]) => r.every((x, i) => i === r.length - 1 || (x / r[i + 1] >= 1.04 && 1 - r[i + 1] / x <= maxShiftDrop(i + 1)));
+      const tries = [0.4, 0.25, 0.1, 0].map((pr) => progressiveRatios(box[0], box[box.length - 1], box.length, pr));
+      const spaced = tries.find(ok) ?? tries[tries.length - 1];
+      out.push({ changes: Object.fromEntries(spaced.map((x, i) => [`gearbox.gear${i + 1}`, Math.round(x * 100) / 100])), label: `Auto-space Gear 1-${box.length} ratios` });
+    }
+    const best = powerBalancedTopSpeed(v);
+    if ((res.topLimit === 'rev' && best.speed > res.topSpeed * 1.03) || (res.topLimit === 'drag' && res.topRpmFraction < 0.8)) {
+      const ratio = clamp(gearForSpeed(best.speed * 3.6, best.rpm, drivenRadius(v), fd), 0.2, 8);
+      const id = `gearbox.gear${box.length}`;
+      const rounded = Math.round(ratio * 100) / 100;
+      if (Math.abs(rounded - box[box.length - 1]) >= 0.005) out.push({ changes: { [id]: rounded }, label: `Set Gear ${box.length} to ${rounded.toFixed(2)}:1 for power-balanced top speed` });
+    }
+  }
   return out;
 }

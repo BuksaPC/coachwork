@@ -8,11 +8,12 @@ import { simulateEngine } from '../../engine';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { GearboxTiles, setGearboxType } from '../components/GearboxTiles';
 import { resolveParams } from '../../core/params';
-import { analyseBraking, inputFromCar, simulateDrivetrain, drivetrainWarnings, type CarLike } from '../../analysis';
+import { analyseBraking, inputFromCar, simulateDrivetrain, drivetrainWarnings, drivetrainFixActions, type CarLike } from '../../analysis';
 import { AWD_KINDS, CLUTCH_KINDS, DIFF_KINDS, DRIVE_CHARTS, DiffPanel, DriveCharts, GearTable, GearboxFacts, OptionTiles, RatioHelper, ResultCards, setDrivetrainValue, type DriveChart } from '../components/drivetrain-ui';
 import { ChartPicker } from '../components/ChartPicker';
 import { TestTrackPanel } from '../components/TestTrackPanel';
 import { DeltaReadout, DriveLivePanel, sameSnap, snapOf, type Snap } from '../components/DriveLive';
+import { withValue } from '../state/design-ops';
 
 /** Finds gear ratios among numeric drivetrain params by id/label (ids belong to the beamng module, so match loosely). */
 export function findGears(values: Values): { gears: { label: string; ratio: number }[]; finalDrive: number } {
@@ -36,6 +37,7 @@ export function findGears(values: Values): { gears: { label: string; ratio: numb
 const OPTION_IDS = ['clutch.type', 'clutch.capacity', 'converter.stall', 'converter.torqueRatio', 'converter.lockup', 'gearbox.shiftTime', 'driveline.flywheel'];
 const LAYOUT_IDS = ['drive', 'engine.orientation'];
 const RATIO_IDS = ['gearbox.finalDrive'];
+const CVT_RATIO_IDS = ['gearbox.cvtLow', 'gearbox.cvtHigh', 'gearbox.finalDrive'];
 const DIFF_PARAM = /^(diff\.|awd\.|transfer\.)/;
 
 type Section = 'layout' | 'gearbox' | 'ratios' | 'diffs' | 'track';
@@ -65,6 +67,7 @@ export function DrivetrainTab() {
   const car = useStore(buildStore, (s) => s.car);
   const [section, setSection] = useState<Section>('layout');
   const [graph, setGraph] = useState<Graph>('tractive');
+  const [fixNote, setFixNote] = useState('');
   const variant = design.engines.find(e => e.id === design.activeEngine) ?? design.engines[0];
   // Simulated here (sub-millisecond) so the chart follows the engine settings live, not after the debounced car build.
   const liveSpec = useMemo(() => { try { return simulateEngine(variant.values); } catch { return undefined; } }, [variant.values]);
@@ -105,7 +108,7 @@ export function DrivetrainTab() {
   const drive = sim?.input.drive ?? String(values.drive ?? 'RWD');
   const type = String(values['gearbox.type'] ?? 'manual');
   const optionDefs = drivetrainParamDefs.filter((d) => OPTION_IDS.includes(d.id));
-  const sections: Section[] = electric ? ['ratios', 'track'] : ['layout', 'gearbox', 'ratios', 'diffs', 'track'];
+  const sections: Section[] = electric ? ['ratios', 'diffs', 'track'] : ['layout', 'gearbox', 'ratios', 'diffs', 'track'];
   const current = sections.includes(section) ? section : sections[0];
   const hasGearChart = gears.length > 0 && !!spec && !!radius;
   const graphs: { id: Graph; label: string; title: string }[] = [
@@ -113,6 +116,12 @@ export function DrivetrainTab() {
     ...(hasGearChart ? [{ id: 'gear' as Graph, label: 'Speed per gear', title: electric ? 'Single-speed electric drive: speed against motor speed per gear' : 'Speed against engine speed for each gear' }] : [])
   ];
   const graphId = graphs.some((g) => g.id === graph) ? graph : graphs[0]?.id;
+  const warningFixes = sim ? drivetrainFixActions(sim.input, sim.input.driveline!, sim.result) : [];
+  const applyWarningFix = (label: string, changes: Record<string, number>) => {
+    designStore.update((d) => Object.entries(changes).reduce((out, [id, value]) => withValue(out, { kind: 'drivetrain' }, id, value), d));
+    designStore.endCoalesce();
+    setFixNote(`${label}. Undo restores the previous settings.`);
+  };
   return (
     <div class="stack" data-testid="drivetrain-tab">
       {sim && (
@@ -133,9 +142,15 @@ export function DrivetrainTab() {
             <ResultCards r={sim.result} input={sim.input} braking={sim.braking} />
           </details>
           {sim.warnings.length > 0 && (
-            <ul class="warnings" data-testid="drivetrain-warnings">
-              {sim.warnings.map((w) => <li key={w}>{w}</li>)}
-            </ul>
+            <div class="stack" style={{ gap: '6px' }}>
+              <ul class="warnings" data-testid="drivetrain-warnings">
+                {sim.warnings.map((w) => <li key={w}>{w}</li>)}
+              </ul>
+              {warningFixes.length > 0 && <div class="row-actions wrap" data-testid="drivetrain-warning-fixes">
+                {warningFixes.map((a) => <button key={a.label} type="button" class="btn small" onClick={() => applyWarningFix(a.label, a.changes)}>{a.label}</button>)}
+              </div>}
+              {fixNote && <span class="muted" role="status">{fixNote}</span>}
+            </div>
           )}
         </DriveLivePanel>
       )}
@@ -164,13 +179,22 @@ export function DrivetrainTab() {
       )}
       {current === 'ratios' && (
         <section class="stack" data-section="ratios">
-          {!electric && sim && spec && (
+          {!electric && type !== 'cvt' && sim && spec && (
             <>
               <div class="chart-wrap">
                 <RatioHelper key={`${type}-${values['gearbox.gears']}`} input={sim.input} values={values} redline={spec.redlineRPM} peakPowerRpm={peakPowerRpm} />
               </div>
               <ValuesPanel defs={drivetrainParamDefs.map((d) => (RATIO_IDS.includes(d.id) ? { ...d, group: 'Final drive' } : d))} target={{ kind: 'drivetrain' }} id="drivetrain-ratios" filter={(d) => RATIO_IDS.includes(d.id)} />
             </>
+          )}
+          {!electric && type === 'cvt' && (
+            <>
+              <p class="muted">A CVT continuously varies between its low (launch) and high (cruise) ratios; it has no stepped gears or rpm-drop spacing.</p>
+              <ValuesPanel defs={drivetrainParamDefs.map((d) => (CVT_RATIO_IDS.includes(d.id) ? { ...d, group: 'CVT ratios' } : d))} target={{ kind: 'drivetrain' }} id="drivetrain-cvt-ratios" filter={(d) => CVT_RATIO_IDS.includes(d.id)} />
+            </>
+          )}
+          {electric && (
+            <p class="muted" data-testid="ev-reduction-note">The {electric.reductionRatio.toFixed(2)}:1 single-speed reduction is the <b>Reduction ratio</b> setting in Engine → Motor &amp; Drive. The table uses the live motor speed limit and driven-wheel radius.</p>
           )}
           {sim && spec && (
             <div class="chart-wrap">
@@ -180,17 +204,18 @@ export function DrivetrainTab() {
           )}
         </section>
       )}
-      {current === 'diffs' && !electric && (
+      {current === 'diffs' && (
         <section class="stack" data-section="diffs">
-          {drive === 'AWD' && <OptionTiles label="AWD system" testId="awd-tiles" value={String(values['awd.system'])} kinds={AWD_KINDS} onPick={(id) => setDrivetrainValue('awd.system', id)} />}
-          {(drive === 'AWD' ? (['front', 'rear', ...(values['awd.system'] === 'permanent' ? ['centre'] : [])] as const) : drive === 'FWD' ? (['front'] as const) : (['rear'] as const)).map((w) => (
+          {!electric && drive === 'AWD' && <OptionTiles label="AWD system" testId="awd-tiles" value={String(values['awd.system'])} kinds={AWD_KINDS} onPick={(id) => setDrivetrainValue('awd.system', id)} />}
+          {(drive === 'AWD' ? (['front', 'rear', ...(!electric && values['awd.system'] === 'permanent' ? ['centre'] : [])] as const) : drive === 'FWD' ? (['front'] as const) : (['rear'] as const)).map((w) => (
             <div key={w} class="chart-wrap">
               <h4 class="sub" style={{ marginTop: 0 }}>{w === 'centre' ? 'Centre' : w === 'front' ? 'Front' : 'Rear'} differential</h4>
               <OptionTiles compact label={`${w} differential`} testId={`diff-tiles-${w}`} value={String(values[`diff.${w}.type`])} kinds={DIFF_KINDS} onPick={(id) => setDrivetrainValue(`diff.${w}.type`, id)} />
             </div>
           ))}
           <ValuesPanel defs={drivetrainParamDefs} target={{ kind: 'drivetrain' }} id="drivetrain-diffs" filter={(d) => DIFF_PARAM.test(d.id) && !/\.type$|awd\.system$/.test(d.id)} />
-          {sim && spec && <DiffPanel values={values} input={sim.input} peakTorque={spec.peakTorque.nm} firstBox={sim.input.gearRatios[0] / (sim.input.driveline?.finalDrive ?? 1)} drive={drive} r={sim.result} />}
+          {electric && drive === 'AWD' && <p class="muted">Dual-motor AWD has independent front and rear reducers, so there is no centre differential or transfer case.</p>}
+          {sim && spec && <DiffPanel values={values} input={sim.input} peakTorque={Math.max(...sim.input.torqueCurve.map(([, t]) => t)) / (sim.input.driveline?.independentAxles ? 2 : 1)} firstBox={sim.input.gearRatios[0] / (sim.input.driveline?.finalDrive ?? 1)} drive={drive} r={sim.result} independentAxles={!!sim.input.driveline?.independentAxles} />}
         </section>
       )}
       {current === 'track' && (

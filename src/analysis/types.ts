@@ -46,8 +46,13 @@ export interface VehicleInput {
   airDensity: number;
   rollingResistance: number;
   drive: 'FWD' | 'RWD' | 'AWD';
-  /** Hybrid motor on an axle (front_axle / rear_axle): its own geared force path, added to the combustion force. */
-  axleMotor?: { curve: [number, number][]; maxRpm: number; ratio: number; efficiency: number };
+  /**
+   * Axle used by the main engine/gearbox branch. This differs from `drive` for a through-the-road hybrid: an FWD
+   * engine plus a rear e-axle is AWD overall, while the gearbox still turns the front tyre radius.
+   */
+  primaryDrive?: 'FWD' | 'RWD';
+  /** Hybrid motor on an axle: an independent geared force path, not torque fed through the centre differential. */
+  axleMotor?: { curve: [number, number][]; maxRpm: number; ratio: number; efficiency: number; axle: 'front' | 'rear'; tyreRadius: number };
   /** Crank torque [rpm, Nm]. For electric cars the motor-side curve. */
   torqueCurve: [number, number][];
   idleRpm: number;
@@ -96,6 +101,8 @@ export interface DrivelineSpec {
   wheelInertia: number;
   /** AWD only: how torque is shared between the axles. */
   awd?: { system: 'permanent' | 'ondemand' | 'parttime'; rearSplit: number; primary: 'front' | 'rear'; coupling: number; centre: LockSpec };
+  /** Independent front/rear drive units (dual-motor EV): fixed demand split, with no imaginary centre coupling. */
+  independentAxles?: { rearShare: number };
 }
 
 export interface Point {

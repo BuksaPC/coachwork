@@ -91,7 +91,7 @@ export function ResultCards({ r, input, braking }: { r: DrivetrainResult; input:
     <div class="cards" data-testid="drivetrain-results">
       <Stat k="0-100 km/h" v={f1(r.t0to100)} unit="s" sub={r.t0to60mph ? `0-60 mph ${r.t0to60mph.toFixed(1)} s` : undefined} />
       <Stat k="Quarter mile" v={f1(r.quarterMile?.time)} unit="s" sub={r.quarterMile ? `${r.quarterMile.trapSpeed.toFixed(0)} km/h at the line` : undefined} />
-      <Stat k="Top speed" v={top.toFixed(0)} unit="km/h" sub={`${input.electric ? 'single speed' : `gear ${r.topGear}`}, ${r.topRpm.toFixed(0)} rpm`} />
+      <Stat k="Top speed" v={top.toFixed(0)} unit="km/h" sub={`${input.electric ? 'single speed' : input.driveline?.type === 'cvt' ? 'CVT' : `gear ${r.topGear}`}, ${r.topRpm.toFixed(0)} rpm`} />
       <Stat k="Top speed is" v={r.topLimit === 'rev' ? 'Rev-limited' : 'Drag-limited'} sub={limit} />
       <Stat k="0-200 km/h" v={f1(r.t0to200)} unit="s" sub={r.t0to200 ? undefined : 'not reached'} />
       <Stat k="100-0 km/h" v={braking ? braking.distance.toFixed(1) : 'n/a'} unit="m" sub={`peak accel ${r.peakAccelG.toFixed(2)} g`} />
@@ -122,7 +122,7 @@ export function GearboxFacts({ input, r, values }: { input: VehicleInput; r: Dri
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Radius of the driven wheels (front for FWD, rear otherwise), as the drivetrain simulation uses it. */
-export const drivenTyreRadius = (input: VehicleInput): number => (input.drive === 'FWD' ? input.front.tyreRadius : input.rear.tyreRadius);
+export const drivenTyreRadius = (input: VehicleInput): number => (input.primaryDrive === 'FWD' || (!input.primaryDrive && input.drive === 'FWD') ? input.front.tyreRadius : input.rear.tyreRadius);
 
 type Solve = 'spacing' | 'redline' | 'peak' | 'best';
 
@@ -201,6 +201,7 @@ export function GearTable({ r, input, redline }: { r: DrivetrainResult; input: V
   const box = input.gearRatios;
   const drops = upshiftDrops(box, redline);
   const fd = input.driveline?.finalDrive ?? 1;
+  const cvt = input.driveline?.type === 'cvt';
   const real = (g: number) => r.shifts.find((s) => s.from === g + 1);
   return (
     <div style={{ overflowX: 'auto' }}>
@@ -211,8 +212,9 @@ export function GearTable({ r, input, redline }: { r: DrivetrainResult; input: V
             <th>Ratio</th>
             <th>Overall</th>
             <th>km/h at redline</th>
-            <th>Step</th>
-            <th>rpm drop (redline / run)</th>
+            <th title="Highest speed the gear can still accelerate at (km/h); rev = redline, drag = road load">Usable max km/h</th>
+            {!cvt && <th>Step</th>}
+            {!cvt && <th>rpm drop (redline / run)</th>}
             <th>Eff.</th>
           </tr>
         </thead>
@@ -225,8 +227,9 @@ export function GearTable({ r, input, redline }: { r: DrivetrainResult; input: V
                 <td>{(input.electric ? g.ratio : g.ratio / fd).toFixed(2)}</td>
                 <td>{g.ratio.toFixed(2)}</td>
                 <td>{g.vRedline.toFixed(0)}</td>
-                <td>{i < box.length - 1 ? (box[i] / box[i + 1]).toFixed(2) : ''}</td>
-                <td>{i < box.length - 1 ? `${drops[i].toFixed(0)}${d ? ` / ${d.drop.toFixed(0)}` : ''}` : ''}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{g.vMax.toFixed(0)} ({g.limit === 'rev' ? 'rev' : 'drag'})</td>
+                {!cvt && <td>{i < box.length - 1 ? (box[i] / box[i + 1]).toFixed(2) : ''}</td>}
+                {!cvt && <td>{i < box.length - 1 ? `${drops[i].toFixed(0)}${d ? ` / ${d.drop.toFixed(0)}` : ''}` : ''}</td>}
                 <td>{(g.efficiency * 100).toFixed(1)} %</td>
               </tr>
             );
@@ -250,7 +253,7 @@ export type DriveChart = (typeof DRIVE_CHARTS)[number]['id'];
 /** One performance graph at a time (picked by the tab): tractive force, wheel torque, speed-time or rpm-time. */
 export function DriveCharts({ r, input, electric, chart }: { r: DrivetrainResult; input: VehicleInput; electric: boolean; chart: DriveChart }) {
   const n = r.tractive.gears.length;
-  const gearSeries: Series[] = r.tractive.gears.map((g, i) => ({ label: electric ? 'Motor' : `Gear ${g.label}`, points: g.points, color: hue(i, n) }));
+  const gearSeries: Series[] = r.tractive.gears.map((g, i) => ({ label: electric ? 'Motor' : input.driveline?.type === 'cvt' ? 'CVT envelope' : `Gear ${g.label}`, points: g.points, color: hue(i, n) }));
   const kN = (p: { x: number; y: number }[]) => p.map((q) => ({ x: q.x, y: q.y / 1000 }));
   // show the run up to 0-200 (or 30 s), not the long crawl to top speed
   const tMax = r.t0to200 ? r.t0to200 * 1.08 : Math.min(30, r.trace[r.trace.length - 1].t);
@@ -282,7 +285,7 @@ export function DriveCharts({ r, input, electric, chart }: { r: DrivetrainResult
             { label: 'Traction limit', points: kN(r.tractive.tractionLimit), color: 'var(--text-dim)', dashed: true }
           ]}
         />
-        <p class="muted">Where a gear line crosses the road load the car cannot accelerate any more in that gear: that crossing is the top speed.</p>
+        <p class="muted">A gear's road-load crossing is that gear's drag limit. Overall top speed is the highest usable point across all gears (or the redline if gearing ends first).</p>
       </div>
     );
   }
@@ -319,8 +322,8 @@ export function DriveCharts({ r, input, electric, chart }: { r: DrivetrainResult
   );
 }
 
-export function DiffPanel({ values, input, peakTorque, firstBox, drive, r }: { values: Values; input: VehicleInput; peakTorque: number; firstBox: number; drive: string; r: DrivetrainResult }) {
-  const where = (drive === 'AWD' ? ['front', 'rear', 'centre'] : drive === 'FWD' ? ['front'] : ['rear']) as ('front' | 'rear' | 'centre')[];
+export function DiffPanel({ values, input, peakTorque, firstBox, drive, r, independentAxles = false }: { values: Values; input: VehicleInput; peakTorque: number; firstBox: number; drive: string; r: DrivetrainResult; independentAxles?: boolean }) {
+  const where = (drive === 'AWD' ? (independentAxles ? ['front', 'rear'] : ['front', 'rear', 'centre']) : drive === 'FWD' ? ['front'] : ['rear']) as ('front' | 'rear' | 'centre')[];
   const awd = String(values['awd.system'] ?? 'permanent');
   const series: Series[] = [];
   const maxIn = Math.max(200, Math.round((peakTorque * firstBox) / 100) * 100);
@@ -371,7 +374,7 @@ export function DiffPanel({ values, input, peakTorque, firstBox, drive, r }: { v
             yRange={[0, 100]}
             series={[{ label: 'Rear axle', points: rearTrace.map((p) => ({ x: p.t, y: p.rear * 100 })) }]}
           />
-          <p class="muted">{awd === 'ondemand' ? 'An on-demand clutch drives one axle until it slips, then sends torque to the other.' : awd === 'parttime' ? 'The locked centre splits by grip.' : 'The centre differential holds its base split until one axle runs out of grip.'}</p>
+          <p class="muted">{independentAxles ? 'Independent front and rear motors each keep their own demand; there is no centre differential transferring torque between them.' : awd === 'ondemand' ? 'An on-demand clutch drives one axle until it slips, then sends torque to the other.' : awd === 'parttime' ? 'The locked centre splits by grip.' : 'The centre differential holds its base split until one axle runs out of grip.'}</p>
         </div>
       )}
     </div>
