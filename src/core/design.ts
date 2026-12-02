@@ -296,6 +296,10 @@ export interface BodyBlueprint {
   live?: boolean;
   /** Style of newly drawn free lines: straight segments between the clicked points (default) or smooth curves through them. Existing lines keep their own corner flags. */
   lineStyle?: 'straight' | 'smooth';
+  /** How the body follows the drawn lines: 'smooth' (default) rounds corners and fairs everything; 'sharp' keeps crisp creases at the corners you drew and flat panels between them. */
+  bodyStyle?: 'smooth' | 'sharp';
+  /** Sharp body: the user's own values of the sliders the sharp style overrides (flat faces, no crowns), put back when the body goes back to Smooth. */
+  sharpSaved?: Record<string, number>;
   /** Sub-cage detail layer (matches small traced detail, can add dents). Off by default: the Blueprint fit gives a clean base body. */
   detail?: boolean;
   /**

@@ -12,7 +12,8 @@ import { gridMetric, regionField } from './mesher';
 import { holeLoops } from './holes';
 import { denseLine } from './panel-lines';
 import { rippleScan } from './blueprint-ripple';
-import { KH, RING, ROW, ringIndex } from './cage';
+import { KH, NS, RING, ROW, ringIndex } from './cage';
+import { drawnCreases, isSharp } from './blueprint-sharp';
 
 export type DefectKind = 'slit' | 'fold' | 'dent' | 'crease' | 'intersection' | 'ripple';
 export interface SurfaceDefect {
@@ -103,7 +104,7 @@ function intersections(g: SurfaceGrid, ref: SurfaceGrid, stride: number, include
 
 /** Fit-offset spike (metres) between neighbouring stations that reads as a pinched station. Templates stay below 0.015. */
 const PINCH_MIN = 0.02;
-export interface DefectOptions { intersections?: boolean; includeVertex?: (i: number, j: number) => boolean; }
+export interface DefectOptions { intersections?: boolean; includeVertex?: (i: number, j: number) => boolean; /** Vertices next to a crease the user drew (Body: Sharp): their turn is intended, so no dent / crease is reported there (folds still are). */ creaseVertex?: (i: number, j: number) => boolean; }
 /** Public grid-level entry for regressions and diagnostic tooling; baseline topology must match. */
 export function inspectSurface(g: SurfaceGrid, ref: SurfaceGrid, isDrawn: (p: Vec3) => boolean = () => false, options: DefectOptions = {}): DefectReport {
   if (g.U !== ref.U || g.V !== ref.V || g.pos.length !== g.U * g.V * 3 || ref.pos.length !== g.pos.length || !g.pos.every(Number.isFinite) || !ref.pos.every(Number.isFinite)) throw new Error('Defect baseline topology mismatch');
@@ -126,7 +127,7 @@ export function inspectSurface(g: SurfaceGrid, ref: SurfaceGrid, isDrawn: (p: Ve
     const n = cross(a, b), rn = cross(ra, rb);
     // Fold checks must never be suppressed by a drawing: even drawn surfaces may intersect.
     if (len(n) > 1e-4 && len(rn) > 1e-4 && angle(n, rn) > 110) add('fold', i, j, angle(n, rn));
-    if (isDrawn(p)) continue;
+    if (isDrawn(p) || options.creaseVertex?.(i, j)) continue;
     // Metric chord sag (rather than unweighted Laplacian on highly nonuniform station spacing).
     for (const [di, dj] of [[1, 0], [0, 1], [2, 0], [0, 2], [4, 0], [0, 4], [8, 0], [0, 8]]) {
       if (i - di < 0 || i + di >= U) continue;
@@ -229,7 +230,7 @@ export function blueprintDefects(design: CarDesign, sb?: ShapeBuild): DefectRepo
     return d.points.some((x) => Math.hypot((d.view === 'side' ? q[0] - x[0] : Math.abs(q[0]) - Math.abs(x[0])), q[1] - x[1]) < 0.012);
   });
   const { layout, includeVertex } = defectMask(design, actual);
-  const report = inspectSurface(actual.grid, baseline.grid, isDrawn, { includeVertex });
+  const report = inspectSurface(actual.grid, baseline.grid, isDrawn, { includeVertex, ...(isSharp(design.body.blueprint) ? { creaseVertex: drawnCreases(actual) } : {}) });
   // Low-amplitude waviness of the lower sides: clustered into a few defects (peak amplitude in mm).
   const lumps: { hit: ReturnType<typeof blueprintRipples>[number]; cells: number }[] = [];
   for (const hit of (design.body.blueprint?.enabled ? blueprintRipples(design, actual) : []).sort((a, b) => b.amp - a.amp)) {

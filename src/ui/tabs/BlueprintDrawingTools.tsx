@@ -6,7 +6,7 @@ import type { DrawState } from './BlueprintTab';
 import { blueprintConflicts, resetBlueprintConflicts } from '../../body/blueprint-conflicts';
 import { applyPackagingEngine, packagingClamps, packagingEngineChoices } from '../../body/blueprint-packaging';
 import { designStore } from '../state/app';
-import { fitDesign, lineStyleOf, packageFloors, patchBlueprint } from '../state/blueprint-ops';
+import { bodyStyleOf, fitDesign, lineStyleOf, packageFloors, patchBlueprint, setBodyStyle } from '../state/blueprint-ops';
 import { useStore } from '../state/store';
 import { Hint } from './BlueprintRoles';
 import type { PackageFloor } from '../../body/blueprint';
@@ -16,10 +16,12 @@ export function ToolButtons({ draw, tangents, markers, onTool, setTangents, setM
   const on = (t: 'line' | 'arc') => draw?.stage === 'place' && draw.tool === t && !draw.free;
   const style = useStore(designStore.state, (s) => lineStyleOf(s.design.body.blueprint));
   const smooth = style === 'smooth';
+  const sharp = useStore(designStore.state, (s) => bodyStyleOf(s.design.body.blueprint)) === 'sharp';
   return <>
     <button class={`btn small ${on('line') ? 'on' : ''}`} aria-pressed={on('line')} data-testid={`${testPrefix}tool-line`} title="Straight line (L): click two or more points" onClick={() => onTool('line')}>Straight (L)<Hint id="blueprint.lineTool" /></button>
     <button class={`btn small ${on('arc') ? 'on' : ''}`} aria-pressed={on('arc')} data-testid={`${testPrefix}tool-arc`} title="Arc (A): click start, a point on the arc, end" onClick={() => onTool('arc')}>Arc (A)<Hint id="blueprint.arcTool" /></button>
     <button class={`btn small ${smooth ? 'on' : ''}`} aria-pressed={smooth} data-testid={`${testPrefix}tool-smooth`} title={smooth ? 'New free lines are smoothed through your points. Click for straight segments.' : 'New free lines stay straight between your points. Click to smooth them into curves.'} onClick={() => designStore.update((d) => patchBlueprint(d, { lineStyle: smooth ? 'straight' : 'smooth' }))}>{smooth ? 'Lines: Smooth' : 'Lines: Straight'}</button>
+    <button class={`btn small ${sharp ? 'on' : ''}`} aria-pressed={sharp} data-testid={`${testPrefix}tool-body-style`} title={sharp ? 'Sharp body: crisp creases at the corners you drew, flat panels between them (box-like cars). Click for a smooth, rounded body.' : 'Smooth body: corners are rounded and the surface is faired. Click for crisp creases at your corners and flat panels (box-like cars).'} onClick={() => designStore.update((d) => setBodyStyle(d, sharp ? 'smooth' : 'sharp'))}>{sharp ? 'Body: Sharp' : 'Body: Smooth'}</button>
     <button class={`btn small ${tangents ? 'on' : ''}`} aria-pressed={tangents} data-testid={`${testPrefix}tool-tangents`} title="Tangents (T): show tangent grips on the selected handle" onClick={() => setTangents(!tangents)}>Tangents (T)<Hint id="blueprint.tangent" /></button>
     <button class={`btn small ${markers ? 'on' : ''}`} aria-pressed={markers} data-testid={`${testPrefix}tool-conflicts`} title="Conflict markers (K)" onClick={() => setMarkers(!markers)}>Conflicts (K)<Hint id="blueprint.disagree" /></button>
   </>;

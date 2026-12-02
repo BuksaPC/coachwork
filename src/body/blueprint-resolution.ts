@@ -6,12 +6,14 @@ import { curveDef, sampleCurve, planEnvelope } from './blueprint';
 import { bandFalloff, projectPanelBend } from './blueprint-regularize';
 import { KH, NS, RING, ROW, ST, ringIndex, type Cage } from './cage';
 import type { CreasedGrid } from './subdiv';
+import { applySharpCreases, isSharp } from './blueprint-sharp';
 
 export const MAX_BLUEPRINT_DETAIL = 0.05;
 const detailResidual = (e: number) => Math.abs(e) <= 0.025 ? e
   : Math.sign(e) * (0.025 + 0.025 * Math.tanh((Math.abs(e) - 0.025) / 0.025));
 
 export function blueprintCreases(cage: Cage, bp: BodyBlueprint): void {
+  if (isSharp(bp)) applySharpCreases(cage, bp);
   for (const c of bp.curves) {
     if (c.visible === false || c.points.length < 2) continue;
     const def = curveDef(c.id), row = c.row ?? def?.row;
