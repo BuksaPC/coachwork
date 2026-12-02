@@ -239,7 +239,7 @@ need in-game visual confirmation, as do other generated vehicles.
   - the axle nearest the engine uses the local transaxle path; a named front/rear propshaft is inserted when the
     driven differential is remote. Front-longitudinal RWD therefore has a rear propshaft, while front-transverse
     FWD and rear/mid RWD use a local differential.
-- **Diffs**: open / clutch LSD (preload and ramps as variables) / viscous / locked.
+- **Diffs**: open / clutch LSD (preload and ramps as variables) / viscous / locked. Torsen is mapped to a native LSD using its torque-bias ratio; electronic LSD and torque vectoring use documented fixed-LSD approximations. The same mapping is used by pure-EV reducer differentials.
 - **Gear ratios** are `$gear_N` / `$gear_R` variables (CVT: `$cvt_low`/`$cvt_high`). A gearbox node behind or
   beside the engine carries the transmission mass.
 - **Fuel tank**: a five-node fuel tank under the rear seat, with `$fuel` and the `fuel` engine group. Gasoline and

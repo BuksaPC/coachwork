@@ -5,7 +5,7 @@ import { drivetrainParamDefs } from '../src/beamng';
 import { analyseCar } from '../src/analysis';
 import {
   drivelineFromValues, geometricRatios, progressiveRatios, gearForSpeed, lockTorque, torqueBias, splitMuTraction,
-  simulateDrivetrain, drivetrainWarnings, powerBalancedTopSpeed, lockSpecFromValues
+  simulateDrivetrain, drivetrainWarnings, drivetrainFixActions, powerBalancedTopSpeed, lockSpecFromValues, allocateTraction
 } from '../src/analysis/drivetrain';
 import type { VehicleInput, AxleInput } from '../src/analysis/types';
 
@@ -46,6 +46,14 @@ describe('ratio helpers', () => {
     const b = powerBalancedTopSpeed(v);
     const p = 300 * 7000 * (2 * Math.PI) / 60 * 0.92;
     expect(b.speed * (0.5 * 1.2 * 0.7 * b.speed ** 2 + 0.012 * 1000 * 9.80665)).toBeCloseTo(p, -1);
+  });
+  it('CVT analysis draws one continuous envelope and reports range ends, not eight fake gears', () => {
+    const ratios = Array.from({ length: 8 }, (_, i) => 10 * Math.pow(2 / 10, i / 7));
+    const v = vehicle({ gearRatios: ratios });
+    const r = simulateDrivetrain(v, dl({ 'gearbox.type': 'cvt' }, ratios));
+    expect(r.tractive.gears.map((g) => g.label)).toEqual(['CVT']);
+    expect(r.gears.map((g) => g.label)).toEqual(['Low', 'High']);
+    expect(r.shifts).toEqual([]);
   });
 });
 
@@ -102,6 +110,22 @@ describe('simulation', () => {
     const rwd = simulateDrivetrain(vehicle({ torqueCurve: big, front: axle(1.1), rear: axle(1.1) }), dl({ drive: 'RWD' }));
     const awd = simulateDrivetrain(vehicle({ torqueCurve: big, drive: 'AWD', front: axle(1.1), rear: axle(1.1) }), dl({ drive: 'AWD', 'awd.system': 'permanent' }));
     expect(awd.t0to100!).toBeLessThan(rwd.t0to100!);
+  });
+  it('dual drive units keep their axle demands independent instead of inventing a centre diff', () => {
+    const v = vehicle({ drive: 'AWD', front: axle(0.35), rear: axle(1.2) });
+    const coupled = dl({ drive: 'AWD', 'awd.system': 'parttime' });
+    const independent = { ...coupled, awd: undefined, independentAxles: { rearShare: 0.5 } };
+    const demand = 7000;
+    expect(allocateTraction(v, independent, demand, 2, 5).total).toBeLessThan(allocateTraction(v, coupled, demand, 2, 5).total);
+  });
+  it('reports each gear usable maximum and whether drag or redline stops it', () => {
+    const r = simulateDrivetrain(vehicle(), dl({}));
+    expect(r.gears).toHaveLength(6);
+    for (const g of r.gears) {
+      expect(g.vMax).toBeLessThanOrEqual(g.vRedline + 1);
+      expect(['drag', 'rev']).toContain(g.limit);
+    }
+    expect(r.gears.some((g) => g.limit === 'rev')).toBe(true);
   });
 });
 
@@ -172,5 +196,45 @@ describe('design integration', () => {
     const a = analyseCar(buildCar(d, { quality: 'preview' }));
     expect(a.input.shiftTime).toBeCloseTo(0.08);
     expect(a.input.driveline!.shiftTorque).toBe(1);
+  });
+  it('auto-sizes the clutch from crank-hybrid system torque, not combustion torque alone', () => {
+    const d = createDefaultDesign('coupe');
+    Object.assign(d.engines[0].values, { 'hybrid.kind': 'full', 'hybrid.placement': 'crank', 'hybrid.power': 120, 'hybrid.torque': 320, 'hybrid.strategy': 'assist' });
+    d.drivetrain['gearbox.type'] = 'manual';
+    d.drivetrain['clutch.capacity'] = 0;
+    const input = analyseCar(buildCar(d, { quality: 'preview' })).input;
+    const systemPeak = Math.max(...input.torqueCurve.map(([, t]) => t));
+    expect(input.driveline!.clutchCapacity).toBeCloseTo(systemPeak * 1.3, 6);
+    expect(drivetrainWarnings(input, input.driveline!, simulateDrivetrain(input)).some((w) => /Clutch capacity/.test(w))).toBe(false);
+  });
+  it('offers one-step fixes named after real settings for weak clutches and bad top gearing', () => {
+    const v = vehicle({ torqueCurve: flat(900), gearRatios: [14, 10, 8, 6.5, 5.5, 4.8] });
+    const weak = dl({ 'clutch.capacity': 150 });
+    const fixes = drivetrainFixActions(v, weak, simulateDrivetrain(v, weak));
+    expect(fixes.find((f) => f.changes['clutch.capacity'])?.label).toMatch(/^Set Clutch torque capacity/);
+    expect(fixes.some((f) => Object.keys(f.changes).some((id) => /^gearbox\.gear\d+$/.test(id)))).toBe(true);
+  });
+});
+
+describe('gearbox torque capacity', () => {
+  it('warns when peak input torque exceeds the gearbox family rating', () => {
+    const v = vehicle({ torqueCurve: flat(1200) });
+    const d = dl({});
+    expect(drivetrainWarnings(v, d, simulateDrivetrain(v, d)).some((w) => /rating/.test(w))).toBe(true);
+    const ok = vehicle({ torqueCurve: flat(300) });
+    expect(drivetrainWarnings(ok, d, simulateDrivetrain(ok, d)).some((w) => /rating/.test(w))).toBe(false);
+  });
+});
+
+describe('auto-space fix', () => {
+  it('produces ratios that clear the big-drop warning', () => {
+    const g = [3.6, 2.0, 1.29, 0.97, 0.83, 0.79].map((x) => x * 3.73);
+    const v = vehicle({ gearRatios: g });
+    const d = dl({}, g);
+    const fix = drivetrainFixActions(v, d, simulateDrivetrain(v, d)).find((f) => /Auto-space/.test(f.label));
+    if (fix) {
+      const r = Object.keys(fix.changes).sort().map((k) => fix.changes[k]);
+      for (let i = 0; i < r.length - 1; i++) expect(1 - r[i + 1] / r[i]).toBeLessThanOrEqual(0.381);
+    }
   });
 });

@@ -28,6 +28,9 @@ describe('bugfix regressions', () => {
     });
     const front = inputFromCar(withMotor('front_axle') as never);
     expect(front.drive).toBe('AWD');
+    expect(front.primaryDrive).toBe('RWD');
+    expect(front.axleMotor?.axle).toBe('front');
+    expect(front.axleMotor?.tyreRadius).toBe(front.front.tyreRadius);
     expect(front.axleMotor).toBeTruthy();
     expect(inputFromCar(withMotor('rear_axle') as never).drive).toBe('RWD');
     const plain = inputFromCar(car(() => {}) as never);
@@ -72,6 +75,7 @@ describe('bugfix regressions', () => {
   it('8/9: ratio helper uses the driven radius; helper follows the design', () => {
     expect(drivenTyreRadius(vehicle({ drive: 'FWD', front: axle(0.3), rear: axle(0.36) }))).toBe(0.3);
     expect(drivenTyreRadius(vehicle({ drive: 'RWD', front: axle(0.3), rear: axle(0.36) }))).toBe(0.36);
+    expect(drivenTyreRadius(vehicle({ drive: 'AWD', primaryDrive: 'FWD', front: axle(0.3), rear: axle(0.36) }))).toBe(0.3);
   });
 
   it('11: a rev-limited CVT is reported as rev-limited', () => {

@@ -6,6 +6,7 @@ import { addNode, anchors, type BuildCtx } from './ctx';
 import { FLT_MAX, Part, type Props } from './jbeam';
 import type { DriveType } from './params';
 import type { EngineBuild } from './powertrain';
+import { lockSpecFromValues } from '../analysis/drivetrain';
 
 export function electricDrive(spec: EngineSpec, combustionDrive: DriveType): DriveType {
   return !spec.electric ? combustionDrive : spec.electric.placement === 'both' ? 'AWD' : spec.electric.placement === 'front' ? 'FWD' : 'RWD';
@@ -74,9 +75,16 @@ export function buildElectricEngine(ctx: BuildCtx, variant: EngineVariant, spec:
     };
     // Vanilla differentials carry gearRatio; it is the complete fixed reduction, not an ICE final drive × gear.
     const where = axle === 'F' ? 'front' : 'rear';
-    const type = ctx.drivetrain[`diff.${where}.type`];
-    const props: Props = { diffType: type, gearRatio: '$ev_reduction', friction: 2, defaultVirtualInertia: 0.1, uiName: `${where} Single-Speed Reducer / Differential` };
-    if (type === 'lsd') Object.assign(props, { lsdPreload: ctx.drivetrain[`diff.${where}.preload`], lsdLockCoef: ctx.drivetrain[`diff.${where}.powerLock`], lsdRevLockCoef: ctx.drivetrain[`diff.${where}.coastLock`] });
+    const type = String(ctx.drivetrain[`diff.${where}.type`] ?? 'open');
+    const lock = lockSpecFromValues(ctx.drivetrain, where);
+    // Keep the EV reducer on the same native BeamNG mapping as an ICE differential. BeamNG has no Torsen/e-diff/
+    // torque-vectoring device names, so writing those strings directly produced an invalid diffType.
+    const native = type === 'torsen' || type === 'ediff' || type === 'tvec' ? 'lsd' : type;
+    const props: Props = { diffType: native, gearRatio: '$ev_reduction', friction: 2, defaultVirtualInertia: 0.1, uiName: `${where} Single-Speed Reducer / Differential` };
+    if (type === 'lsd') Object.assign(props, { lsdPreload: lock.preload, lsdLockCoef: lock.power, lsdRevLockCoef: lock.coast });
+    if (type === 'torsen') Object.assign(props, { lsdPreload: 10, lsdLockCoef: (lock.bias - 1) / (lock.bias + 1), lsdRevLockCoef: (lock.bias - 1) / (lock.bias + 1) });
+    if (type === 'ediff') Object.assign(props, { lsdPreload: lock.activeTorque * 0.5, lsdLockCoef: 0.08, lsdRevLockCoef: 0.08 });
+    if (type === 'tvec') Object.assign(props, { lsdPreload: lock.activeTorque * 0.3, lsdLockCoef: 0.35, lsdRevLockCoef: 0.2 });
     if (type === 'viscous') Object.assign(props, { viscousCoef: ctx.drivetrain[`diff.${where}.viscous`], viscousTorque: Number(ctx.drivetrain[`diff.${where}.viscous`]) * 40 });
     if (type === 'locked') props.lockTorque = 10000;
     rows.push(['differential', diff, motor, 1, props]);

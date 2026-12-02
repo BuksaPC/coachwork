@@ -179,6 +179,17 @@ describe('pure electric BeamNG export', () => {
     expect(lintVehicle(b).filter(i => i.level === 'error')).toEqual([]);
   });
 
+  it.each(['torsen', 'ediff', 'tvec'] as const)('maps EV %s differentials to a native BeamNG LSD', (kind) => {
+    const input = evInput({ 'electric.placement': 'rear' });
+    input.design.drivetrain['diff.rear.type'] = kind;
+    input.design.drivetrain['diff.rear.bias'] = 3;
+    input.design.drivetrain['diff.rear.activeTorque'] = 800;
+    const lv = loadVehicle(buildVehicle(input).files, 'default.pc');
+    const diff = lv.devices.find((d) => d.type === 'differential')!;
+    expect(diff.props.diffType).toBe('lsd');
+    expect(Number(diff.props.lsdLockCoef)).toBeGreaterThan(0);
+  });
+
   it('supports mixed combustion/diesel/EV variants regardless of active engine, and engine-part-only swaps', () => {
     for (const active of ['eng_0', 'eng_1', 'eng_2']) {
       const input = mockInput({ engines: [mockEngine(), sim({ 'electric.motorCount': '2' }), mockEngine({ fuel: 'diesel' })] });

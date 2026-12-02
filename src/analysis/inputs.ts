@@ -99,7 +99,8 @@ export function inputFromCar(car: CarLike): VehicleInput {
   };
 
   const driveCfg = dt.drive as DriveType;
-  let drive = electricDrive(spec, driveCfg);
+  const primaryDrive = electricDrive(spec, driveCfg);
+  let drive = primaryDrive;
   const hyb = spec.hybrid;
   // a motor on the axle the combustion drive does NOT power is a separate branch and makes the car all-wheel drive;
   // on a combustion-driven axle it is folded into the crank torque (same rule as the BeamNG export)
@@ -120,12 +121,21 @@ export function inputFromCar(car: CarLike): VehicleInput {
     boxRatios = Array.from({ length: n }, (_, i) => num(dt[`gearbox.gear${i + 1}`], 1));
   }
   const ratios = boxRatios.map((r) => r * (spec.electric ? 1 : fd));
-  const tyreRadius = drive === 'FWD' ? car.wheels.front.radius : car.wheels.rear.radius;
-  const driveline = drivelineFromValues(dt, { boxRatios, engineInertia: spec.inertia, peakTorque: spec.peakTorque.nm, tyreRadius, electric: !!spec.electric });
   // hybrid motor on the crank adds to the torque curve
   let torque = spec.torqueCurve;
   const h = spec.hybrid;
   if (h && !axleHybrid && h.motorTorqueCurve?.length) torque = torque.map(([r, t]) => [r, t + motorTorqueAt(h, r)] as [number, number]);
+  const peakInputTorque = Math.max(...torque.map(([, t]) => t));
+  const tyreRadius = primaryDrive === 'FWD' ? car.wheels.front.radius : car.wheels.rear.radius;
+  // Auto-sized clutches see crank-mounted hybrid assist too. A separate e-axle never passes through this gearbox.
+  const driveline = drivelineFromValues(dt, {
+    boxRatios,
+    engineInertia: spec.inertia,
+    peakTorque: peakInputTorque,
+    tyreRadius,
+    electric: !!spec.electric,
+    electricRearShare: spec.electric?.placement === 'both' ? 0.5 : undefined
+  });
   const peakRpm = spec.peakTorque.rpm;
   const aero = aeroFromFixtures(car);
   const compound = compoundOf(String(d.wheels['tire.compound'] ?? 'standard'));
@@ -146,6 +156,7 @@ export function inputFromCar(car: CarLike): VehicleInput {
     airDensity: AIR_DENSITY,
     rollingResistance: compound.crr,
     drive,
+    ...(!spec.electric && axleHybrid ? { primaryDrive: primaryDrive as 'FWD' | 'RWD' } : {}),
     torqueCurve: torque,
     idleRpm: spec.idleRPM,
     redlineRpm: spec.redlineRPM,
@@ -154,7 +165,14 @@ export function inputFromCar(car: CarLike): VehicleInput {
     driveEfficiency: driveline.gearEff.reduce((a, b) => a + b, 0) / Math.max(1, driveline.gearEff.length),
     shiftTime: driveline.shiftTime,
     driveline,
-    ...(axleHybrid ? { axleMotor: { curve: axleHybrid.assistTorqueCurve ?? axleHybrid.motorTorqueCurve, maxRpm: axleHybrid.motorMaxRpm, ratio: fd, efficiency: 0.92 } } : {}),
+    ...(axleHybrid ? { axleMotor: {
+      curve: axleHybrid.assistTorqueCurve ?? axleHybrid.motorTorqueCurve,
+      maxRpm: axleHybrid.motorMaxRpm,
+      ratio: fd,
+      efficiency: 0.92,
+      axle: axleHybrid.placement === 'front_axle' ? 'front' as const : 'rear' as const,
+      tyreRadius: axleHybrid.placement === 'front_axle' ? car.wheels.front.radius : car.wheels.rear.radius
+    } } : {}),
     electric: !!spec.electric,
     launchRpm: Math.min(spec.redlineRPM * 0.8, Math.max(spec.idleRPM * 1.5, peakRpm * 1.05)),
     brakeBias: eb.bias,
