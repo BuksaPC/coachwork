@@ -15,6 +15,7 @@ import { session, sessionActions, setDraw, useSession } from '../state/blueprint
 import { useStore } from '../state/store';
 import type { SceneController } from './scene';
 import { setupGuides } from '../../body/blueprint-setup';
+import { drawingMeasurement, mirrorHandles, snapDrawingPoint, type DrawingSnapCandidate, type DrawingSnapResult } from '../../body/blueprint-draw';
 
 /** Plane coordinates of a stored handle: the rear view looks along -x, so its handles hold the negated plane value. */
 const planeH = (view: ReferenceView, h: number) => (view === 'rear' ? -h : h);
@@ -24,8 +25,10 @@ export function BlueprintViewerDraw({ scene, host }: { scene: SceneController | 
   const draw = useSession((s) => s.draw);
   const bp = useStore(designStore.state, (s) => s.design.body.blueprint);
   const guideOn = useSession((s) => s.guideOn) === true;
+  const precisionSnap = useSession((s) => s.precisionSnap);
   const sg = useStore(designStore.state, (s) => setupGuides(s.design));
   const [, tick] = useState(0);
+  const [cursor, setCursor] = useState<DrawingSnapResult | null>(null);
   const key = useRef('');
   const wasOrtho = useRef(ui.get().ortho);
 
@@ -80,6 +83,18 @@ export function BlueprintViewerDraw({ scene, host }: { scene: SceneController | 
     const el = host.current;
     if (!el || !scene) return;
     let start: { x: number; y: number } | null = null;
+    const point = (e: PointerEvent): DrawingSnapResult | null => {
+      const v = session.get().view, p = scene.viewPlanePoint(v, e.clientX, e.clientY);
+      if (!p) return null;
+      const raw = { h: p[0], v: p[1] };
+      if (e.altKey || !session.get().precisionSnap) return { point: raw, kind: null };
+      const p12 = scene.viewPlanePoint(v, e.clientX + 12, e.clientY), radius = p12 ? Math.max(0.005, Math.hypot(p12[0] - p[0], p12[1] - p[1])) : 0.05;
+      const d = designStore.design, b = d.body.blueprint, g = setupGuides(d);
+      const candidates: DrawingSnapCandidate[] = (b ? allCurves(b) : []).filter((c) => c.view === v).flatMap((c) => c.points.map((q, i) => ({ h: planeH(v, q.h), v: q.v, kind: 'point' as const, label: `${roleInfo(c.id)?.short ?? c.id} #${i + 1}` })));
+      if (v === 'side') candidates.push({ h: g.wheelF.h, v: g.wheelF.r, kind: 'anchor', label: 'front wheel centre' }, { h: g.wheelR.h, v: g.wheelR.r, kind: 'anchor', label: 'rear wheel centre' });
+      const previous = session.get().draw?.stage === 'place' ? session.get().draw!.pts.at(-1) : undefined;
+      return snapDrawingPoint(raw, { previous, candidates, radius, grid: 0.01, axes: v === 'side' ? { v: [0] } : { h: [0], v: v === 'top' ? [] : [0] }, angleSnap: e.shiftKey });
+    };
     const down = (e: PointerEvent) => {
       const d = session.get().draw;
       if (e.button !== 0 || d?.stage !== 'place') return;
@@ -92,17 +107,21 @@ export function BlueprintViewerDraw({ scene, host }: { scene: SceneController | 
       const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5;
       start = null;
       if (moved) return;
-      const p = scene.viewPlanePoint(session.get().view, e.clientX, e.clientY);
+      const p = point(e);
       if (!p) return;
-      const np = [...d.pts, { h: Math.round(p[0] * 1e5) / 1e5, v: Math.round(p[1] * 1e5) / 1e5 }];
+      const np = [...d.pts, p.point];
       if (d.tool === 'arc' && np.length >= 3) { sessionActions.finishDraw?.(false, np); return; }
       setDraw({ ...d, pts: np });
     };
+    const move = (e: PointerEvent) => { if (session.get().draw?.stage === 'place') setCursor(point(e)); else setCursor(null); };
+    const leave = () => setCursor(null);
     const dbl = () => { if (session.get().draw?.stage === 'place') sessionActions.finishDraw?.(true); };
     el.addEventListener('pointerdown', down, true);
     window.addEventListener('pointerup', up);
+    el.addEventListener('pointermove', move, true);
+    el.addEventListener('pointerleave', leave);
     el.addEventListener('dblclick', dbl);
-    return () => { el.removeEventListener('pointerdown', down, true); window.removeEventListener('pointerup', up); el.removeEventListener('dblclick', dbl); };
+    return () => { el.removeEventListener('pointerdown', down, true); window.removeEventListener('pointerup', up); el.removeEventListener('pointermove', move, true); el.removeEventListener('pointerleave', leave); el.removeEventListener('dblclick', dbl); };
   }, [scene, host]);
 
   if (!scene || !bp) return null;
@@ -116,6 +135,7 @@ export function BlueprintViewerDraw({ scene, host }: { scene: SceneController | 
   const half = (c: BlueprintCurve) => { const def = curveDef(c.id); return !!def && def.view !== 'side' && !('kind' in def && def.kind === 'loop') && !('closed' in def && def.closed); };
   const curves = allCurves(bp).filter((c) => c.view === view && c.visible !== false);
   const role = draw?.role ? roleInfo(draw.role) : undefined;
+  const measure = cursor ? drawingMeasurement(cursor.point, draw?.stage === 'place' ? draw.pts.at(-1) : undefined) : null;
   return (
     <div class="bp-viewer-draw" data-testid="bp-viewer-draw">
       <svg width="100%" height="100%" aria-hidden="true">
@@ -130,13 +150,18 @@ export function BlueprintViewerDraw({ scene, host }: { scene: SceneController | 
           <path d={path(c, false)} fill="none" stroke={roleColor(c.id)} stroke-width="2.4" />
         </g>)}
         {draw?.stage === 'place' && draw.pts.length > 0 && <g>
-          <path d={'M' + draw.pts.map((p) => pt(p.h, p.v)).join('L')} fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="6 4" />
+          {role?.half && <path d={'M' + mirrorHandles(draw.pts).map((p) => pt(p.h, p.v)).join('L')} fill="none" stroke="#fff" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="6 4" />}
+          <path d={'M' + draw.pts.map((p) => pt(p.h, p.v)).join('L') + (role?.closed && draw.pts.length > 2 ? 'Z' : '')} fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="6 4" />
           {draw.pts.map((p, i) => { const [x, y] = pt(p.h, p.v).split(','); return <circle key={i} cx={x} cy={y} r={i === 0 ? 5 : 3.5} fill={i === 0 ? '#ffd000' : '#fff'} stroke="#0b0e12" />; })}
+        </g>}
+        {draw?.stage === 'place' && cursor && <g class="bp-viewer-preview">
+          {draw.pts.length > 0 && <path d={`M${pt(draw.pts[draw.pts.length - 1].h, draw.pts[draw.pts.length - 1].v)}L${pt(cursor.point.h, cursor.point.v)}`} />}
+          {(() => { const [x, y] = pt(cursor.point.h, cursor.point.v).split(','); return <circle cx={x} cy={y} r={cursor.kind ? 7 : 4} data-snap={cursor.kind ?? undefined}><title>{cursor.label ?? cursor.kind ?? ''}</title></circle>; })()}
         </g>}
       </svg>
       <div class="bp-viewer-hint" role="status">
         {draw?.stage === 'place'
-          ? `Drawing ${role ? role.label : 'a line'} in the ${view} view: click on the car to place points; double-click or Enter to finish, Esc cancels.`
+          ? `Drawing ${role ? role.label : 'a line'} in the ${view} view: click to place points; Shift locks 15°, Alt bypasses snap, Ctrl+Z removes a point; Enter finishes, Esc cancels.${role?.half ? ' The other half mirrors automatically.' : ''}${measure ? ` h ${measure.hMm} mm, v ${measure.vMm} mm${measure.lengthMm !== undefined ? `, segment ${measure.lengthMm} mm at ${measure.angleDeg}°` : ''}${cursor?.label ? ` (${cursor.label})` : ''}.` : ''}`
           : `${view[0].toUpperCase()}${view.slice(1)} view. Choose a line to draw (guide step, or Draw line) and click on the car.`}
       </div>
     </div>

@@ -419,8 +419,12 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .bp-editor svg.drawing { cursor: crosshair; }
 .bp-editor svg.drawing .bp-handle, .bp-editor svg.drawing .bp-hit { pointer-events: none; }
 .bp-draft { fill: none; stroke: #fff; stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.bp-draft.mirror { opacity: 0.45; }
 .bp-draft-pt { fill: #fff; stroke: #0b0e12; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .bp-draft-pt.first { fill: #ffe14a; }
+.bp-preview line { stroke: #fff; stroke-width: 1.5; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; opacity: 0.8; }
+.bp-preview circle { fill: rgba(255,255,255,0.12); stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.bp-draw-readout { display: block; margin-top: 3px; color: var(--text, #e8edf4); }
 .bp-swatch { flex: none; vertical-align: middle; }
 .bp-legend { border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
 .bp-legend > summary { cursor: pointer; font-weight: 600; }
@@ -730,6 +734,7 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .bp-step.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
 .bp-guide-card { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
 .bp-guide-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.bp-guide-why { font-size: 11px; color: var(--text-dim, #9aa3b2); }
 .bp-example { flex: none; background: #14181d; border-radius: 6px; border: 1px solid var(--line-strong); }
 .bp-example-body { fill: #2a313b; stroke: #566070; stroke-width: 1; }
 .bp-example-wheel { fill: #14181d; stroke: #566070; stroke-width: 1; }
@@ -745,6 +750,9 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .bp-guide { padding: 8px; gap: 6px; }
 .bp-viewer-draw { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 .bp-viewer-draw svg { position: absolute; inset: 0; }
+.bp-viewer-preview path { fill: none; stroke: #fff; stroke-width: 1.5; stroke-dasharray: 4 4; opacity: 0.85; }
+.bp-viewer-preview circle { fill: rgba(255,255,255,0.15); stroke: #fff; stroke-width: 1.5; }
+.bp-viewer-preview circle[data-snap] { fill: none; stroke: #ff4dd2; stroke-width: 2; }
 .bp-viewer-hint { position: absolute; left: 12px; bottom: 12px; max-width: 70%; padding: 6px 10px; border-radius: 6px; background: rgba(15, 18, 22, 0.85); border: 1px solid var(--accent); font-size: 12px; }
 
 /* bp-setup: Step 0 proportions card and faint guide box */

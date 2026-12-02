@@ -54,9 +54,9 @@ export interface DesignState {
 
 const HISTORY_LIMIT = 200;
 const COALESCE_MS = 1200;
-/** Keys of one pointer gesture (a sculpt stroke, a cage or pillar drag): unique per gesture and ended by endCoalesce on release,
- * so a slow rebuild between two samples (a heavy body, a paused hand) must not split the stroke into two undo steps. */
-const gestureKey = (key: string | undefined) => key !== undefined && /^(sculpt|cage|pillar):/.test(key);
+/** Keys of one pointer / focused-field gesture: unique per gesture and ended by endCoalesce on release or blur,
+ * so a slow rebuild between two samples (a heavy body, a paused hand) must not split the edit into two undo steps. */
+const gestureKey = (key: string | undefined) => key !== undefined && /^(sculpt|cage|pillar):|^bp:(drag|tan|field):/.test(key);
 
 /** True while a mouse button / touch is held anywhere in the page. A slider drag commits under one param key; while the pointer
  * stays down those commits are one gesture even when a heavy rebuild leaves more than COALESCE_MS between two samples. */

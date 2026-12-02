@@ -69,6 +69,17 @@ describe('DesignStore history', () => {
     expect(store.state.get().canUndo).toBe(false);
   });
 
+  it('a blueprint drag or focused numeric edit is one undo step until release / blur', () => {
+    const { store, tick } = setup();
+    const d0 = store.design;
+    for (const w of [2.6, 2.7, 2.8]) { tick(4000); store.commit(wb(store.design, w), 'bp:field:top:2:h'); }
+    store.endCoalesce();
+    store.commit(wb(store.design, 2.9));
+    store.undo(); expect(store.design.body.values['size.wheelbase']).toBeCloseTo(2.8);
+    store.undo(); expect(store.design).toBe(d0);
+    expect(store.state.get().canUndo).toBe(false);
+  });
+
   it('clears redo on a new change and tracks dirty against the saved design', () => {
     const { store } = setup();
     store.commit(wb(store.design, 2.7));
