@@ -21,6 +21,8 @@ import { ChartPicker } from './ChartPicker';
 import { CamberToeChart, DamperChart, PitchChart, RateChart, RollCamberChart, RollCentreChart, TrackChart } from './suspension-charts';
 import { SuspensionSchematic } from './suspension-schematic';
 import { ValuesPanel } from './ValuesPanel';
+import { archBumpClearance, dampingForRatio, springRateForFrequency, TUNE_TARGETS, tuneChassis, type TuneMode } from '../../analysis/chassis-tuning';
+import { G } from '../../analysis/model';
 
 interface Kind { id: SuspensionType; name: string; blurb: string; pro: string; con: string; icon: string }
 
@@ -206,12 +208,51 @@ function AxleSection({ axle, a, hidden, chart, onChart }: { axle: Axle; a: Analy
 
 export function SuspensionSection({ car }: { car: BuiltLite | null }) {
   const a = useLiveAnalysis(car);
+  const design = useStore(designStore.state, (s) => s.design);
   const [axle, setAxle] = useState<Axle>('front');
   const [chart, setChart] = useState<SuspChart>('camber');
   if (!a || !a.input.front.susp || !a.input.rear.susp) return <div class="empty">The suspension section appears once the car has built.</div>;
   const h = a.handling;
+  const apply = (patch: Record<string, number | boolean>) => designStore.update((d) => ({ ...d, chassis: { ...d.chassis, ...patch } }));
+  const tune = (mode: TuneMode) => apply(tuneChassis(a.input, mode));
+  const ch = resolveParams(chassisParamDefs, design.chassis);
+  const fixes: preact.ComponentChildren[] = [];
+  for (const axleName of ['front', 'rear'] as const) {
+    const label = axleName === 'front' ? 'Front' : 'Rear';
+    const input = a.input[axleName];
+    const ride = h.ride[axleName];
+    const load = a.input.massKg * G * (axleName === 'front' ? a.input.frontFrac : 1 - a.input.frontFrac);
+    if (ride.freq < 0.9 || ride.freq > 3) {
+      const target = ride.freq < 0.9 ? 1.15 : 2.2;
+      const rate = Math.min(400, Math.max(5, Math.round(springRateForFrequency(input, load, target))));
+      fixes.push(<li key={`${axleName}-freq`} class="warning"><span class="lvl">fix</span> {label} Ride frequency is {ride.freq.toFixed(2)} Hz.
+        <button class="btn small" onClick={() => apply({ [`${axleName}.springRate`]: rate })}>Set {label} Spring rate (wheel) to {rate} N/mm for {target.toFixed(2)} Hz</button></li>);
+    }
+    if (ride.zetaBump < 0.2 || ride.zetaBump > 0.8 || ride.zetaRebound < 0.25 || ride.zetaRebound > 1) {
+      const bump = Math.min(20000, Math.max(200, Math.round(dampingForRatio(input, load, ride.freq, 0.35) / 50) * 50));
+      const rebound = Math.min(30000, Math.max(200, Math.round(dampingForRatio(input, load, ride.freq, 0.55) / 50) * 50));
+      fixes.push(<li key={`${axleName}-damp`} class="warning"><span class="lvl">fix</span> {label} damping is ζ {ride.zetaBump.toFixed(2)} / {ride.zetaRebound.toFixed(2)}.
+        <button class="btn small" onClick={() => apply({ [`${axleName}.damperBump`]: bump, [`${axleName}.damperRebound`]: rebound })}>Set {label} Bump damping to {bump} and Rebound damping to {rebound} N·s/m</button></li>);
+    }
+    const clearance = archBumpClearance(design, axleName);
+    const travel = input.susp!.travelBump;
+    if (Number.isFinite(clearance) && travel > clearance + 0.002) {
+      const currentRide = Number(ch[`${axleName}.rideHeight`]);
+      const raised = Math.ceil((currentRide + travel - clearance + 0.01) / 0.005) * 0.005;
+      fixes.push(<li key={`${axleName}-arch`} class="warning"><span class="lvl">fix</span> {label} tyre can touch the wheelhouse at full bump: {Math.round(travel * 1000)} mm travel, {Math.round(clearance * 1000)} mm room.
+        {raised <= 0.15
+          ? <button class="btn small" onClick={() => apply({ [`${axleName}.rideHeight`]: raised })}>Set {label} Ride height offset to {Math.round(raised * 1000)} mm</button>
+          : <button class="btn small" onClick={() => apply({ [`${axleName}.travelBump`]: Math.max(0.02, Math.floor(clearance / 0.005) * 0.005) })}>Set {label} Bump travel to {Math.floor(clearance * 1000 / 5) * 5} mm</button>}
+      </li>);
+    }
+  }
   return (
     <div class="susp-section" data-testid="suspension-section">
+      <div class="row-actions wrap" aria-label="Tune suspension for" data-testid="suspension-presets">
+        <span class="muted">Tune for:</span>
+        {(Object.keys(TUNE_TARGETS) as TuneMode[]).map((mode) => <button class="btn" key={mode} onClick={() => tune(mode)} title={`${TUNE_TARGETS[mode].frontHz.toFixed(2)} / ${TUNE_TARGETS[mode].rearHz.toFixed(2)} Hz with matched damping and anti-roll bars`}>{mode[0].toUpperCase() + mode.slice(1)}</button>)}
+      </div>
+      {fixes.length > 0 && <ul class="issues chassis-solutions" data-testid="suspension-fixes">{fixes}</ul>}
       <div class="cards susp-top" data-testid="susp-figures">
         <Stat k="Roll gradient" v={h.rollGradient.toFixed(1)} unit="deg/g" sub={`${Math.round(h.rollStiffShare * 100)} % of roll stiffness at the front`} help={helpTitle('chassis.rollGradient')} />
         <Stat k="Flat-ride ratio" v={h.flatRideRatio.toFixed(2)} sub="rear / front ride frequency, aim 1.1-1.3" />

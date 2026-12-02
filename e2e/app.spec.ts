@@ -367,3 +367,23 @@ test('engine tab: a one-click feasibility fix clears the finding and is one undo
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(feas.locator('li', { hasText: /Head gasket/ })).toBeVisible();
 });
+
+test('chassis tab: tune preset and a one-click fix are single undo steps; steering shows turning circle', async ({ page }) => {
+  await load(page);
+  await page.getByRole('tab', { name: 'Chassis' }).or(page.getByRole('button', { name: 'Chassis' })).first().click();
+  const figures = page.getByTestId('susp-figures');
+  const before = await figures.innerText();
+  await page.getByTestId('suspension-presets').getByRole('button', { name: 'Track' }).click();
+  await expect.poll(() => figures.innerText()).not.toBe(before);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => figures.innerText()).toBe(before);
+  const spring = page.getByLabel('Spring rate (wheel) value').first();
+  await spring.fill('4');
+  await spring.press('Enter');
+  const fix = page.getByTestId('suspension-fixes').getByRole('button').first();
+  await expect(fix).toContainText('Spring rate');
+  await fix.click();
+  await expect(page.getByTestId('suspension-fixes')).toHaveCount(0);
+  await page.getByRole('button', { name: /Steering/ }).first().click();
+  await expect(page.getByTestId('steering-figures')).toContainText('Turning circle');
+});

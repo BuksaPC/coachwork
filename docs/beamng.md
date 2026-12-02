@@ -164,8 +164,9 @@ need in-game visual confirmation, as do other generated vehicles.
   `beamLimitSpring = kBeam·progressive`, `shortBoundRange` at half the bump-stop distance, `longBoundRange` far
   beyond droop so it never acts in extension: a rising rate); `tirePressureDelta` (psi added to the wheel-tab
   pressure, giving `$tirepressure_F/R`). Existing: spring, bump/rebound, bump stop rate, travel, ride height,
-  camber, toe, caster, brake bias/torque/disc size, LSD preload and ramps. Not generated (see docs/handling.md):
-  Ackermann, anti-dive/squat, roll-centre height, wing angle to downforce.
+  camber, toe, caster, brake bias/torque/disc size, LSD preload and ramps. Front anti-dive and rear anti-squat tilt the exported
+  pivot axes; linkage roll-centre targets move the exported mounts and rigid-axle targets move the Panhard link. Not generated
+  (see docs/handling.md): Ackermann, rear anti-lift/front anti-squat force paths, the torsion-beam roll-centre target, or wing angle to downforce.
 
 ### Alignment and steering
 

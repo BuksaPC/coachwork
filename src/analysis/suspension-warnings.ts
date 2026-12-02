@@ -24,12 +24,9 @@ export function suspensionWarningsFor(v: VehicleInput, rollGradientDegPerG: numb
     if (r.zetaBump > 1 || r.zetaRebound > 1) out.push(`${name} suspension: damping ratio ${Math.max(r.zetaBump, r.zetaRebound).toFixed(2)} is above 1.0, the damper is stiffer than critical and the axle will pack down.`);
     const s = a.susp;
     if (s) {
-      const corner = w / 2;
-      const defl = corner / a.springNm;
-      const bumpTravel = s.travelBump;
-      if (bumpTravel > 0 && defl > 2 * bumpTravel) out.push(`${name} suspension: bump travel (${(bumpTravel * 1000).toFixed(0)} mm) is under half the static spring deflection (${(defl * 1000).toFixed(0)} mm), the bump stop takes over almost immediately.`);
-      const droop = s.travelDroop;
-      if (defl > 3 * droop && droop > 0) out.push(`${name} suspension: static spring deflection (${(defl * 1000).toFixed(0)} mm) is more than three times the droop travel (${(droop * 1000).toFixed(0)} mm), the spring will lose its load at full droop.`);
+      // The exporter preloads each spring to the design position. Static F/k is therefore
+      // preload, not used-up bump travel (and a larger F/k does not make a spring unseat at
+      // droop—the previous warnings had both physical relationships backwards).
       if (s.rollCentre > 0.45) out.push(`${name} suspension: roll centre at ${(s.rollCentre * 1000).toFixed(0)} mm is very high, expect jacking forces and abrupt lateral load transfer.`);
       if ((s.antiDive > 0.8 && name === 'Front') || (s.antiSquat > 0.8 && name === 'Rear')) out.push(`${name} suspension: anti-${name === 'Front' ? 'dive' : 'squat'} above 80 % stiffens the ride over bumps (kick-back through the arms).`);
       const rollRad = (rollGradientDegPerG * Math.PI) / 180;

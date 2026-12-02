@@ -666,6 +666,8 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .ch-sections { align-self: stretch; }
 .ch-sections button { white-space: nowrap; }
 .ch-charts > summary, .susp-charts-wrap > summary { cursor: pointer; }
+.chassis-fixes button, .chassis-solutions button { margin-left: 8px; }
+.chassis-solutions li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 @media (max-height: 760px) { .dt-delta-grid { grid-template-columns: repeat(2, 1fr); } }
 .dt-live-graph .chart { max-height: 170px; margin: 0 auto; display: block; }
 .dt-live-graph p.muted { display: none; }

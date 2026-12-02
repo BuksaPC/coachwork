@@ -7,7 +7,7 @@
  * venting coefficient. Analysis only: piston clamp capacity, fade curves, stop-by-stop temperatures.
  */
 import type { TireSpec } from '../core/contracts';
-import { analyseBraking } from './model';
+import { analyseBraking, idealBrakeSetup } from './model';
 import type { VehicleInput } from './types';
 
 export type BrakeKind = 'disc' | 'drum';
@@ -122,6 +122,10 @@ export interface BrakeReport {
   frontShare: number;
   /** Front share that would lock both axles together in a hard stop, and the verdict. */
   idealFrontShare: number;
+  /** Raw editor settings which produce the ideal effective torque split / enough effective torque. */
+  idealControlFrontShare: number;
+  torqueForGrip: number;
+  controlTorqueForGrip: number;
   balance: 'front-biased' | 'rear-biased' | 'balanced';
   capacityFront: number; // Nm per wheel the calipers can clamp
   capacityRear: number;
@@ -173,12 +177,10 @@ export function brakeFade(v: VehicleInput, stops = 10, gap = 25): BrakeReport {
     Tr = AMBIENT + (Tr - AMBIENT) * Math.exp((-tr.cool * DRIVE_COOL * gap) / tr.heatCap / (1 / 0.55));
   }
   const cold = analyseBraking(v);
-  const L = v.wheelbase,
-    a = cold.peakG;
-  const wf = v.frontFrac + (a * v.cogHeight) / L;
+  const idealSetup = idealBrakeSetup(v);
   const torqueFront = total * bias,
     torqueRear = total * (1 - bias);
-  const ideal = Math.min(0.95, Math.max(0.05, wf));
+  const ideal = Math.min(0.95, Math.max(0.05, idealSetup.bias));
   const balance = Math.abs(bias - ideal) < 0.04 ? 'balanced' : bias > ideal ? 'front-biased' : 'rear-biased';
   const warnings: string[] = [];
   const capF = clampCapacity(spec.front),
@@ -187,11 +189,19 @@ export function brakeFade(v: VehicleInput, stops = 10, gap = 25): BrakeReport {
   if (torqueRear / 2 > capR) warnings.push(`Rear brake torque per wheel (${Math.round(torqueRear / 2)} Nm) is above what ${spec.rear.kind === 'drum' ? 'the drum' : `${spec.rear.pistons}-piston calipers`} can clamp (about ${Math.round(capR)} Nm). Analysis only.`);
   if (spec.front.clamped || spec.rear.clamped) warnings.push('Disc size is limited by the rim: the disc cannot be larger than the rim allows.');
   if (spec.front.kind === 'drum') warnings.push('Front drums fade quickly and give little stopping power.');
+  const ff = torqueFactor(spec.front),
+    fr = torqueFactor(spec.rear);
+  // Invert effectiveBrakes so a one-click UI fix can write the actual editor controls.
+  const idealControl = (ideal * fr) / (ff * (1 - ideal) + ideal * fr);
+  const effectiveFactor = idealControl * ff + (1 - idealControl) * fr;
   return {
     torqueFront,
     torqueRear,
     frontShare: bias,
     idealFrontShare: ideal,
+    idealControlFrontShare: idealControl,
+    torqueForGrip: idealSetup.torque,
+    controlTorqueForGrip: idealSetup.torque / effectiveFactor,
     balance,
     capacityFront: capF,
     capacityRear: capR,
