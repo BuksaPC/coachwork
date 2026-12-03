@@ -4,6 +4,7 @@ import { calibrateAxis, calibrationConsistency, dimensionAxis, referenceScales, 
 import { designStore, notify } from '../state/app';
 import { updateReference } from './reference';
 import { helpFor } from '../help-text';
+import { humanizeIdentifier } from '../components/display-labels';
 
 export function MeasurementHint({ id }: { id: string }) {
   return <span class="muted" title={helpFor({ id } as never)?.what}> (i)</span>;
@@ -21,9 +22,11 @@ export function AxisCalibration({ r }: { r: ReferenceImage }) {
   const [kind, setKind] = useState<DimensionKind>(viewDimensions(r.view)[0]);
   const [value, setValue] = useState('');
   const [pts, setPts] = useState<{ x: number; y: number }[]>([]);
-  const axis = dimensionAxis(r.view, kind);
+  const kinds = viewDimensions(r.view);
+  const activeKind = kinds.includes(kind) ? kind : kinds[0];
+  const axis = dimensionAxis(r.view, activeKind);
   const apply = (scale: boolean) => {
-    const obs = { kind, axis, a: pts[0], b: pts[1], metres: +value };
+    const obs = { kind: activeKind, axis, a: pts[0], b: pts[1], metres: +value };
     const patch = pts.length === 2 ? calibrateAxis(r, obs) : null;
     if (!patch) { notify('Set two different points and a positive printed dimension.', 'error'); return; }
     designStore.update((d) => updateReference(d, r.id, scale ? patch : { dimensions: patch.dimensions }));
@@ -31,10 +34,10 @@ export function AxisCalibration({ r }: { r: ReferenceImage }) {
     setPts([]);
   };
   return <div class="ref-calib" data-testid="reference-axis-calibrate">
-    <label>Printed dimension<MeasurementHint id="reference.axisCalibration" /> <select aria-label="Printed dimension" value={kind} onChange={(e) => { setKind(e.currentTarget.value as DimensionKind); setPts([]); }}>
-      {viewDimensions(r.view).map((k) => <option key={k} value={k}>{k}</option>)}
+    <label>Printed dimension<MeasurementHint id="reference.axisCalibration" /> <select aria-label="Printed dimension" value={activeKind} onChange={(e) => { setKind(e.currentTarget.value as DimensionKind); setPts([]); }}>
+      {kinds.map((k) => <option key={k} value={k}>{humanizeIdentifier(k)}</option>)}
     </select></label>
-    <p class="muted">Click two endpoints of the {kind} dimension in the image ({kind === 'wheelbase' || kind === 'length' ? 'front then rear' : kind === 'height' ? 'ground then roof' : 'left then right'}). {pts.length}/2 points.
+    <p class="muted">Click two endpoints of the {activeKind} dimension in the image ({activeKind === 'wheelbase' || activeKind === 'length' ? 'front then rear' : activeKind === 'height' ? 'ground then roof' : 'left then right'}). {pts.length}/2 points.
       Only the {axis === 'x' ? 'horizontal' : 'vertical'} scale and alignment change. Other axis stays fixed.</p>
     <div class="ref-thumb">
       <img src={r.dataUrl} alt={`${r.name}: two dimension endpoints`} draggable={false} onClick={(e) => {

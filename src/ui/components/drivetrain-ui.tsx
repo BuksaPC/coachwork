@@ -158,7 +158,7 @@ export function RatioHelper({ input, values, redline, peakPowerRpm }: { input: V
   const field = (label: string, v: number, onInput: (x: number) => void, step: number, min: number, max: number, id: string, disabled = false) => (
     <label class="rh-field">
       <span>{label}</span>
-      <input type="number" value={Number.isFinite(v) ? Number(v.toFixed(2)) : 0} step={step} min={min} max={max} disabled={disabled} data-testid={id} aria-label={label} onInput={(e) => onInput(parseFloat((e.currentTarget as HTMLInputElement).value) || min)} />
+      <input type="number" value={Number.isFinite(v) ? Number(v.toFixed(2)) : min} step={step} min={min} max={max} disabled={disabled} data-testid={id} aria-label={label} onInput={(e) => { const n=(e.currentTarget as HTMLInputElement).valueAsNumber; if(Number.isFinite(n))onInput(Math.max(min,Math.min(max,n))); }} />
     </label>
   );
   return (

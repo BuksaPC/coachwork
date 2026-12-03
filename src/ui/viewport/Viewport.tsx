@@ -17,6 +17,7 @@ import { PHOTO_DEFAULTS, type PhotoSettings } from './photo';
 import { BlueprintViewerDraw } from './BlueprintViewerDraw';
 import { useSession } from '../state/blueprint-session';
 import { useBlankBuild } from '../state/blueprint-blank';
+import { humanizeIdentifier } from '../components/display-labels';
 
 const VIEWS = [
   ['front34', '3/4'],
@@ -303,7 +304,7 @@ export function Viewport() {
       {st.tab === 'sculpt' && st.sculptMode === 'pillars' && <div class="vp-hint">Drag a pillar handle in the view plane; press X, Y or Z to lock an axis{st.axis ? ` (locked: ${st.axis.toUpperCase()})` : ''}. Right-drag orbits.</div>}
       {st.tab === 'sculpt' && st.sculptMode === 'lines' && <div class="vp-hint">{st.lineEdit.drawing ? 'Click on the body to add line points; Finish drawing or Escape to stop.' : 'Drag a gold line point to reshape the line. Right-drag orbits.'}</div>}
       {st.tab === 'fixtures' && <div class="vp-hint">{st.placeMode ? 'Click the body to place the selected fixture. ' : 'Drag a fixture across the body. '}Parts stay on the body · Gizmo handles slide, rotate or scale · Escape cancels · Right-drag orbits.</div>}
-      {st.tab === 'panels' && st.holePlace && <div class="vp-hint">Click the body to place a {st.holePlace} hole.</div>}
+      {st.tab === 'panels' && st.holePlace && <div class="vp-hint">Click the body to place a {humanizeIdentifier(st.holePlace).toLowerCase()} hole.</div>}
       {st.tab === 'panels' && st.selection?.kind === 'hole' && !st.holePlace && <div class="vp-hint">Drag the highlighted hole outline to move it.</div>}
       </>}
     </div>
@@ -322,16 +323,17 @@ function Toggle({ k, label }: { k: 'wireframe' | 'cage' | 'xray' | 'wheels' | 'g
 function attachInteractions(scene: SceneController): () => void {
   const el = scene.renderer.domElement;
   type Mode = 'select' | 'brush' | 'place' | 'cage-drag' | 'cage-box' | 'pillar-drag' | 'hole-drag' | 'hole-place' | 'morph-select' | 'line-edit';
-  let down: { x: number; y: number; mode: Mode; shift: boolean } | null = null;
+  type Point = { x: number; y: number };
+  type AsyncDrag = { inflight: boolean; cancelled: boolean; released: boolean; ended: boolean; pending: Point | null; requested: Point | null };
+  let down: { x: number; y: number; mode: Mode; shift: boolean; pointerId: number } | null = null;
   let moved = false;
-  let last = { x: 0, y: 0 };
   let lastSample = { x: 0, y: 0 };
   let queue: { x: number; y: number }[] = [];
   let strokeId = 0;
-  let stroke: { key: string; start: { point: Vec3; normal: Vec3 }; inflight: boolean; begun: boolean } | null = null;
-  let cageDrag: { key: string; start: Vec3; indices: number[]; inflight: boolean; begun: boolean } | null = null;
-  let pillarDrag: { key: string; start: Vec3; id: string; inflight: boolean; begun: boolean } | null = null;
-  let holeDrag: { key: string; start: Vec3; id: string; inflight: boolean } | null = null;
+  let stroke: (AsyncDrag & { key: string; kind: import('../../body').BrushKind; start: { point: Vec3; normal: Vec3 }; begun: boolean }) | null = null;
+  let cageDrag: (AsyncDrag & { key: string; start: Vec3; indices: number[]; begun: boolean }) | null = null;
+  let pillarDrag: (AsyncDrag & { key: string; start: Vec3; id: string; begun: boolean }) | null = null;
+  let holeDrag: (AsyncDrag & { key: string; start: Vec3; id: string }) | null = null;
   let strokeBase: ReturnType<typeof designStore.state.get>['design'] | null = null;
   let lastAlt = false;
   let morphSelect: { ids: number[]; hits: Set<number>; path: [number, number][]; tool: 'paint' | 'box' | 'lasso'; coarse: boolean; op: 'replace' | 'add' | 'subtract' } | null = null;
@@ -364,49 +366,87 @@ function attachInteractions(scene: SceneController): () => void {
     layer !== designStore.design.body.sculpt &&
     designStore.update((d) => ({ ...d, body: { ...d.body, sculpt: layer } }), key);
 
+  const samePoint = (a: Point | null, b: Point): boolean => !!a && a.x === b.x && a.y === b.y;
+  const queueLatest = (drag: AsyncDrag, at: Point) => {
+    // If the request already running is for this coordinate, it is already the
+    // latest request. Clear any older queued coordinate rather than applying the
+    // same final position twice.
+    drag.pending = samePoint(drag.requested, at) ? null : at;
+  };
+  const endDrag = (drag: AsyncDrag, clear: () => void) => {
+    if (drag.ended) return;
+    drag.ended = true;
+    clear();
+    designStore.endCoalesce();
+  };
+  const finishStroke = (drag: NonNullable<typeof stroke>) => {
+    if (drag.released && !drag.inflight && !drag.pending && queue.length === 0)
+      endDrag(drag, () => { if (stroke === drag) { stroke = null; strokeBase = null; queue = []; } });
+  };
+  const finishCage = (drag: NonNullable<typeof cageDrag>) => {
+    if (drag.released && !drag.inflight && !drag.pending)
+      endDrag(drag, () => { if (cageDrag === drag) { cageDrag = null; strokeBase = null; } });
+  };
+  const finishPillar = (drag: NonNullable<typeof pillarDrag>) => {
+    if (drag.released && !drag.inflight && !drag.pending)
+      endDrag(drag, () => { if (pillarDrag === drag) { pillarDrag = null; strokeBase = null; } });
+  };
+  const finishHole = (drag: NonNullable<typeof holeDrag>) => {
+    if (drag.released && !drag.inflight && !drag.pending)
+      endDrag(drag, () => { if (holeDrag === drag) holeDrag = null; });
+  };
+
   function runBrush() {
-    if (!stroke || stroke.inflight || !down) return;
+    if (!stroke || stroke.inflight || (!down && !stroke.released)) return;
+    const activeStroke = stroke;
     const b = ui.get().brush;
     let point: Vec3,
       normal: Vec3,
       delta: Vec3 = [0, 0, 0];
-    if (b.kind === 'grab') {
+    let at: Point;
+    if (activeStroke.kind === 'grab') {
+      if (!activeStroke.pending) { finishStroke(activeStroke); return; }
+      at = activeStroke.pending; activeStroke.pending = null; activeStroke.requested = at;
       // drag in the camera's view plane at the depth of the grabbed point
-      const p = scene.dragPoint(last.x, last.y, stroke.start.point);
-      if (!p) return;
-      point = stroke.start.point;
-      normal = stroke.start.normal;
+      const p = scene.dragPoint(at.x, at.y, activeStroke.start.point);
+      if (!p) { finishStroke(activeStroke); return; }
+      point = activeStroke.start.point;
+      normal = activeStroke.start.normal;
       delta = [p[0] - point[0], p[1] - point[1], p[2] - point[2]];
     } else {
       if (builder.busy()) return;
       const q = queue.shift();
-      if (!q) return;
+      if (!q) { finishStroke(activeStroke); return; }
+      at = q; activeStroke.requested = at;
       const hit = scene.pickShell(q.x, q.y);
-      if (!hit) return;
+      if (!hit) { finishStroke(activeStroke); return; }
       point = hit.point;
       normal = hit.normal;
     }
-    const req: BrushStroke = { kind: b.kind, point, normal, delta, radius: b.radius, strength: b.strength, symmetric: b.symmetric, invert: lastAlt ? !b.invert : b.invert };
-    stroke.inflight = true;
-    const begin = !stroke.begun;
-    stroke.begun = true;
+    const req: BrushStroke = { kind: activeStroke.kind, point, normal, delta, radius: b.radius, strength: b.strength, symmetric: b.symmetric, invert: lastAlt ? !b.invert : b.invert };
+    activeStroke.inflight = true;
+    const begin = !activeStroke.begun;
+    activeStroke.begun = true;
     const ds = designStore.state.get();
     if (!strokeBase) strokeBase = ds.design;
-    const key = stroke.key;
+    const key = activeStroke.key;
     service
-      .brush(b.kind === 'grab' ? strokeBase : ds.design, ds.rev, req, begin, b.kind === 'grab')
-      .then(commitLayer(key))
-      .catch((e) => notify(`Sculpt failed: ${e instanceof Error ? e.message : e}`, 'error'))
+      .brush(activeStroke.kind === 'grab' ? strokeBase : ds.design, ds.rev, req, begin, activeStroke.kind === 'grab')
+      .then((layer) => { if (!activeStroke.cancelled) commitLayer(key)(layer); })
+      .catch((e) => { if (!activeStroke.cancelled) notify(`Sculpt failed: ${e instanceof Error ? e.message : e}`, 'error'); })
       .finally(() => {
-        if (stroke) stroke.inflight = false;
+        activeStroke.inflight = false;
+        if (stroke === activeStroke && activeStroke.released) runBrush();
+        finishStroke(activeStroke);
       });
   }
 
   function runCage() {
-    if (!cageDrag || cageDrag.inflight || !down) return;
-    const p = scene.dragPoint(last.x, last.y, cageDrag.start);
-    if (!p) return;
-    let d: Vec3 = [p[0] - cageDrag.start[0], p[1] - cageDrag.start[1], p[2] - cageDrag.start[2]];
+    if (!cageDrag || cageDrag.inflight || (!down && !cageDrag.released) || !cageDrag.pending) return;
+    const activeCage = cageDrag, at = activeCage.pending!; activeCage.pending = null; activeCage.requested = at;
+    const p = scene.dragPoint(at.x, at.y, activeCage.start);
+    if (!p) { finishCage(activeCage); return; }
+    let d: Vec3 = [p[0] - activeCage.start[0], p[1] - activeCage.start[1], p[2] - activeCage.start[2]];
     const axis = ui.get().axis;
     if (axis) {
       const k = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
@@ -417,24 +457,27 @@ function attachInteractions(scene: SceneController): () => void {
     const b = ui.get().brush;
     const ds = designStore.state.get();
     if (!strokeBase) strokeBase = ds.design;
-    const begin = !cageDrag.begun;
-    cageDrag.begun = true;
-    cageDrag.inflight = true;
-    const key = cageDrag.key;
+    const begin = !activeCage.begun;
+    activeCage.begun = true;
+    activeCage.inflight = true;
+    const key = activeCage.key;
     service
-      .cage(strokeBase, ds.rev, cageDrag.indices, d, b.symmetric, b.radius, begin)
-      .then(commitLayer(key))
-      .catch((e) => notify(`Cage edit failed: ${e instanceof Error ? e.message : e}`, 'error'))
+      .cage(strokeBase, ds.rev, activeCage.indices, d, b.symmetric, b.radius, begin)
+      .then((layer) => { if (!activeCage.cancelled) commitLayer(key)(layer); })
+      .catch((e) => { if (!activeCage.cancelled) notify(`Cage edit failed: ${e instanceof Error ? e.message : e}`, 'error'); })
       .finally(() => {
-        if (cageDrag) cageDrag.inflight = false;
+        activeCage.inflight = false;
+        if (cageDrag === activeCage && activeCage.released) runCage();
+        finishCage(activeCage);
       });
   }
 
   function runPillar() {
-    if (!pillarDrag || pillarDrag.inflight || !down) return;
-    const p = scene.dragPoint(last.x, last.y, pillarDrag.start);
-    if (!p) return;
-    let d: Vec3 = [p[0] - pillarDrag.start[0], p[1] - pillarDrag.start[1], p[2] - pillarDrag.start[2]];
+    if (!pillarDrag || pillarDrag.inflight || (!down && !pillarDrag.released) || !pillarDrag.pending) return;
+    const drag = pillarDrag, at = drag.pending!; drag.pending = null; drag.requested = at;
+    const p = scene.dragPoint(at.x, at.y, drag.start);
+    if (!p) { finishPillar(drag); return; }
+    let d: Vec3 = [p[0] - drag.start[0], p[1] - drag.start[1], p[2] - drag.start[2]];
     const axis = ui.get().axis;
     if (axis) {
       const k = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
@@ -442,26 +485,35 @@ function attachInteractions(scene: SceneController): () => void {
     }
     const ds = designStore.state.get();
     if (!strokeBase) strokeBase = ds.design;
-    const begin = !pillarDrag.begun;
-    pillarDrag.begun = true;
-    pillarDrag.inflight = true;
-    const drag = pillarDrag;
+    const begin = !drag.begun;
+    drag.begun = true;
+    drag.inflight = true;
     service.pillar(strokeBase, ds.rev, drag.id, d, ui.get().brush.symmetric, begin)
-      .then((values) => designStore.update((design) => ({ ...design, body: { ...design.body, values } }), drag.key))
-      .catch((e) => notify(`Pillar edit failed: ${e instanceof Error ? e.message : e}`, 'error'))
-      .finally(() => { if (pillarDrag === drag) pillarDrag.inflight = false; });
+      .then((values) => { if (!drag.cancelled) designStore.update((design) => ({ ...design, body: { ...design.body, values } }), drag.key); })
+      .catch((e) => { if (!drag.cancelled) notify(`Pillar edit failed: ${e instanceof Error ? e.message : e}`, 'error'); })
+      .finally(() => {
+        drag.inflight = false;
+        if (pillarDrag === drag && drag.released) runPillar();
+        finishPillar(drag);
+      });
   }
 
-  async function runHoleDrag(x: number, y: number) {
-    if (!holeDrag || holeDrag.inflight) return;
-    const p = scene.dragPoint(x, y, holeDrag.start);
-    if (!p) return;
-    const drag = holeDrag;
+  async function runHoleDrag() {
+    if (!holeDrag || holeDrag.inflight || !holeDrag.pending) return;
+    const drag = holeDrag, at = drag.pending!; drag.pending = null; drag.requested = at;
+    const p = scene.dragPoint(at.x, at.y, drag.start);
+    if (!p) { finishHole(drag); return; }
     drag.inflight = true;
     try {
       const sp = await projectPoint(p);
-      if (sp && holeDrag === drag) designStore.update((d) => withHole(d, drag.id, { center: { u: sp.u, v: sp.v } }), drag.key);
-    } finally { if (holeDrag === drag) drag.inflight = false; }
+      if (sp && !drag.cancelled && holeDrag === drag) designStore.update((d) => withHole(d, drag.id, { center: { u: sp.u, v: sp.v } }), drag.key);
+    } catch (e) {
+      if (!drag.cancelled) notify(`Hole move failed: ${e instanceof Error ? e.message : e}`, 'error');
+    } finally {
+      drag.inflight = false;
+      if (holeDrag === drag && drag.released && drag.pending) void runHoleDrag();
+      finishHole(drag);
+    }
   }
 
   let raf = 0;
@@ -479,6 +531,7 @@ function attachInteractions(scene: SceneController): () => void {
     const s = ui.get();
     const t = e.target as HTMLElement;
     if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || t.isContentEditable) return;
+    if (e.key === 'Escape' && down && !['select', 'line-edit'].includes(down.mode)) { onCancel(); e.preventDefault(); return; }
     if (s.tab === 'sculpt' && s.sculptMode === 'lines' && e.key === 'Escape') {
       scene.lines.cancel(); down = null; scene.controls.enabled = true; ui.patch({ lineEdit: { ...s.lineEdit, drawing: false } });
     }
@@ -499,7 +552,10 @@ function attachInteractions(scene: SceneController): () => void {
 
   const onDown = (e: PointerEvent) => {
     if (scene.photo.active) return;
-    last = lastSample = { x: e.clientX, y: e.clientY };
+    // A released asynchronous edit retains its session until its final request
+    // settles. Do not overwrite that session with a second pointer gesture.
+    if (stroke || cageDrag || pillarDrag || holeDrag) { e.preventDefault(); return; }
+    lastSample = { x: e.clientX, y: e.clientY };
     lastAlt = e.altKey;
     moved = false;
     const s = ui.get();
@@ -515,10 +571,9 @@ function attachInteractions(scene: SceneController): () => void {
       const hit = scene.pickShell(e.clientX, e.clientY);
       if (hit) {
         mode = 'brush';
-        designStore.endCoalesce();
         strokeBase = null;
         queue = [{ x: e.clientX, y: e.clientY }];
-        stroke = { key: `sculpt:${++strokeId}:${Date.now()}`, start: { point: hit.point, normal: hit.normal }, inflight: false, begun: false };
+        stroke = { key: `sculpt:${++strokeId}:${Date.now()}`, kind: s.brush.kind, start: { point: hit.point, normal: hit.normal }, inflight: false, begun: false, cancelled: false, pending: null, requested: null, released: false, ended: false };
       }
     } else if (e.button === 0 && s.tab === 'sculpt' && s.sculptMode === 'cage') {
       const i = scene.pickCagePoint(e.clientX, e.clientY);
@@ -529,18 +584,16 @@ function attachInteractions(scene: SceneController): () => void {
         else if (!sel.includes(i)) sel = [i];
         ui.patch({ cageSel: sel });
         if (sel.length) {
-          designStore.endCoalesce();
           strokeBase = null;
-          cageDrag = { key: `cage:${++strokeId}:${Date.now()}`, start: scene.cagePoint(i)!, indices: sel, inflight: false, begun: false };
+          cageDrag = { key: `cage:${++strokeId}:${Date.now()}`, start: scene.cagePoint(i)!, indices: sel, inflight: false, begun: false, cancelled: false, pending: null, requested: null, released: false, ended: false };
         }
       } else mode = 'cage-box';
     } else if (e.button === 0 && s.tab === 'sculpt' && s.sculptMode === 'pillars') {
       const h = scene.pickPillar(e.clientX, e.clientY);
       if (h) {
         mode = 'pillar-drag';
-        designStore.endCoalesce();
         strokeBase = null;
-        pillarDrag = { key: `pillar:${h.id}:${++strokeId}:${Date.now()}`, start: h.position, id: h.id, inflight: false, begun: false };
+        pillarDrag = { key: `pillar:${h.id}:${++strokeId}:${Date.now()}`, start: h.position, id: h.id, inflight: false, begun: false, cancelled: false, pending: null, requested: null, released: false, ended: false };
       }
     } else if (e.button === 0 && s.tab === 'panels' && s.holePlace) {
       const hit = scene.pickShell(e.clientX, e.clientY);
@@ -550,8 +603,7 @@ function attachInteractions(scene: SceneController): () => void {
       if (h) {
         mode = 'hole-drag';
         ui.patch({ selection: { kind: 'hole', id: h.id } });
-        designStore.endCoalesce();
-        holeDrag = { key: `hole-move:${h.id}:${Date.now()}`, id: h.id, start: h.point, inflight: false };
+        holeDrag = { key: `hole-move:${h.id}:${Date.now()}`, id: h.id, start: h.point, inflight: false, cancelled: false, pending: null, requested: null, released: false, ended: false };
       }
     } else if (e.button === 0 && s.tab === 'fixtures') {
       if (scene.fixtures.handlesPointer() || scene.fixtures.dragging) return;
@@ -570,7 +622,7 @@ function attachInteractions(scene: SceneController): () => void {
         }
       }
     }
-    down = { x: e.clientX, y: e.clientY, mode, shift: e.shiftKey };
+    down = { x: e.clientX, y: e.clientY, mode, shift: e.shiftKey, pointerId: e.pointerId };
     if (mode !== 'select') {
       scene.controls.enabled = false;
       el.setPointerCapture(e.pointerId);
@@ -586,7 +638,7 @@ function attachInteractions(scene: SceneController): () => void {
   }
 
   const onMove = (e: PointerEvent) => {
-    last = { x: e.clientX, y: e.clientY };
+    if (down && e.pointerId !== down.pointerId) return;
     lastAlt = e.altKey;
     const s = ui.get();
     if (s.tab === 'sculpt' && s.sculptMode === 'morph' && s.morph.tool === 'paint') {
@@ -596,8 +648,11 @@ function attachInteractions(scene: SceneController): () => void {
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) moved = true;
     if (down?.mode === 'line-edit') scene.lines.move(e.clientX, e.clientY);
     if (down?.mode === 'place' && moved) scene.fixtures.moveSurface(e.clientX, e.clientY, e.altKey);
-    if (down?.mode === 'hole-drag') void runHoleDrag(e.clientX, e.clientY);
+    if (down?.mode === 'hole-drag' && holeDrag) { queueLatest(holeDrag, { x: e.clientX, y: e.clientY }); void runHoleDrag(); }
+    if (down?.mode === 'cage-drag' && cageDrag) queueLatest(cageDrag, { x: e.clientX, y: e.clientY });
+    if (down?.mode === 'pillar-drag' && pillarDrag) queueLatest(pillarDrag, { x: e.clientX, y: e.clientY });
     if (down?.mode === 'brush' && stroke) {
+      if (stroke.kind === 'grab') queueLatest(stroke, { x: e.clientX, y: e.clientY });
       // sample along the pointer path (including coalesced events) so fast strokes stay continuous
       const evs = e.getCoalescedEvents?.() ?? [];
       for (const ev of evs.length ? evs : [e]) {
@@ -641,6 +696,7 @@ function attachInteractions(scene: SceneController): () => void {
 
   const onUp = (e: PointerEvent) => {
     const d = down;
+    if (!d || e.pointerId !== d.pointerId) return;
     if (d?.mode === 'line-edit') scene.lines.up();
     if (d?.mode === 'place') {
       if (moved) scene.fixtures.moveSurface(e.clientX, e.clientY, e.altKey);
@@ -661,19 +717,16 @@ function attachInteractions(scene: SceneController): () => void {
     down = null;
     scene.controls.enabled = true;
     rubber.hidden = true;
-    if (stroke || cageDrag || pillarDrag || holeDrag) {
-      runBrush();
-      runCage();
-      runPillar();
-      stroke = null;
-      cageDrag = null;
-      pillarDrag = null;
-      holeDrag = null;
-      strokeBase = null;
-      queue = [];
-      designStore.endCoalesce();
+    const at = { x: e.clientX, y: e.clientY };
+    if (d.mode === 'brush' && stroke) {
+      stroke.released = true;
+      if (stroke.kind === 'grab') queueLatest(stroke, at);
+      else if (!samePoint(stroke.requested, at) && !samePoint(queue.at(-1) ?? null, at)) queue.push(at);
+      runBrush(); finishStroke(stroke);
     }
-    if (!d) return;
+    if (d.mode === 'cage-drag' && cageDrag) { cageDrag.released = true; queueLatest(cageDrag, at); runCage(); finishCage(cageDrag); }
+    if (d.mode === 'pillar-drag' && pillarDrag) { pillarDrag.released = true; queueLatest(pillarDrag, at); runPillar(); finishPillar(pillarDrag); }
+    if (d.mode === 'hole-drag' && holeDrag) { holeDrag.released = true; queueLatest(holeDrag, at); void runHoleDrag(); finishHole(holeDrag); }
     if (d.mode === 'cage-box') {
       const ids = moved ? scene.cagePointsIn(d.x, d.y, e.clientX, e.clientY) : [];
       const cur = ui.get().cageSel;
@@ -682,9 +735,13 @@ function attachInteractions(scene: SceneController): () => void {
       select(scene.pickAny(e.clientX, e.clientY));
     }
   };
-  const onCancel = () => {
+  const onCancel = (event?: PointerEvent) => {
+    if (event && down && event.pointerId !== down.pointerId) return;
     const previous = morphSelect;
+    const active = stroke ?? cageDrag ?? pillarDrag ?? holeDrag;
+    if (active) { active.cancelled = true; active.pending = null; active.released = true; endDrag(active, () => undefined); }
     morphSelect = null; down = null; rubber.hidden = true; lasso.style.display = 'none';
+    stroke = null; cageDrag = null; pillarDrag = null; holeDrag = null; strokeBase = null; queue = [];
     if (previous) ui.patch({ morph: { ...ui.get().morph, ids: previous.coarse === ui.get().morph.coarse ? previous.ids : [] } });
     scene.fixtures.cancelDrag(); scene.morph.cancelDrag(); scene.lines.cancel(); scene.controls.enabled = true;
   };
@@ -694,6 +751,7 @@ function attachInteractions(scene: SceneController): () => void {
     if (s.tab !== 'sculpt' || s.sculptMode !== 'morph') lasso.style.display = 'none';
     if (down?.mode === 'line-edit' && (s.tab !== 'sculpt' || s.sculptMode !== 'lines')) onCancel();
     if (morphSelect && (s.tab !== 'sculpt' || s.sculptMode !== 'morph' || s.morph.tool !== morphSelect.tool || s.morph.coarse !== morphSelect.coarse)) onCancel();
+    if (down && ((down.mode === 'brush' && (s.tab !== 'sculpt' || s.sculptMode !== 'brush')) || (down.mode.startsWith('cage-') && (s.tab !== 'sculpt' || s.sculptMode !== 'cage')) || (down.mode === 'pillar-drag' && (s.tab !== 'sculpt' || s.sculptMode !== 'pillars')) || (down.mode.startsWith('hole-') && s.tab !== 'panels') || (down.mode === 'place' && s.tab !== 'fixtures'))) onCancel();
   });
   const stopDesignWatch = designStore.state.subscribe(() => { if (morphSelect) onCancel(); });
   const onLeave = () => {
@@ -705,13 +763,14 @@ function attachInteractions(scene: SceneController): () => void {
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
   el.addEventListener('pointerleave', onLeave);
-  el.addEventListener('pointercancel', onCancel);
+  window.addEventListener('pointercancel', onCancel);
   return () => {
+    onCancel();
     cancelAnimationFrame(raf);
     rubber.remove();
     lasso.remove();
     stopUiWatch(); stopDesignWatch();
-    el.removeEventListener('pointercancel', onCancel);
+    window.removeEventListener('pointercancel', onCancel);
     el.removeEventListener('pointerdown', onDown);
     el.removeEventListener('contextmenu', noMenu);
     window.removeEventListener('pointermove', onMove);

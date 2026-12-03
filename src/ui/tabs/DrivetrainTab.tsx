@@ -14,6 +14,7 @@ import { ChartPicker } from '../components/ChartPicker';
 import { TestTrackPanel } from '../components/TestTrackPanel';
 import { DeltaReadout, DriveLivePanel, sameSnap, snapOf, type Snap } from '../components/DriveLive';
 import { withValue } from '../state/design-ops';
+import { humanizeIdentifier } from '../components/display-labels';
 
 /** Finds gear ratios among numeric drivetrain params by id/label (ids belong to the beamng module, so match loosely). */
 export function findGears(values: Values): { gears: { label: string; ratio: number }[]; finalDrive: number } {
@@ -57,7 +58,7 @@ function useDebounced<T>(v: T, ms: number): T {
 function changedLabel(a: Record<string, unknown>, b: Record<string, unknown>): string | undefined {
   const ids = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
   if (ids.length === 0) return undefined;
-  const name = (id: string) => drivetrainParamDefs.find((d) => d.id === id)?.label ?? id;
+  const name = (id: string) => drivetrainParamDefs.find((d) => d.id === id)?.label ?? humanizeIdentifier(id);
   return ids.length > 2 ? `${name(ids[0])} and ${ids.length - 1} more` : ids.map(name).join(', ');
 }
 type Graph = DriveChart | 'gear';

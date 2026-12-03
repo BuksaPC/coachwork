@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultDesign } from '../src/core/pipeline';
 import { DesignStore, Store } from '../src/ui/state/store';
 import { addFixture, addHole, duplicateFixture, duplicateHole, newCar, removeFixture, removeHole, setPanelRemoved, validVehicleId, withHole, withValue } from '../src/ui/state/design-ops';
+import { setTab, ui } from '../src/ui/state/app';
 
 function setup() {
   let t = 1000;
@@ -180,5 +181,13 @@ describe('Store', () => {
     off();
     s.set(5);
     expect(n).toBe(1);
+  });
+});
+
+describe('tab tool cleanup', () => {
+  it('ends transient placement, drawing, hover and axis modes on a tab switch', () => {
+    ui.patch({ tab: 'sculpt', placeMode: true, holePlace: 'circle', hoverFixture: 'fixture_1', axis: 'x', referenceAdjust: 'ref_1', lineEdit: { id: 'line_1', drawing: true } });
+    setTab('body');
+    expect(ui.get()).toMatchObject({ tab: 'body', placeMode: false, holePlace: null, hoverFixture: null, axis: null, referenceAdjust: null, lineEdit: { id: 'line_1', drawing: false } });
   });
 });

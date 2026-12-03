@@ -72,7 +72,7 @@ export function ReferencePanel() {
       </div>
       {overBudget(refs) && <p class="ref-warn" role="alert" data-testid="reference-size-warning">References total {(bytes / 1048576).toFixed(1)} MB. Above 4 MB the design file and autosave get slow or may not autosave; shrink the images.</p>}
       <CalibrationWarnings refs={refs} />
-      {refs.length === 0 && <p class="muted">No images yet.</p>}
+      {refs.length === 0 && <div class="empty">No reference images. Add a side, front, rear or top blueprint/photo to trace proportions or align the 3D view.</div>}
       {refs.map((r) => (
         <ReferenceRow key={r.id} r={r} adjusting={adjust === r.id} calibrating={calib === r.id} onCalibrate={() => setCalib(calib === r.id ? null : r.id)} />
       ))}
@@ -95,10 +95,10 @@ function ReferenceRow({ r, adjusting, calibrating, onCalibrate }: { r: Reference
       </div>
       <div class="ref-grid">
         <label>Opacity <input type="range" min={0.05} max={1} step={0.05} value={r.opacity} onInput={(e) => set({ opacity: +(e.target as HTMLInputElement).value }, 'opacity')} onChange={end} /></label>
-        <label>Width (m)<MeasurementHint id="reference.axisScales" /> <input class="numeric mono" type="number" min={0.1} step={0.05} value={+widthM.toFixed(3)} onChange={(e) => { const w = +(e.target as HTMLInputElement).value; if (w > 0) set({ scaleX: w / r.width }); }} /></label>
+        <label>Width (m)<MeasurementHint id="reference.axisScales" /> <input class="numeric mono" type="number" min={0.1} step={0.05} value={+widthM.toFixed(3)} onChange={(e) => { const w = (e.target as HTMLInputElement).valueAsNumber; if (Number.isFinite(w) && w > 0) set({ scaleX: w / r.width }); }} /></label>
         <AxisSizes r={r} />
-        <label>Offset H (cm) <input class="numeric mono" type="number" step={1} value={Math.round(r.offset[0] * 100)} onChange={(e) => set({ offset: [+(e.target as HTMLInputElement).value / 100, r.offset[1]] })} /></label>
-        <label>Offset V (cm) <input class="numeric mono" type="number" step={1} value={Math.round(r.offset[1] * 100)} onChange={(e) => set({ offset: [r.offset[0], +(e.target as HTMLInputElement).value / 100] })} /></label>
+        <label>Offset H (cm) <input class="numeric mono" type="number" step={1} value={Math.round(r.offset[0] * 100)} onChange={(e) => { const n=(e.target as HTMLInputElement).valueAsNumber; if(Number.isFinite(n))set({ offset: [n / 100, r.offset[1]] }); }} /></label>
+        <label>Offset V (cm) <input class="numeric mono" type="number" step={1} value={Math.round(r.offset[1] * 100)} onChange={(e) => { const n=(e.target as HTMLInputElement).valueAsNumber; if(Number.isFinite(n))set({ offset: [r.offset[0], n / 100] }); }} /></label>
       </div>
       <div class="row-actions wrap">
         <button class={`btn small ${r.flipX ? 'on' : ''}`} aria-pressed={r.flipX} onClick={() => set({ flipX: !r.flipX })}>Flip left/right</button>

@@ -25,12 +25,13 @@ export function SculptTab() {
   const cageSel = useStore(ui, (s) => s.cageSel);
   const axis = useStore(ui, (s) => s.axis);
   const sculptCount = useStore(designStore.state, (s) => Object.keys(s.design.body.sculpt.offsets).length);
+  const activeFairTarget = morphs.some((m) => m.id === fairTarget) ? fairTarget : '';
   const set = (p: Partial<typeof b>) => ui.patch({ brush: { ...b, ...p } });
   return (
     <div class="stack sculpt-tools" data-testid="sculpt-tab">
       <div class="mode-seg sculpt-modes" role="radiogroup" aria-label="Sculpt mode" data-testid="sculpt-modes">
         {(['brush', 'cage', 'pillars', 'morph', 'lines'] as const).map((m) => (
-          <button key={m} role="radio" aria-checked={mode === m} class={mode === m ? 'on' : ''} onClick={() => ui.patch({ sculptMode: m, axis: null })}>
+          <button key={m} role="radio" aria-checked={mode === m} class={mode === m ? 'on' : ''} onClick={() => ui.patch({ sculptMode: m, axis: null, ...(m === 'lines' ? {} : { lineEdit: { ...ui.get().lineEdit, drawing: false } }) })}>
             {m === 'brush' ? 'Brush' : m === 'cage' ? 'Cage points' : m === 'pillars' ? 'Pillars' : m === 'morph' ? 'Select & Morph' : 'Lines'}
           </button>
         ))}
@@ -119,12 +120,12 @@ export function SculptTab() {
       <details class="sculpt-advanced" data-testid="sculpt-advanced" onPointerEnter={() => setParamFocus('sculpt:fair')} onPointerLeave={() => setParamFocus(null)}>
         <summary>Advanced: fair surface</summary>
         <section class="stack" aria-label="Fair surface">
-          <label class="field"><span>Layer</span><select value={fairTarget} onChange={e => setFairTarget(e.currentTarget.value)}>
+          <label class="field"><span>Layer</span><select value={activeFairTarget} onChange={e => setFairTarget(e.currentTarget.value)}>
             <option value="">Base sculpt</option>
             {morphs.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select></label>
           <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="surface-fair" highlight={false} filter={d => d.id === 'surface.fairStrength'} />
-          <button class="btn" data-testid="fair-surface" onClick={() => designStore.update(d => fairSurface(d, Number(d.body.values['surface.fairStrength'] ?? 0.5), fairTarget || undefined))}>Fair surface</button>
+          <button class="btn" data-testid="fair-surface" onClick={() => designStore.update(d => fairSurface(d, Number(d.body.values['surface.fairStrength'] ?? 0.5), activeFairTarget || undefined))}>Fair surface</button>
           <span class="muted">Remove displacement waviness; hold creases and character lines. One undo step per pass.</span>
         </section>
       </details>

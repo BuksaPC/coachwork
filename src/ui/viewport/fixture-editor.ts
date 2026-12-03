@@ -109,7 +109,7 @@ export class FixtureEditor {
     if (!g || g.kind !== 'gizmo') return;
     const patch: Partial<FixtureInstance> = {};
     if (this.mode === 'translate') patch.localOffset = fixtureLocalOffset(g.frame, this.anchor.position.toArray(), g.fixture.offset);
-    if (this.mode === 'scale') patch.scale = this.anchor.scale.toArray().map((s) => Math.max(0.01, Math.abs(s))) as Vec3;
+    if (this.mode === 'scale') patch.scale = this.anchor.scale.toArray().map((s) => Math.min(10, Math.max(0.01, Math.abs(s)))) as Vec3;
     if (this.mode === 'rotate') {
       const base = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().fromArray(frameMatrix({ ...g.frame, origin: [0, 0, 0] })));
       const e = new THREE.Euler().setFromQuaternion(base.invert().multiply(this.anchor.quaternion), 'XYZ');

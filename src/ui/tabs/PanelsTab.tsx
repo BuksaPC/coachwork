@@ -7,6 +7,7 @@ import { ValuesPanel } from '../components/ValuesPanel';
 import { buildStore, designStore, ui } from '../state/app';
 import { duplicateHole, effectiveCuts, removeHole, setPanelRemoved, withCut, withHole } from '../state/design-ops';
 import { useStore } from '../state/store';
+import { HINGE_LABELS, humanizeIdentifier, partLabel } from '../components/display-labels';
 
 const HINGES: HingeKind[] = ['front', 'rear', 'top', 'bottom', 'gullwing', 'scissor', 'none'];
 
@@ -31,8 +32,8 @@ export function PanelsTab() {
   const cuts = effectiveCuts(design);
   const panels = car?.body.panels ?? [];
   const removed = new Set(design.body.removedPanels);
-  const SIDE_WORD: Record<string, string> = { C: 'centre', L: 'left', R: 'right' };
-  const rows = panels.filter((p) => !removed.has(p.id)).map((p) => ({ id: p.id, label: `${p.kind} · ${SIDE_WORD[p.side] ?? p.side}`, cut: cuts.find((c) => c.id === p.id || p.id.startsWith(c.id)), info: p }));
+  const SIDE_WORD: Record<string, string> = { C: 'Centre', L: 'Left side', R: 'Right side' };
+  const rows = panels.filter((p) => !removed.has(p.id)).map((p) => ({ id: p.id, label: partLabel(p.id), detail: `${humanizeIdentifier(p.kind)} · ${SIDE_WORD[p.side] ?? humanizeIdentifier(p.side)}`, cut: cuts.find((c) => c.id === p.id || p.id.startsWith(c.id)), info: p }));
   const selectedHole = sel?.kind === 'hole' ? design.body.holes.find((h) => h.id === sel.id) : undefined;
   const allGap = cuts.length ? cuts[0].gap : 0.004;
   const patchHole = (patch: Partial<BodyHole>, key: string) => selectedHole && designStore.update((d) => withHole(d, selectedHole.id, patch), `hole:${selectedHole.id}:${key}`);
@@ -44,18 +45,18 @@ export function PanelsTab() {
       <ul class="list" data-testid="panel-list">
         {rows.map((r) => (
           <li key={r.id} class={sel?.kind === 'panel' && sel.id === r.id ? 'sel' : ''}>
-            <button class="list-main" title={`${r.id} (${r.label})`} onClick={() => ui.patch({ selection: { kind: 'panel', id: r.id }, holePlace: null })}><span class="name">{r.id}</span><span class="muted">{r.label}</span></button>
-            <select aria-label={`Hinge for ${r.id}`} title={r.cut ? 'Hinge: the edge the panel opens from (front, rear or top), gullwing or scissor, or none for a fixed panel' : 'Add a panel cut to choose a hinge'} value={r.cut?.hinge ?? r.info.hinge ?? 'none'} disabled={!r.cut} onChange={(e) => designStore.update((d) => withCut(d, r.cut!.id, { hinge: (e.target as HTMLSelectElement).value as HingeKind }))}>
-              {(r.cut ? HINGES : [r.info.hinge ?? 'none']).map((h) => <option key={h} value={h}>{h}</option>)}
+            <button class="list-main" title={r.label} onClick={() => ui.patch({ selection: { kind: 'panel', id: r.id }, holePlace: null })}><span class="name">{r.label}</span><span class="muted">{r.detail}</span></button>
+            <select aria-label={`Hinge for ${r.label}`} title={r.cut ? 'The edge the panel opens from; Fixed keeps it closed.' : 'This generated panel has no editable cut.'} value={r.cut?.hinge ?? r.info.hinge ?? 'none'} disabled={!r.cut} onChange={(e) => designStore.update((d) => withCut(d, r.cut!.id, { hinge: (e.target as HTMLSelectElement).value as HingeKind }))}>
+              {(r.cut ? HINGES : [r.info.hinge ?? 'none'] as HingeKind[]).map((h) => <option key={h} value={h}>{HINGE_LABELS[h]}</option>)}
             </select>
-            <button class="btn small danger" aria-label={`Remove ${r.id}`} onClick={() => { designStore.commit(setPanelRemoved(design, r.id, true)); if (sel?.kind === 'panel' && sel.id === r.id) ui.patch({ selection: null }); }}>Remove</button>
+            <button class="btn small danger" aria-label={`Remove ${r.label}`} onClick={() => { designStore.commit(setPanelRemoved(design, r.id, true)); if (sel?.kind === 'panel' && sel.id === r.id) ui.patch({ selection: null }); }}>Remove</button>
           </li>
         ))}
       </ul>
       {design.body.removedPanels.length > 0 && (
         <div data-testid="removed-panels">
           <h3 class="sub">Removed panels ({design.body.removedPanels.length})</h3>
-          <ul class="list">{design.body.removedPanels.map((id) => <li key={id}><span class="list-main"><span class="name">{id}</span><span class="muted">removed</span></span><button class="btn small" onClick={() => designStore.commit(setPanelRemoved(design, id, false))}>Restore</button></li>)}</ul>
+          <ul class="list">{design.body.removedPanels.map((id) => <li key={id}><span class="list-main"><span class="name">{partLabel(id)}</span><span class="muted">Removed from body</span></span><button class="btn small" aria-label={`Restore ${partLabel(id)}`} onClick={() => designStore.commit(setPanelRemoved(design, id, false))}>Restore</button></li>)}</ul>
         </div>
       )}
       {cuts.length > 0 && <Slider id="gap-all" label="Panel gap" value={allGap} min={0} max={0.03} step={0.0005} unit="mm" scale={1000} onChange={(gap) => designStore.update((d) => ({ ...d, body: { ...d.body, cuts: effectiveCuts(d).map((c) => ({ ...c, gap })) } }), 'gap:all')} />}
@@ -63,13 +64,14 @@ export function PanelsTab() {
       <h3 class="sub">Holes & recesses ({design.body.holes.length})</h3>
       <div class="row-actions wrap">
         <select aria-label="New hole shape" value={shape} onChange={(e) => setShape((e.target as HTMLSelectElement).value as typeof shape)}><option value="circle">Circle</option><option value="rect">Rectangle</option><option value="slot">Slot</option></select>
-        <button class={`btn ${placing ? 'primary' : ''}`} data-testid="add-hole" onClick={() => ui.patch({ holePlace: placing ? null : shape, holePlaceRecess: false, selection: null })}>{placing ? `Click body for ${placing} hole` : 'Add hole'}</button>
+        <button class={`btn ${placing ? 'primary' : ''}`} data-testid="add-hole" onClick={() => ui.patch({ holePlace: placing ? null : shape, holePlaceRecess: false, selection: null })}>{placing ? `Click body for ${humanizeIdentifier(placing).toLowerCase()} hole` : 'Add hole'}</button>
         <button class="btn" data-testid="add-recess" onClick={() => ui.patch({ holePlace: shape, holePlaceRecess: true, selection: null })}>Add recess</button>
       </div>
-      {design.body.holes.length === 0 && <div class="empty">No body openings. Choose a shape, then click Add hole and place it on the body.</div>}
+      {design.body.holes.length === 0 && <div class="empty">No holes or recesses yet. Choose a shape, select Add hole or Add recess, then click the body in the 3D view.</div>}
       <ul class="list" data-testid="hole-list">
-        {design.body.holes.map((h) => <li key={h.id} class={sel?.kind === 'hole' && sel.id === h.id ? 'sel' : ''}><button class="list-main" onClick={() => ui.patch({ selection: { kind: 'hole', id: h.id }, holePlace: null })}><span class="name">{h.id}</span><span class="muted">{h.recess ? 'recess · ' : ''}{h.shape}{h.mirror ? ' · mirrored' : ''}</span></button></li>)}
+        {design.body.holes.map((h, i) => <li key={h.id} class={sel?.kind === 'hole' && sel.id === h.id ? 'sel' : ''}><button class="list-main" onClick={() => ui.patch({ selection: { kind: 'hole', id: h.id }, holePlace: null })}><span class="name">{h.recess ? 'Recess' : 'Hole'} {i + 1}</span><span class="muted">{humanizeIdentifier(h.shape)}{h.mirror ? ' · mirrored' : ''}</span></button></li>)}
       </ul>
+      {design.body.holes.length > 0 && !selectedHole && <div class="empty">Select a hole or recess above to edit its size, shape and placement.</div>}
       {selectedHole && (
         <div class="selected-box" data-testid="hole-editor">
           <label class="field"><span>Shape</span><select aria-label="Hole shape" value={selectedHole.shape} onChange={(e) => patchHole({ shape: (e.target as HTMLSelectElement).value as BodyHole['shape'] }, 'shape')}><option value="polygon">Polygon</option><option value="circle">Circle</option><option value="rect">Rectangle</option><option value="slot">Slot</option></select></label>
@@ -88,7 +90,7 @@ export function PanelsTab() {
             <label class="field"><span>Inner surface</span><select aria-label="Recess material" value={selectedHole.recess.material ?? 'black'} onChange={(e) => patchHole({ recess: { ...selectedHole.recess!, material: (e.target as HTMLSelectElement).value as 'body' | 'black' | 'chrome' } }, 'material')}><option value="body">Body colour</option><option value="black">Black</option><option value="chrome">Chrome</option></select></label>
             <label class="field"><span>Edge style</span><select value={selectedHole.recess.edgeStyle ?? 'chamfer'} onChange={(e) => patchHole({ recess: { ...selectedHole.recess!, edgeStyle: (e.target as HTMLSelectElement).value as 'round' | 'chamfer' } }, 'edge-style')}><option value="round">Round</option><option value="chamfer">Chamfer</option></select></label>
           </>}
-          {selectedHole.shape === 'polygon' && <section aria-label="Polygon outline points">{selectedHole.loop?.map(([u, v], i) => <div class="row-actions" key={i}><span>Point {i + 1}</span>{[u, v].map((value, axis) => <input class="numeric" type="number" aria-label={`Point ${i + 1} ${axis ? 'v' : 'u'}`} min={0} max={1} step={0.001} value={value} onInput={(e) => { const n = (e.target as HTMLInputElement).valueAsNumber; if (Number.isFinite(n)) patchHole({ loop: selectedHole.loop!.map((p, j) => j === i ? p.map((x, k) => k === axis ? Math.max(0, Math.min(1, n)) : x) as [number, number] : p) }, 'point'); }} />)}<button class="btn small" disabled={(selectedHole.loop?.length ?? 0) <= 3} onClick={() => patchHole({ loop: selectedHole.loop!.filter((_, j) => j !== i) }, 'point')}>Remove</button></div>)}<button class="btn" onClick={() => { const lp = selectedHole.loop!; const a = lp.at(-1)!, b = lp[0]; patchHole({ loop: [...lp, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]] }, 'point'); }}>Add point</button></section>}
+          {selectedHole.shape === 'polygon' && <section aria-label="Polygon outline points">{selectedHole.loop?.map(([u, v], i) => <div class="row-actions" key={i}><span>Point {i + 1}</span>{[u, v].map((value, axis) => <input class="numeric" type="number" aria-label={`Point ${i + 1} ${axis ? 'v' : 'u'}`} min={0} max={1} step={0.001} value={value} onInput={(e) => { const n = (e.target as HTMLInputElement).valueAsNumber; if (Number.isFinite(n)) patchHole({ loop: selectedHole.loop!.map((p, j) => j === i ? p.map((x, k) => k === axis ? Math.max(0, Math.min(1, n)) : x) as [number, number] : p) }, 'point'); }} />)}<button class="btn small" disabled={(selectedHole.loop?.length ?? 0) <= 3} onClick={() => patchHole({ loop: selectedHole.loop!.filter((_, j) => j !== i) }, 'point')}>Remove</button></div>)}<button class="btn" disabled={!selectedHole.loop?.length} title={selectedHole.loop?.length ? 'Add a point between the last and first outline points' : 'Switch away from Polygon and back to create an outline'} onClick={() => { const lp = selectedHole.loop; if(!lp?.length)return; const a = lp.at(-1)!, b = lp[0]; patchHole({ loop: [...lp, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]] }, 'point'); }}>Add point</button></section>}
           {!selectedHole.recess && <Slider id="rim" label="Rolled rim depth" value={selectedHole.rim} min={0} max={0.08} step={0.001} unit="mm" scale={1000} onChange={(rim) => patchHole({ rim }, 'rim')} />}
           <label class="check"><input type="checkbox" checked={selectedHole.mirror} onChange={(e) => patchHole({ mirror: (e.target as HTMLInputElement).checked }, 'mirror')} /> Mirror to the other side</label>
           <div class="row-actions"><button class="btn" onClick={() => { const r = duplicateHole(design, selectedHole.id); designStore.commit(r.design); ui.patch({ selection: { kind: 'hole', id: r.id } }); }}>Duplicate</button><button class="btn danger" onClick={() => { designStore.commit(removeHole(design, selectedHole.id)); ui.patch({ selection: null }); }}>Delete</button></div>

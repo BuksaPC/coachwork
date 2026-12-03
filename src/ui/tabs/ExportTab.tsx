@@ -10,6 +10,7 @@ import { beamngModsDirs, isDesktop, pickFolder, writeModToMods } from '../../des
 import { buildStore, designStore, downloadBlob, notify, service } from '../state/app';
 import { validVehicleId } from '../state/design-ops';
 import { useStore } from '../state/store';
+import { humanizeIdentifier } from '../components/display-labels';
 
 const hasDirPicker = isDesktop() || (typeof window !== 'undefined' && 'showDirectoryPicker' in window);
 const writeObj = exportMod.writeObj;
@@ -28,11 +29,14 @@ export function ExportTab() {
   const design = useStore(designStore.state, (s) => s.design);
   const rev = useStore(designStore.state, (s) => s.rev);
   const car = useStore(buildStore, (s) => s.car);
+  const buildError = useStore(buildStore, (s) => s.error);
+  const building = useStore(buildStore, (s) => s.building);
   const buildRev = useStore(buildStore, (s) => s.rev);
   const [busy, setBusy] = useState<string | null>(null);
   const [settle, setSettle] = useState<SettleResult | null>(null);
   const [settling, setSettling] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState('');
   const meta = design.meta;
   const setMeta = (p: Partial<typeof meta>) => designStore.update((d) => ({ ...d, meta: { ...d.meta, ...p } }), `meta:${Object.keys(p)[0]}`);
   const idOk = validVehicleId(meta.vehicleId);
@@ -53,17 +57,19 @@ export function ExportTab() {
     setSettle(null);
   }, [rev]);
   useEffect(() => {
-    if (!fresh) return;
+    setPreviewError('');
+    if (!fresh) { setPreview(null); return; }
     let url: string | null = null;
     let live = true;
     service
       .preview(design, rev)
       .then((bytes) => {
-        if (!live || !bytes) return setPreview(null);
+        if (!live) return;
+        if (!bytes) { setPreview(null); setPreviewError('A preview image is not available for this build.'); return; }
         url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/png' }));
         setPreview(url);
       })
-      .catch(() => setPreview(null));
+      .catch((e) => { if (live) { setPreview(null); setPreviewError(`Preview render failed: ${e instanceof Error ? e.message : String(e)}`); } });
     return () => {
       live = false;
       if (url) URL.revokeObjectURL(url);
@@ -133,18 +139,18 @@ export function ExportTab() {
       <Field id="vehicleId" label="Vehicle id (folder name)" value={meta.vehicleId} onInput={(vehicleId) => setMeta({ vehicleId })} error={idOk ? undefined : 'Use a-z, 0-9 and _, start with a letter, 3-32 characters'} />
       <Field id="author" label="Author" value={meta.author} onInput={(author) => setMeta({ author })} />
       <div class="two">
-        <Field id="year" label="Year" type="number" value={meta.year} onInput={(v) => setMeta({ year: Math.round(+v) || meta.year })} />
+        <Field id="year" label="Model year" type="number" value={meta.year} onInput={(v) => { const year=Number(v); if(Number.isFinite(year)&&year>=1886&&year<=2200)setMeta({ year: Math.round(year) }); }} />
         <Field id="bodyStyle" label="Body style" value={meta.bodyStyle} onInput={(bodyStyle) => setMeta({ bodyStyle })} />
       </div>
       <label class="check" title="Warn about technology that did not exist in the model year, and adjust the safety rating for the era. Off by default; never blocks."><input type="checkbox" data-testid="era-realism" checked={meta.eraRealism === true} onChange={(e) => setMeta({ eraRealism: (e.target as HTMLInputElement).checked })} /> Era realism (warn about technology newer than the year)</label>
 
       <h3 class="sub">Checks</h3>
       <ul class="issues" data-testid="checks">
-        {issues.length === 0 && <li class="ok">{car ? 'No problems found.' : 'Waiting for the first build.'}</li>}
+        {issues.length === 0 && <li class={buildError?'error':'ok'}>{buildError ? `Build failed: ${buildError}` : car ? fresh ? 'No problems found.' : 'Rebuilding after your latest change…' : building ? 'Preparing the first build…' : 'Waiting for the first build.'}</li>}
         {issues.map((i, n) => (
           <li key={n} class={i.level}>
             <span class="lvl">{i.level}</span>
-            <span class="where mono">{i.where}</span> {i.message}
+            <span class="where">{humanizeIdentifier(i.where)}</span> {i.message}
           </li>
         ))}
       </ul>
@@ -170,13 +176,13 @@ export function ExportTab() {
       <ValuesPanel defs={bodyParamDefs.map((d) => (d.id === 'surface.triangleBudget' ? { ...d, label: 'Max body triangles', unit: 'tris' } : d))} target={{ kind: 'body' }} id="surface-export" filter={d => d.id === 'surface.adaptiveExport' || d.id === 'surface.triangleBudget'} />
       <p class="muted">Adaptive export uses L3 away from features and L4 near features, within the body budget. Preview stays L2. Export geometry is bounded by the fixed cage: about 140k / 550k shell triangles before panel edges and fixtures.</p>
       <div class="row-actions wrap">
-        <button class="btn primary" data-testid="download-zip" disabled={!idOk || !fresh || busy !== null || errors.length > 0} onClick={zip}>
+        <button class="btn primary" data-testid="download-zip" disabled={!idOk || !fresh || busy !== null || errors.length > 0} title={!idOk?'Enter a valid vehicle id':!fresh?'Wait for the latest car build to finish':errors.length?'Fix the errors above before exporting':busy?'An export is already running':''} onClick={zip}>
           {busy === 'Package' ? <span class="spinner" aria-hidden="true" /> : null}Download mod (.zip)
         </button>
         <button class="btn" disabled={!hasDirPicker || !idOk || !fresh || busy !== null} onClick={toFolder} title={hasDirPicker ? '' : 'Not supported in this browser'}>
           Write to BeamNG mods folder
         </button>
-        <button class="btn" disabled={!fresh || busy !== null} onClick={obj}>
+        <button class="btn" disabled={!fresh || busy !== null} title={!fresh?'Wait for the latest car build to finish':busy?'An export is already running':''} onClick={obj}>
           Download OBJ for Blender
         </button>
       </div>
@@ -191,6 +197,7 @@ export function ExportTab() {
       {preview && (
         <div class="preview"><img src={preview} alt="Exported preview image" /><span class="muted">default.png</span></div>
       )}
+      {!preview && <div class="empty">{previewError || (fresh ? 'Generating the export preview…' : 'The export preview will appear after the latest car build finishes.')}</div>}
     </div>
   );
 }

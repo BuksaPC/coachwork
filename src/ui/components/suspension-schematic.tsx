@@ -1,6 +1,7 @@
 /** Front-view schematic of one suspension corner, drawn from the solved linkage at a chosen wheel travel. */
 import { contactPatch, instantCentre, isRigid, solvePose, type Hardpoints, type Pose, type V2 } from '../../suspension/kinematics';
 import type { AxleSuspension } from '../../suspension/model';
+import { humanizeIdentifier } from './display-labels';
 
 const W = 360,
   H = 270;
@@ -49,7 +50,7 @@ export function SuspensionSchematic({ s, travel, rideHeight, tyreWidth }: { s: A
   const springFrom: V2 = axleBeam ? [wc[0] - 0.05, wc[1] - 0.06] : LO;
   const springTop = hp.Top;
   return (
-    <svg class="susp-sketch" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Front-view schematic of the ${hp.type.replace(/_/g, ' ')} suspension at ${(travel * 1000).toFixed(0)} mm of wheel travel`} data-testid="susp-schematic">
+    <svg class="susp-sketch" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Front-view schematic of the ${humanizeIdentifier(hp.type)} suspension at ${(travel * 1000).toFixed(0)} mm of wheel travel`} data-testid="susp-schematic">
       <line class="sch-ground" x1={X(x0)} x2={X(x1)} y1={Z(0)} y2={Z(0)} />
       <rect class="sch-body" x={X(x0)} y={Z(bodyTop)} width={X(Math.max(hp.LI[0], hp.UI[0]) + 0.03) - X(x0)} height={Z(0.14) - Z(bodyTop)} rx="4" />
       <text class="sch-label" x={X(x0) + 6} y={Z(bodyTop) + 14}>body</text>

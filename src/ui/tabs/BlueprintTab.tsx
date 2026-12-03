@@ -23,6 +23,7 @@ import { arcHandles, drawingMeasurement, lineHandles, mirrorHandles, setTangent,
 import { disagreementsOf } from '../../body/blueprint-disagree';
 import { session, sessionActions, setDraw, useSession, dragging, type DrawState } from '../state/blueprint-session';
 import { curveSig, isFitStale, lineStyleOf, refitIfStale } from '../state/blueprint-ops';
+import { humanizeIdentifier } from '../components/display-labels';
 import { EntryChoice, GuidePanel, StartOver } from './BlueprintGuide';
 import { cancelFit, runFit } from '../state/blueprint-fit-runner';
 import { StencilBar } from './BlueprintStencil';
@@ -119,7 +120,7 @@ export function BlueprintTab() {
     });
     const r = res as TraceResult | null;
     setBusy(false); setSel(null); setHl(null); setDraw(null);
-    setInfo(r ? `${r.traced.length ? `Traced ${r.traced.map((id) => roleInfo(id)?.short ?? id).join(', ')} from the images${designStore.design.body.blueprint?.live !== false ? '' : '; press Fit to apply'}.` : 'Nothing traced.'} ${r.notes.join(' ')}`.trim() : '');
+    setInfo(r ? `${r.traced.length ? `Traced ${r.traced.map((id) => roleInfo(id)?.short ?? humanizeIdentifier(id)).join(', ')} from the images${designStore.design.body.blueprint?.live !== false ? '' : '; press Fit to apply'}.` : 'Nothing traced.'} ${r.notes.join(' ')}`.trim() : '');
   };
 
   /** Start drawing: any line (role picked afterwards) or one specific role (switches to its view). */
@@ -485,14 +486,14 @@ function Handle({ sel, setSel, onFit }: { sel: { id: string; i: number } | null;
   return (
     <div class="stack selected-box" data-testid="blueprint-handle">
       <div class="row-actions wrap">
-        <strong>{curveDef(c.id)?.label} #{sel.i + 1}</strong>
+        <strong>{curveDef(c.id)?.label ?? humanizeIdentifier(c.id)} #{sel.i + 1}</strong>
         <button class={`btn small ${p.corner ? 'on' : ''}`} aria-pressed={!!p.corner} onClick={() => { set(toggleCorner(c, sel.i)); onFit(); }}>{p.corner ? 'Corner' : 'Smooth'}<Hint id="blueprint.corner" /></button>
         <button class={`btn small ${p.t ? 'on' : ''}`} aria-pressed={!!p.t} data-testid="bp-tangent-toggle" title="Custom tangent: drag its grips (T shows them); press again for the automatic tangent" onClick={() => { set(setTangent(c, sel.i, p.t ? null : autoTangent(c.points, sel.i))); onFit(); }}>{p.t ? 'Tangent: custom (reset)' : 'Tangent: auto'}<Hint id="blueprint.tangent" /></button>
         <button class="btn small" disabled={!canRemoveHandle(c, sel.i)} title={canRemoveHandle(c, sel.i) ? 'Delete this point (Delete or right-click)' : 'Open-line endpoints and the last three points are required'} onClick={() => { set(removeHandle(c, sel.i)); setSel(null); onFit(); designStore.endCoalesce(); }}>Delete</button>
       </div>
       <div class="row-actions">
         {(['h', 'v'] as const).map((k) => <label class="field" key={k}><span>{k === 'h' ? 'Horizontal' : 'Vertical'} (mm)</span>
-          <input class="numeric mono" type="number" step={5} value={Math.round(p[k] * 1000)} onChange={(e) => { const v = +e.currentTarget.value / 1000; if (Number.isFinite(v)) { set(moveHandle(c, sel.i, k === 'h' ? v : p.h, k === 'v' ? v : p.v), `bp:field:${c.id}:${sel.i}:${k}`); onFit(); } }} onBlur={() => designStore.endCoalesce()} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>)}
+          <input class="numeric mono" type="number" step={5} value={Math.round(p[k] * 1000)} onChange={(e) => { const n=e.currentTarget.valueAsNumber; if(Number.isFinite(n)){const v = n / 1000; set(moveHandle(c, sel.i, k === 'h' ? v : p.h, k === 'v' ? v : p.v), `bp:field:${c.id}:${sel.i}:${k}`); onFit();} }} onBlur={() => designStore.endCoalesce()} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>)}
       </div>
       <span class="muted mono" data-testid="blueprint-handle-readout">{before?.lengthMm !== undefined ? `Previous ${before.lengthMm} mm at ${before.angleDeg}°` : 'Start point'}{after?.lengthMm !== undefined ? ` · Next ${after.lengthMm} mm at ${after.angleDeg}°` : ' · End point'}</span>
     </div>
@@ -574,7 +575,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
   }, [ref0?.id, ref0?.dataUrl.length]);
   const setup = useMemo(() => setupGuides(design), [design]);
   const snapCandidates = useMemo(() => {
-    const out: DrawingSnapCandidate[] = allCurves(bp).filter((c) => c.view === view).flatMap((c) => c.points.map((p, i) => ({ h: toPlane(view, p.h), v: p.v, kind: 'point' as const, label: `${roleInfo(c.id)?.short ?? c.id} #${i + 1}` })));
+    const out: DrawingSnapCandidate[] = allCurves(bp).filter((c) => c.view === view).flatMap((c) => c.points.map((p, i) => ({ h: toPlane(view, p.h), v: p.v, kind: 'point' as const, label: `${roleInfo(c.id)?.short ?? humanizeIdentifier(c.id)} #${i + 1}` })));
     if (view === 'side') out.push({ h: setup.wheelF.h, v: setup.wheelF.r, kind: 'anchor', label: 'front wheel centre' }, { h: setup.wheelR.h, v: setup.wheelR.r, kind: 'anchor', label: 'rear wheel centre' });
     return out;
   }, [bp.curves, bp.panelLines, view, setup]);
@@ -588,7 +589,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
       if (s) return { point: s, x: s.h, y: -s.v, kind: 'anchor', label: 'image line' };
     }
     if (!assist.precisionSnap) return { point: raw, x: raw.h, y: -raw.v, kind: null };
-    const candidates = exclude ? snapCandidates.filter((p) => p.label !== `${roleInfo(exclude.id)?.short ?? exclude.id} #${exclude.i + 1}`) : snapCandidates;
+    const candidates = exclude ? snapCandidates.filter((p) => p.label !== `${roleInfo(exclude.id)?.short ?? humanizeIdentifier(exclude.id)} #${exclude.i + 1}`) : snapCandidates;
     const r = snapDrawingPoint(raw, { previous, candidates, radius, grid: 0.01, axes: view === 'side' ? { v: [0] } : { h: [0], v: view === 'top' ? [] : [0] }, angleSnap: !!e.shiftKey, angleStepDeg: 15 });
     return { ...r, x: r.point.h, y: -r.point.v };
   };
@@ -828,7 +829,7 @@ function Editor({ view, assist, sel, setSel, onFit, refs, values, wheels, showBu
           <circle cx={preview.x} cy={preview.y} r={unit * 4} />
         </g>}
         {stencilPts && assist.active && stencilPts.map((p, i) => <g key={i} pointer-events="none" class="bp-stencil-pt"><circle cx={p.h} cy={-p.v} r={unit * 6} /><text x={p.h + unit * 9} y={-p.v - unit * 7} font-size={unit * 12}>{i + 1}</text></g>)}
-        {preview?.kind && <circle cx={preview.x} cy={preview.y} r={unit * 7} class="bp-snap-mark" data-testid="snap-mark"><title>{preview.label ?? preview.kind}</title></circle>}
+        {preview?.kind && <circle cx={preview.x} cy={preview.y} r={unit * 7} class="bp-snap-mark" data-testid="snap-mark"><title>{preview.label ?? humanizeIdentifier(preview.kind)}</title></circle>}
       </svg>
       {assist.pick && <p class="muted" role="status" data-testid="blueprint-pick-status">Click inside a closed shape (window, door, lamp, grille): its outline becomes a closed line. Esc cancels.</p>}
       {draw?.stage === 'place' && <p class="muted" role="status" data-testid="blueprint-draw-status">{draw.role ? `Drawing ${roleInfo(draw.role)?.label}. ` : ''}{draw.pts.length} point{draw.pts.length === 1 ? '' : 's'}. {draw.tool === 'arc' ? 'Arc: click the start, a point on the arc, then the end.' : draw.tool === 'line' ? 'Straight line: click two or more points; double-click or Enter finishes.' : 'Click to place points; double-click or Enter to finish.'} {drawHalf ? 'The other half mirrors automatically. ' : ''}Shift locks 15° angles; Alt bypasses snapping; Ctrl+Z/Backspace removes the last point; Esc cancels.{measurement && <span class="bp-draw-readout mono"> Position {measurement.hMm} mm, height {measurement.vMm} mm{measurement.lengthMm !== undefined ? ` · segment ${measurement.lengthMm} mm at ${measurement.angleDeg}°` : ''}{preview?.label ? ` · snapped to ${preview.label}` : ''}</span>}{drawMsg && <span class="warn-text"> {drawMsg}</span>}</p>}

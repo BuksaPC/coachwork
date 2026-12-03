@@ -133,11 +133,13 @@ export function notify(text: string, kind: 'info' | 'error' = 'info'): void {
 }
 
 export function setTab(tab: TabId): void {
-  ui.patch({ tab, placeMode: false, holePlace: null });
+  const s = ui.get();
+  ui.patch({ tab, placeMode: false, holePlace: null, hoverFixture: null, axis: null, referenceAdjust: null, lineEdit: { ...s.lineEdit, drawing: false } });
 }
 /** Opens a tab and asks it to scroll a named section (e.g. the Engine tab's 'engine-installation') into view. */
 export function goToSection(tab: TabId, id: string): void {
-  ui.patch({ tab, placeMode: false, holePlace: null, focusSection: { id, n: (ui.get().focusSection?.n ?? 0) + 1 } });
+  const s = ui.get();
+  ui.patch({ tab, placeMode: false, holePlace: null, hoverFixture: null, axis: null, referenceAdjust: null, lineEdit: { ...s.lineEdit, drawing: false }, focusSection: { id, n: (s.focusSection?.n ?? 0) + 1 } });
 }
 export function requestView(preset: string): void {
   ui.patch({ viewRequest: { preset, n: (ui.get().viewRequest?.n ?? 0) + 1 } });

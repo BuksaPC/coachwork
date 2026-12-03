@@ -76,8 +76,8 @@ describe('fixture gizmo and pointer adapter', () => {
     s.anchor.quaternion.copy(q.multiply(new Quaternion().setFromEuler(new Euler(.3, -.5, .8, 'XYZ')))); s.change(); await s.end();
     const rotation = app.designStore.design.fixtures[0].rotation3!;
     [.3, -.5, .8].forEach((v, i) => expect(rotation[i]).toBeCloseTo(v * 180 / Math.PI));
-    editor!.dispose(); s = setup('scale'); s.begin(); s.anchor.scale.set(1.7, .6, 2.3); s.change(); await s.end();
-    expect(app.designStore.design.fixtures[0].scale).toEqual([1.7, .6, 2.3]);
+    editor!.dispose(); s = setup('scale'); s.begin(); s.anchor.scale.set(12, -.001, 2.3); s.change(); await s.end();
+    expect(app.designStore.design.fixtures[0].scale).toEqual([10, .01, 2.3]);
   });
   it('snaps to the actual cursor surface, uses final release and mirrors cursor movement', async () => {
     const { preview } = setup(); const before = app.designStore.design;

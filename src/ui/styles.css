@@ -1113,3 +1113,8 @@ html, body, #app { width: 100%; max-width: 100%; overflow: hidden; }
   .vp-display-menu { min-width: min(230px, calc(100vw - 16px)); }
   .cards { grid-template-columns: minmax(0, 1fr); }
 }
+/* Long user names, extension labels and build messages stay inside the side panel. */
+.summary-head > div { min-width: 0; overflow-wrap: anywhere; }
+.summary .spec-table td, .summary .spec-table th, .vlabel, .vdesc, .issues li, .empty, .settle { overflow-wrap: anywhere; }
+.paint-layer-row { min-width: 0; }
+.paint-layer-row .btn:first-child { flex: 1; min-width: 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }
