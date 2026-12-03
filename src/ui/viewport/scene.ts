@@ -70,6 +70,9 @@ export class SceneController {
   private mats = new Map<string, THREE.MeshPhysicalMaterial>();
   private xmats = new Map<string, THREE.MeshPhysicalMaterial>();
   private overlay = new THREE.Group();
+  /** Shared by every selection overlay; rebuilding selection must not allocate a material per render. */
+  private overlayMat = new THREE.MeshBasicMaterial({ color: 0xe9b86a, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
+  private environment: THREE.Texture | null = null;
   /** Translucent preview of a catalogue part being dragged over the body (never picked, never in history). */
   private ghost = new THREE.Group();
   /** Blended replacement for the rigid preview of the fixture being dragged. */
@@ -91,6 +94,7 @@ export class SceneController {
   private raycaster = new THREE.Raycaster();
   private dirty = true;
   private raf = 0;
+  private disposed = false;
   private ro: ResizeObserver;
   private opts: ViewOptions = { wireframe: false, cage: false, xray: false, wheels: true, grid: true, engineView: false, highlightParts: [], highlightNames: [], cageEdit: false, cageSelection: [], pillarEdit: false, holesEdit: false, selectedHole: null };
   private car: BuiltLite | null = null;
@@ -116,7 +120,8 @@ export class SceneController {
     this.scene.add(this.refGroup);
     this.camera.position.set(5, -6, 2.6);
     const pm = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = this.environment;
     pm.dispose();
 
     const key = new THREE.DirectionalLight(0xfff1e0, 1.6);
@@ -171,41 +176,51 @@ export class SceneController {
     this.controls.minDistance = 1.2;
     this.controls.maxDistance = 30;
     this.controls.target.set(0, 0, 0.6);
-    this.controls.addEventListener('change', () => (this.dirty = true));
-    this.morph = new MorphEditor(this.scene, this.camera, this.renderer.domElement, this.controls, () => { this.dirty = true; }, (active) => {
+    this.controls.addEventListener('change', () => (this.invalidate()));
+    this.morph = new MorphEditor(this.scene, this.camera, this.renderer.domElement, this.controls, () => { this.invalidate(); }, (active) => {
       this.morphPreview = active;
       this.refreshMaterials();
     });
-    this.lines = new LineEditor(this.scene, this.camera, this.renderer.domElement, designStore, () => { this.dirty = true; }, (active) => {
+    this.lines = new LineEditor(this.scene, this.camera, this.renderer.domElement, designStore, () => { this.invalidate(); }, (active) => {
       this.morphPreview = active;
       this.refreshMaterials();
     });
 
-    this.fixtures = new FixtureEditor(this.scene, this.camera, this.renderer.domElement, this.controls, () => { this.dirty = true; },
+    this.fixtures = new FixtureEditor(this.scene, this.camera, this.renderer.domElement, this.controls, () => { this.invalidate(); },
       (x, y) => this.pickShell(x, y), (x, y, through) => this.dragPoint(x, y, through), (id, delta) => this.previewFixture(id, delta), (fixture, delta) => this.onRefine?.(fixture, delta));
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
-    const loop = () => {
-      this.raf = requestAnimationFrame(loop);
-      this.stepTween();
-      this.stepHighlight();
-      if (this.controls.update()) this.dirty = true;
-      if (this.dirty) {
-        this.dirty = false;
-        this.syncReferenceVisibility();
-        if (this.photo.active) this.photo.suppress();
-        // the near-orthographic camera sits far away: a 600 m depth range would z-fight (dark scribbles on the doors),
-        // so the planes hug the car (a few metres around the orbit target) there
-        const far = this.camera.fov < 5 ? this.camera.position.distanceTo(this.controls.target) : 0;
-        const near = far ? Math.max(0.05, far - 8) : 0.05, farPlane = far ? far + 8 : 600;
-        if (this.camera.near !== near || this.camera.far !== farPlane) { this.camera.near = near; this.camera.far = farPlane; this.camera.updateProjectionMatrix(); }
-        this.renderer.render(this.scene, this.camera);
-      }
-    };
-    loop();
+    this.invalidate();
   }
+
+  /** Schedule one render pass. Active damping/tweens/highlights request their next pass; an idle scene owns no rAF. */
+  private invalidate() {
+    this.dirty = true;
+    if (!this.raf && !this.disposed) this.raf = requestAnimationFrame(this.renderFrame);
+  }
+
+  private renderFrame = () => {
+    this.raf = 0;
+    if (this.disposed) return;
+    this.stepTween();
+    this.stepHighlight();
+    const controlsMoving = this.controls.update();
+    if (controlsMoving) this.dirty = true;
+    if (this.dirty) {
+      this.dirty = false;
+      this.syncReferenceVisibility();
+      if (this.photo.active) this.photo.suppress();
+      // the near-orthographic camera sits far away: a 600 m depth range would z-fight (dark scribbles on the doors),
+      // so the planes hug the car (a few metres around the orbit target) there
+      const far = this.camera.fov < 5 ? this.camera.position.distanceTo(this.controls.target) : 0;
+      const near = far ? Math.max(0.05, far - 8) : 0.05, farPlane = far ? far + 8 : 600;
+      if (this.camera.near !== near || this.camera.far !== farPlane) { this.camera.near = near; this.camera.far = farPlane; this.camera.updateProjectionMatrix(); }
+      this.renderer.render(this.scene, this.camera);
+    }
+    if (controlsMoving || this.tween || this.hlLevel !== this.hlTarget || this.hlLevel > 0) this.invalidate();
+  };
 
   private resize() {
     const w = Math.max(1, this.host.clientWidth),
@@ -216,11 +231,13 @@ export class SceneController {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.render(this.scene, this.camera);
-    this.dirty = true;
+    this.invalidate();
   }
 
   dispose() {
+    this.disposed = true;
     cancelAnimationFrame(this.raf);
+    this.raf = 0;
     this.photo.dispose();
     this.ro.disconnect();
     this.morph.dispose();
@@ -228,9 +245,33 @@ export class SceneController {
     this.fixtures.dispose();
     this.surfaceDiagnostic.dispose();
     this.hlMat.dispose();
+    this.overlayMat.dispose();
     this.paintTexture?.dispose();
+    this.environment?.dispose();
     for (const r of this.refMeshes.values()) this.disposeRef(r.mesh);
     for (const m of [...this.mats.values(), ...this.xmats.values()]) m.dispose();
+    // Car/preview geometry is replaced frequently and shared by highlight/overlay meshes;
+    // dispose each owning group once, never the sharing views.
+    for (const mesh of this.meshes.values()) mesh.geometry.dispose();
+    this.disposeGroup(this.ghost);
+    this.disposeGroup(this.blended);
+    for (const c of [...this.holeLines.children]) {
+      (c as THREE.Line).geometry?.dispose();
+      ((c as THREE.Line).material as THREE.Material)?.dispose();
+    }
+    for (const o of [this.ground, this.shadow, this.ring, this.sphere]) {
+      o.geometry.dispose();
+      const m = o.material as THREE.MeshBasicMaterial;
+      m.map?.dispose();
+      m.dispose();
+    }
+    this.grid.geometry.dispose();
+    for (const m of (Array.isArray(this.grid.material) ? this.grid.material : [this.grid.material])) m.dispose();
+    for (const o of [this.cage, this.cagePts, this.cageSelPts, this.pillarPts]) {
+      o.geometry.dispose();
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of ms) m.dispose();
+    }
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -268,7 +309,7 @@ export class SceneController {
     this.car = {...this.car, design};
     this.updatePaintTexture();
     this.refreshMaterials();
-    this.dirty = true;
+    this.invalidate();
   }
 
   private updatePaintTexture() {
@@ -348,7 +389,7 @@ export class SceneController {
       this.framed = true;
       this.setView('front34', true);
     }
-    this.dirty = true;
+    this.invalidate();
   }
 
   private refreshMaterials() {
@@ -405,13 +446,12 @@ export class SceneController {
     for (const c of [...this.overlay.children]) {
       this.overlay.remove(c);
     }
-    const mat = new THREE.MeshBasicMaterial({ color: 0xe9b86a, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
     for (const mesh of this.meshes.values()) {
       if (!mesh.visible) continue;
       const hit = this.opts.highlightParts.includes(String(mesh.userData.part)) || this.opts.highlightNames.includes(instanceOfMesh(this.car?.design.fixtures ?? [], mesh.name)?.id ?? '');
-      if (hit) this.overlay.add(new THREE.Mesh(mesh.geometry, mat));
+      if (hit) this.overlay.add(new THREE.Mesh(mesh.geometry, this.overlayMat));
     }
-    this.dirty = true;
+    this.invalidate();
   }
 
   /** Tints the given body regions blue (null fades it out). Cheap: uniforms only. */
@@ -426,7 +466,7 @@ export class SceneController {
       m.uCount.value = Math.min(2, regions.length);
       this.hlTarget = 1;
     } else this.hlTarget = 0;
-    this.dirty = true;
+    this.invalidate();
   }
 
   private syncHighlightMeshes() {
@@ -458,7 +498,7 @@ export class SceneController {
     u.uLevel.value = this.hlLevel;
     u.uTime.value = performance.now() / 1000;
     for (const p of this.hlPairs) p.tint.visible = this.hlLevel > 0 && p.src.visible;
-    this.dirty = true;
+    this.invalidate();
   }
 
   private updateCage() {
@@ -546,7 +586,7 @@ export class SceneController {
     this.pillarPts.geometry.dispose();
     this.pillarPts.geometry = g;
     this.pillarPts.visible = this.opts.pillarEdit;
-    this.dirty = true;
+    this.invalidate();
   }
 
   pickPillar(clientX: number, clientY: number, px = 14): PillarHandle | null {
@@ -579,7 +619,7 @@ export class SceneController {
       }
     }
     this.holeLines.visible = this.opts.holesEdit;
-    this.dirty = true;
+    this.invalidate();
   }
 
   pickHole(clientX: number, clientY: number, px = 18): { id: string; point: Vec3 } | null {
@@ -617,7 +657,7 @@ export class SceneController {
     } else this.updateOverlay();
     this.shadow.visible = !o.engineView;
     this.photo.suppress();
-    this.dirty = true;
+    this.invalidate();
   }
 
   /** Preview uses a world-space delta; the opposite half receives its exact reflected transform. */
@@ -633,7 +673,7 @@ export class SceneController {
     if (delta) this.lastDelta.copy(delta);
     else { this.lastDelta.identity(); this.clearBlended(); }
     this.moveBlended();
-    this.dirty = true;
+    this.invalidate();
   }
 
   /** True while a fixture drag preview (rigid or blended) is on screen. */
@@ -666,14 +706,14 @@ export class SceneController {
     this.fillGroup(this.blended, meshes, 1);
     for (const [name, mesh] of this.meshes) if (instanceOfMesh(this.car.design.fixtures, name)?.id === id) mesh.visible = false;
     this.moveBlended();
-    this.dirty = true;
+    this.invalidate();
   }
 
   /** Translucent ghost of a part (already placed on the body) while it is dragged from the catalogue; null clears it. */
   setGhost(meshes: MeshData[] | null) {
     this.disposeGroup(this.ghost);
     if (meshes?.length) this.fillGroup(this.ghost, meshes, 0.72);
-    this.dirty = true;
+    this.invalidate();
   }
 
   /** Puts the camera at `eye` looking at `target` (used by close-up diagnostics). */
@@ -682,7 +722,7 @@ export class SceneController {
     this.controls.target.set(...target);
     this.camera.position.set(...eye);
     this.controls.update();
-    this.dirty = true;
+    this.invalidate();
   }
 
   get hasGhost(): boolean { return this.ghost.children.length > 0; }
@@ -767,7 +807,7 @@ export class SceneController {
       if (this.ring.visible) {
         this.ring.visible = false;
         this.sphere.visible = false;
-        this.dirty = true;
+        this.invalidate();
       }
       return;
     }
@@ -778,7 +818,7 @@ export class SceneController {
     this.ring.position.set(point[0], point[1], point[2]).addScaledVector(new THREE.Vector3(...normal), 0.004);
     this.ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...normal).normalize());
     this.ring.scale.setScalar(radius);
-    this.dirty = true;
+    this.invalidate();
   }
 
   setView(preset: string, instant = false) {
@@ -849,7 +889,7 @@ export class SceneController {
         this.refGroup.add(mesh);
         e = { mesh, key, view: r.view, visible: r.visible };
         this.refMeshes.set(r.id, e);
-        this.refTex.load(r.dataUrl, (t) => { t.colorSpace = THREE.SRGBColorSpace; mat.map = t; mat.needsUpdate = true; this.dirty = true; });
+        this.refTex.load(r.dataUrl, (t) => { t.colorSpace = THREE.SRGBColorSpace; mat.map = t; mat.needsUpdate = true; this.invalidate(); });
       }
       const m = e.mesh, ax = VIEW_AXES[r.view];
       const R = new THREE.Vector3(...ax.right), U = new THREE.Vector3(...ax.up), N = new THREE.Vector3().crossVectors(R, U);
@@ -864,7 +904,7 @@ export class SceneController {
       e.visible = r.visible;
     }
     this.syncReferenceVisibility();
-    this.dirty = true;
+    this.invalidate();
   }
 
   private cameraView() {
@@ -900,7 +940,7 @@ export class SceneController {
     this.photoView = null;
     this.controls.update();
     this.setOptions(this.opts);
-    this.dirty = true;
+    this.invalidate();
   }
 
   /** Bounding sphere of the car, used to fit every photo framing. */
@@ -936,7 +976,7 @@ export class SceneController {
       this.camera.position.copy(c).addScaledVector(dir, fitDistance(r, fov, this.camera.aspect));
       this.controls.update();
     }
-    this.dirty = true;
+    this.invalidate();
   }
 
   /** Renders the car alone at `scale` times the viewport and resolves with a PNG. The UI is DOM, so it is never captured. */
@@ -954,7 +994,7 @@ export class SceneController {
     restoreBackdrop();
     this.renderer.setPixelRatio(pixelRatio);
     this.resize();
-    this.dirty = true;
+    this.invalidate();
     if (!blob) throw new Error('The browser could not encode the image');
     return { blob, width: size.width, height: size.height, scale: size.scale };
   }
@@ -970,7 +1010,7 @@ export class SceneController {
     this.controls.maxDistance = on ? 30 * ratio : 30;
     this.controls.minDistance = on ? 1.2 * ratio : 1.2;
     this.controls.update();
-    this.dirty = true;
+    this.invalidate();
   }
 
   /** Plane point (view-plane h, v) under a pointer, for dragging a reference image; null if it misses. */
@@ -1021,10 +1061,11 @@ export class SceneController {
       this.camera.position.copy(toPos);
       this.controls.target.copy(toT);
       this.controls.update();
-      this.dirty = true;
+      this.invalidate();
       return;
     }
     this.tween = { t0: performance.now(), dur: 380, fromPos: this.camera.position.clone(), toPos, fromT: this.controls.target.clone(), toT };
+    this.invalidate();
   }
 
   private stepTween() {
@@ -1034,7 +1075,7 @@ export class SceneController {
     const e = 1 - Math.pow(1 - k, 3);
     this.camera.position.lerpVectors(t.fromPos, t.toPos, e);
     this.controls.target.lerpVectors(t.fromT, t.toT, e);
-    this.dirty = true;
+    this.invalidate();
     if (k >= 1) this.tween = null;
   }
 

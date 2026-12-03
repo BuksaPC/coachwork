@@ -1,6 +1,7 @@
 import { paramFocus, regionForParam } from './param-region';
 import { attachPaintEditor } from './paint-editor';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { lazy, Suspense } from 'preact/compat';
 import { editSelection } from '../../body/select-morph';
 import type { BrushStroke } from '../../body';
 import type { Vec3 } from '../../core/mesh';
@@ -12,11 +13,12 @@ import { useStore } from '../state/store';
 import { SceneController, type ViewOptions } from './scene';
 import { ReferencePanel } from '../components/ReferencePanel';
 import { updateReference } from '../reference/reference';
-import { PhotoPanel } from './PhotoPanel';
 import { PHOTO_DEFAULTS, type PhotoSettings } from './photo';
 import { BlueprintViewerDraw } from './BlueprintViewerDraw';
 import { useSession } from '../state/blueprint-session';
 import { useBlankBuild } from '../state/blueprint-blank';
+
+const PhotoPanel = lazy(() => import('./PhotoPanel').then((m) => ({ default: m.PhotoPanel })));
 
 const VIEWS = [
   ['front34', '3/4'],
@@ -238,15 +240,17 @@ export function Viewport() {
       <div class="gl-host" ref={host} />
       {glError && <div class="gl-error">3D view unavailable: {glError}</div>}
       {photo && (
-        <PhotoPanel
-          settings={photo}
-          status={photoStatus}
-          busy={photoBusy}
-          onChange={(patch) => { setPhoto((p) => (p ? { ...p, ...patch } : p)); }}
-          onView={(view) => { setPhoto((p) => (p ? { ...p, view } : p)); sc.current?.photoFrame(view); }}
-          onSave={savePhoto}
-          onExit={exitPhoto}
-        />
+        <Suspense fallback={<div class="photo-loading" role="status">Opening photo mode…</div>}>
+          <PhotoPanel
+            settings={photo}
+            status={photoStatus}
+            busy={photoBusy}
+            onChange={(patch) => { setPhoto((p) => (p ? { ...p, ...patch } : p)); }}
+            onView={(view) => { setPhoto((p) => (p ? { ...p, view } : p)); sc.current?.photoFrame(view); }}
+            onSave={savePhoto}
+            onExit={exitPhoto}
+          />
+        </Suspense>
       )}
       {!photo && <>
       <div class="vp-bar vp-views vp-full-controls" role="toolbar" aria-label="Camera views">

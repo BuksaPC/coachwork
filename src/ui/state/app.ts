@@ -111,19 +111,31 @@ export interface BuildState {
 export const buildStore = new Store<BuildState>({ car: null, building: false, error: null, ms: 0, count: 0, mode: null, rev: -1 });
 
 const AUTOSAVE_KEY = 'coachwork.autosave.v1';
+const AUTOSAVE_RECOVERY_KEY = 'coachwork.autosave.rejected';
+let restoreNotice: string | null = null;
 
 function loadInitial(): CarDesign {
   try {
     const raw = localStorage.getItem(AUTOSAVE_KEY);
-    if (raw) return normalizeDesign(JSON.parse(raw));
-  } catch {
-    /* ignore: corrupt or unavailable storage */
+    if (raw) {
+      try {
+        return normalizeDesign(JSON.parse(raw));
+      } catch (e) {
+        // Keep the rejected payload for manual recovery, but remove it from the startup
+        // path so the same corrupt/newer autosave cannot fail every subsequent launch.
+        try { localStorage.setItem(AUTOSAVE_RECOVERY_KEY, raw); } catch { /* quota/private mode */ }
+        try { localStorage.removeItem(AUTOSAVE_KEY); } catch { /* read-only storage */ }
+        restoreNotice = `Autosave could not be restored (${e instanceof Error ? e.message : String(e)}). A new coupe was opened; the rejected data was kept under ${AUTOSAVE_RECOVERY_KEY}.`;
+      }
+    }
+  } catch (e) {
+    restoreNotice = `Autosave storage is unavailable (${e instanceof Error ? e.message : String(e)}). A new coupe was opened.`;
   }
   return newCar('coupe');
 }
 
 export const designStore = new DesignStore(loadInitial());
-export const service = new BuildService();
+export const service = new BuildService((message) => notify(message, 'error'));
 
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 export function notify(text: string, kind: 'info' | 'error' = 'info'): void {
@@ -187,6 +199,10 @@ let started = false;
 export function startApp(): void {
   if (started) return;
   started = true;
+  if (restoreNotice) {
+    notify(restoreNotice, 'error');
+    restoreNotice = null;
+  }
   const s = designStore.state;
   builder.schedule(s.get().design, s.get().rev, 0);
   s.subscribe(() => builder.schedule(s.get().design, s.get().rev));

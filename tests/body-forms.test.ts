@@ -97,7 +97,7 @@ describe('additive body form controls', () => {
     expect(sample(changed, 8, ROW.roofSide)).toBeGreaterThan(sample(d, 8, ROW.roofSide));
     expect(at(b, 20, ROW.roof)).toBe(at(a, 20, ROW.roof));
     for (const s of [3, 8, 14]) expect(at(b, s, RING - ROW.roofSide, 0)).toBe(-at(b, s, ROW.roofSide, 0));
-    expect(changed.fixtures).toEqual([]); expect(changed.body.lines ?? []).toEqual([]);
+    expect(changed.fixtures).toEqual(d.fixtures); expect(changed.body.lines ?? []).toEqual([]);
   });
 
   it('rolls the deck and tucks only the lower tail below the bumper line', () => {

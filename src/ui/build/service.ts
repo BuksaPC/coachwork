@@ -5,7 +5,6 @@ import type { BodyHole, CarDesign, FixtureInstance, Values } from '../../core/de
 import type { BrushStroke } from '../../body';
 import type { Vec3 } from '../../core/mesh';
 import { stripReferences } from '../reference/reference';
-import { BuildHost } from './host';
 import type { BuildBackend, BuiltLite, Request, Response } from './types';
 
 type DistOmit<T, K extends string> = T extends unknown ? Omit<T, K> : never;
@@ -19,10 +18,16 @@ function withoutReferences<T extends object>(req: T): T {
 
 class MainBackend implements BuildBackend {
   readonly mode = 'main' as const;
-  private host = new BuildHost();
+  private host: Promise<import('./host').BuildHost> | null = null;
+  private getHost() {
+    // The full synchronous builder is roughly a megabyte of engine/body/export code.
+    // A healthy browser worker already contains it, so do not parse a duplicate copy on
+    // the UI thread unless worker creation or execution actually fails.
+    return this.host ??= import('./host').then(({ BuildHost }) => new BuildHost());
+  }
   private async call(req: Request) {
     await new Promise((r) => setTimeout(r, 0)); // let the UI paint first
-    const r = this.host.handle(withoutReferences(req), false);
+    const r = (await this.getHost()).handle(withoutReferences(req), false);
     return { result: await r.result, ms: r.ms };
   }
   private id = 0;
@@ -85,6 +90,9 @@ class WorkerBackend implements BuildBackend {
       else p.reject(new Error(m.error));
     };
   }
+  terminate() {
+    this.worker.terminate();
+  }
   fail(err: Error) {
     for (const p of this.pending.values()) p.reject(err);
     this.pending.clear();
@@ -144,7 +152,8 @@ class WorkerBackend implements BuildBackend {
 /** Delegating backend that switches to the main thread if the worker cannot start. */
 export class BuildService implements BuildBackend {
   private backend: BuildBackend;
-  constructor() {
+  private workerFailureReported = false;
+  constructor(private onWorkerFailure?: (message: string) => void) {
     this.backend = this.start();
   }
   get mode() {
@@ -154,15 +163,36 @@ export class BuildService implements BuildBackend {
     try {
       const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
       const wb = new WorkerBackend(worker);
-      worker.onerror = (e) => {
-        console.warn('Build worker failed, falling back to the main thread', e.message);
+      const failed = (detail: string) => {
+        // A worker can report both `error` and `messageerror` for one crash. Swap the
+        // backend once, reject outstanding calls so retry() can replay them, and surface
+        // the recovery to the UI instead of silently changing execution modes.
+        if (this.backend !== wb) return;
+        const message = detail || 'The build worker stopped unexpectedly';
+        console.warn('Build worker failed, retrying on the main thread', message);
         this.backend = new MainBackend();
+        wb.terminate();
         wb.fail(new Error('worker-failed'));
+        if (!this.workerFailureReported) {
+          this.workerFailureReported = true;
+          this.onWorkerFailure?.(`Build worker stopped (${message}). The build was retried on the main thread.`);
+        }
       };
+      worker.onerror = (e) => failed(e.message);
+      worker.onmessageerror = () => failed('it returned an unreadable response');
       return wb;
     } catch {
       return new MainBackend();
     }
+  }
+
+  /** Tries to restore background builds after a worker crash; the next request uses it. */
+  retryWorker(): boolean {
+    if (this.backend.mode === 'worker') return true;
+    const next = this.start();
+    this.backend = next;
+    if (next.mode === 'worker') this.workerFailureReported = false;
+    return next.mode === 'worker';
   }
   private async retry<T>(fn: (b: BuildBackend) => Promise<T>): Promise<T> {
     try {

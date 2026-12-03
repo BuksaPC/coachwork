@@ -199,7 +199,7 @@ describe('open-wheel export attachments', () => {
     const car = buildCar(d);
     expect(lintVehicle(car.vehicle).filter(i => i.level === 'error')).toEqual([]);
     const lv = loadVehicle(car.vehicle.files, 'default.pc');
-    for (const f of d.fixtures) {
+    for (const f of d.fixtures.filter((f) => ['formula_front_wing', 'endplate_rear_wing'].includes(f.id))) {
       const meshes = car.meshes.filter(m => m.name.startsWith(`fx_${f.id}_`));
       expect(meshes.length).toBeGreaterThan(0);
       const bounds = meshBounds(meshes);

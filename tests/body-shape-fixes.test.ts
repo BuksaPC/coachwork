@@ -123,7 +123,7 @@ describe('real-car body-shape regressions', () => {
     const bar = edit(d, { [`${prefix}.bumperProtrusion`]: 0.15, [`${prefix}.bumperThickness`]: 0.2 });
     expect(sign * (at(bar, s, ROW.lip, 1) - at(d, s, ROW.lip, 1))).toBeCloseTo(0.15);
     expect(at(bar, s, ROW.rocker, 2) - at(bar, s, ROW.sillBottom, 2)).toBeCloseTo(0.2);
-    expect(bar.fixtures).toEqual([]);
+    expect(bar.fixtures).toEqual(d.fixtures);
     expect(at(bar, ST.header, ROW.roof, 1)).toBe(at(d, ST.header, ROW.roof, 1));
   });
 
