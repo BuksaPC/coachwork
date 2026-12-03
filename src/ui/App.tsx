@@ -43,12 +43,13 @@ export function App() {
     return installShortcuts();
   }, []);
   const tab = useStore(ui, (s) => s.tab);
+  const [panelWidth, setPanelWidth] = useState<number | null>(() => readPanelWidth());
   const View = TAB_VIEW[tab];
   const label = TABS.find((t) => t.id === tab)!.label;
   return (
-    <div class="app">
+    <div class="app" style={panelWidth === null ? undefined : `--panel-user-width: ${panelWidth}px`}>
       <TopBar />
-      <nav class="rail" aria-label="Tools" role="tablist" aria-orientation="vertical">
+      <nav class="rail" aria-label="Tools" role="tablist">
         {TABS.map((t) => (
           <button key={t.id} role="tab" id={`tab-${t.id}`} aria-selected={t.id === tab} aria-controls="panel" class={t.id === tab ? 'on' : ''} onClick={() => setTab(t.id)} title={`${t.label} (${t.key})`}>
             <Icon name={t.id} />
@@ -62,6 +63,7 @@ export function App() {
         <Toast />
       </main>
       <aside class={`panel ${WIDE.includes(tab) ? 'wide' : ''}${tab === 'engine' || tab === 'chassis' ? ' xwide' : ''}`} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        <PanelResizeHandle width={panelWidth} onChange={setPanelWidth} />
         <h2 class="panel-title">{label}</h2>
         <div class="panel-body">
           <TrimNotice tab={tab} />
@@ -73,10 +75,74 @@ export function App() {
   );
 }
 
+const PANEL_WIDTH_KEY = 'coachwork.panel-width';
+
+function readPanelWidth(): number | null {
+  try {
+    const value = Number(localStorage.getItem(PANEL_WIDTH_KEY));
+    return Number.isFinite(value) && value >= 320 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberPanelWidth(width: number) {
+  try {
+    localStorage.setItem(PANEL_WIDTH_KEY, String(Math.round(width)));
+  } catch {
+    // Storage can be disabled (for example in a private desktop shell).
+  }
+}
+
+function clampPanelWidth(width: number) {
+  return Math.max(320, Math.min(Math.floor(window.innerWidth * 0.5), width));
+}
+
+function PanelResizeHandle({ width, onChange }: { width: number | null; onChange: (width: number) => void }) {
+  const active = useRef(false);
+  const resize = (clientX: number) => onChange(clampPanelWidth(window.innerWidth - clientX));
+  return (
+    <div
+      class="panel-resizer"
+      role="separator"
+      aria-label="Resize settings panel"
+      aria-orientation="vertical"
+      aria-valuemin={320}
+      aria-valuemax={typeof window === 'undefined' ? 960 : Math.floor(window.innerWidth * 0.5)}
+      aria-valuenow={width ?? undefined}
+      tabIndex={0}
+      onPointerDown={(e) => {
+        if (window.innerWidth < 1200) return;
+        active.current = true;
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        resize(e.clientX);
+      }}
+      onPointerMove={(e) => { if (active.current) resize(e.clientX); }}
+      onPointerUp={(e) => {
+        if (!active.current) return;
+        active.current = false;
+        const next = clampPanelWidth(window.innerWidth - e.clientX);
+        onChange(next);
+        rememberPanelWidth(next);
+      }}
+      onPointerCancel={() => { active.current = false; }}
+      onKeyDown={(e) => {
+        if (window.innerWidth < 1200 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+        e.preventDefault();
+        const current = width ?? Math.min(470, window.innerWidth * 0.5);
+        const next = clampPanelWidth(current + (e.key === 'ArrowLeft' ? 16 : -16));
+        onChange(next);
+        rememberPanelWidth(next);
+      }}
+    />
+  );
+}
+
 function TopBar() {
   const design = useStore(designStore.state, (s) => s.design);
   const { canUndo, canRedo, dirty } = useStore(designStore.state, (s) => ({ canUndo: s.canUndo, canRedo: s.canRedo, dirty: s.dirty }), );
   const [menu, setMenu] = useState(false);
+  const actionMenu = useRef<HTMLDetailsElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const save = () => {
     downloadBlob(JSON.stringify(designStore.raw, null, 2), `${designStore.design.meta.vehicleId}.coachwork.json`, 'application/json');
@@ -93,10 +159,14 @@ function TopBar() {
       notify(`Could not open the design: ${e instanceof Error ? e.message : e}`, 'error');
     }
   };
+  const runMenuAction = (action: () => void) => {
+    actionMenu.current?.removeAttribute('open');
+    action();
+  };
   (window as unknown as { __cwSave?: () => void }).__cwSave = save;
   return (
     <header class="topbar">
-      <div class="brand"><span class="mark" aria-hidden="true" />Coachwork</div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true" />Coachwork</div>
       <input
         class="car-name"
         aria-label="Car name"
@@ -106,15 +176,28 @@ function TopBar() {
       />
       <TrimBar />
       {dirty && <span class="dirty" title="Unsaved changes" aria-label="Unsaved changes" />}
-      <button class="btn" aria-haspopup="dialog" onClick={() => setMenu(true)}>New car</button>
+      <button class="btn topbar-new" aria-haspopup="dialog" onClick={() => setMenu(true)}>New car</button>
       {menu && <BodyGallery title="New car" onClose={() => setMenu(false)} onChoose={(id) => { designStore.reset(newCar(id), true); ui.patch({ selection: null }); setMenu(false); }} />}
       <div class="spacer" />
-      <button class="btn icon" disabled={!canUndo} onClick={() => designStore.undo()} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
-      <button class="btn icon" disabled={!canRedo} onClick={() => designStore.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
-      <button class="btn" onClick={save} title="Save design (Ctrl+S)">Save design</button>
-      <button class="btn" onClick={() => file.current?.click()}>Open design</button>
+      <div class="topbar-actions">
+        <button class="btn icon" disabled={!canUndo} onClick={() => designStore.undo()} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+        <button class="btn icon" disabled={!canRedo} onClick={() => designStore.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+        <button class="btn" onClick={save} title="Save design (Ctrl+S)">Save design</button>
+        <button class="btn" onClick={() => file.current?.click()}>Open design</button>
+        <button class="btn primary" onClick={() => setTab('export')}>Export</button>
+      </div>
+      <details class="topbar-menu" ref={actionMenu}>
+        <summary class="btn icon" aria-label="File and edit menu">•••</summary>
+        <div class="menu topbar-menu-popover">
+          <button onClick={() => runMenuAction(() => setMenu(true))}>New car</button>
+          <button disabled={!canUndo} onClick={() => runMenuAction(() => designStore.undo())}>Undo</button>
+          <button disabled={!canRedo} onClick={() => runMenuAction(() => designStore.redo())}>Redo</button>
+          <button onClick={() => runMenuAction(save)}>Save design</button>
+          <button onClick={() => runMenuAction(() => file.current?.click())}>Open design</button>
+          <button onClick={() => runMenuAction(() => setTab('export'))}>Export</button>
+        </div>
+      </details>
       <input ref={file} type="file" accept=".json,application/json" hidden data-testid="open-file" onChange={(e) => { void open((e.target as HTMLInputElement).files?.[0]); (e.target as HTMLInputElement).value = ''; }} />
-      <button class="btn primary" onClick={() => setTab('export')}>Export</button>
     </header>
   );
 }
