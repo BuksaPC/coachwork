@@ -13,8 +13,8 @@ for (const { id } of BODY_TYPES) describe(`${id} fixture fit`, () => {
   const d = createDefaultDesign(id), body = buildBody(d), s = body.surface;
   it('defaults use the end faces, body-scale lamps and bumper-height plates', () => {
     const fs = defaultFixtures(id, s);
-    for (const [type, front] of [['headlight', true], ['taillight', false]] as const) {
-      const f = fs.find((f) => f.type === type)!;
+    for (const [fixtureId, front] of [['headlight', true], ['taillight', false]] as const) {
+      const f = fs.find((f) => f.id === fixtureId)!;
       const p = s.pointAt(f.anchor.u, f.anchor.v), face = endFace(s, front)!;
       expect(p.normal[1] * (front ? -1 : 1)).toBeGreaterThan(0.5);
       expect(p.position[2]).toBeGreaterThanOrEqual(face.zLo - 0.01);
@@ -32,7 +32,7 @@ for (const { id } of BODY_TYPES) describe(`${id} fixture fit`, () => {
   });
   it('face-local end and both side coordinates round-trip to the existing anchor', () => {
     const fs = defaultFixtures(id, s);
-    for (const f of fs.filter((f) => ['headlight', 'taillight', 'mirror'].includes(f.type))) {
+    for (const f of fs.filter((f) => ['headlight', 'taillight', 'mirror'].includes(f.id))) {
       for (const v of [f.anchor.v, 1 - f.anchor.v]) {
         const p = s.pointAt(f.anchor.u, v);
         const c = facePlacement(p.position, p.normal, s.layout);
@@ -54,6 +54,37 @@ for (const { id } of BODY_TYPES) describe(`${id} fixture fit`, () => {
     }
   });
 });
+
+it('createDefaultDesign gives every body template buildable, body-fitted lights', () => {
+  for (const { id } of BODY_TYPES) {
+    const design = createDefaultDesign(id);
+    const body = buildBody(design);
+    const lights = design.fixtures.filter((f) => /(?:head|tail)light/.test(f.type));
+    expect(lights.map((f) => f.id), id).toEqual(['headlight', 'taillight']);
+    expect(design.body.values['nose.grilleSize'], id).toBe(0);
+    expect(design.body.values['nose.intakeSize'], id).toBe(0);
+
+    let meshes: ReturnType<typeof buildFixtures> = [];
+    expect(() => { meshes = buildFixtures(design, body.surface, body.panels); }, `${id} fixtures build`).not.toThrow();
+    expect(meshes.length, id).toBeGreaterThan(0);
+    for (const mesh of meshes) assertValidMesh(mesh);
+
+    for (const light of lights) {
+      const lightMeshes = buildFixtures({ ...design, fixtures: [{ ...light, mirror: false }] }, body.surface, body.panels);
+      let gap = Infinity;
+      for (const mesh of lightMeshes) {
+        for (let i = 0; i < mesh.positions.length; i += 3) {
+          const point: [number, number, number] = [mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2]];
+          const skin = body.surface.project(point).position;
+          gap = Math.min(gap, Math.hypot(point[0] - skin[0], point[1] - skin[1], point[2] - skin[2]));
+        }
+      }
+      expect(gap, `${id}/${light.id} touches the body`).toBeLessThan(0.05);
+      const anchor = body.surface.pointAt(light.anchor.u, light.anchor.v);
+      expect(Math.abs(anchor.normal[1]), `${id}/${light.id} is on an end face`).toBeGreaterThan(0.5);
+    }
+  }
+}, 120_000);
 
 it('face-local invalid coordinates miss rather than jumping to the roof', () => {
   const s = buildBody(createDefaultDesign()).surface;

@@ -4,21 +4,29 @@ import { BodyGallery } from './components/BodyGallery';
 import { Icon } from './components/icons';
 import { EngineFitNotice } from './components/EngineFitNotice';
 import { WarningsList } from './components/WarningsList';
-import { BodyTab, ChassisTab, InteriorTab, PaintTab, WheelsTab } from './tabs/simple';
-import { DrivetrainTab } from './tabs/DrivetrainTab';
-import { EngineTab } from './tabs/EngineTab';
-import { ExportTab } from './tabs/ExportTab';
-import { FixturesTab } from './tabs/FixturesTab';
-import { PanelsTab } from './tabs/PanelsTab';
-import { SummaryTab } from './tabs/SummaryTab';
-import { SculptTab } from './tabs/SculptTab';
-import { BlueprintTab } from './tabs/BlueprintTab';
+import { BodyTab } from './tabs/BodyTab';
 import { buildStore, designStore, downloadBlob, notify, requestView, setTab, startApp, TABS, ui, type TabId } from './state/app';
 import { newCar, removeFixture, removeHole, setPanelRemoved } from './state/design-ops';
 import { useStore } from './state/store';
 import { Viewport } from './viewport/Viewport';
+import { lazyPanel } from './lazy-panel';
 import './styles.css';
 import { hiddenInBlank, useBlankBuild } from './state/blueprint-blank';
+
+// Body is the initial route and stays eager. Every other editor is fetched only when its
+// tab is first opened, so engine simulation, export and blueprint code do not delay startup.
+const SculptTab = lazyPanel(() => import('./tabs/SculptTab').then((m) => ({ default: m.SculptTab })));
+const BlueprintTab = lazyPanel(() => import('./tabs/BlueprintTab').then((m) => ({ default: m.BlueprintTab })));
+const PanelsTab = lazyPanel(() => import('./tabs/PanelsTab').then((m) => ({ default: m.PanelsTab })));
+const FixturesTab = lazyPanel(() => import('./tabs/FixturesTab').then((m) => ({ default: m.FixturesTab })));
+const WheelsTab = lazyPanel(() => import('./tabs/simple').then((m) => ({ default: m.WheelsTab })));
+const ChassisTab = lazyPanel(() => import('./tabs/simple').then((m) => ({ default: m.ChassisTab })));
+const EngineTab = lazyPanel(() => import('./tabs/EngineTab').then((m) => ({ default: m.EngineTab })));
+const DrivetrainTab = lazyPanel(() => import('./tabs/DrivetrainTab').then((m) => ({ default: m.DrivetrainTab })));
+const InteriorTab = lazyPanel(() => import('./tabs/simple').then((m) => ({ default: m.InteriorTab })));
+const PaintTab = lazyPanel(() => import('./tabs/simple').then((m) => ({ default: m.PaintTab })));
+const SummaryTab = lazyPanel(() => import('./tabs/SummaryTab').then((m) => ({ default: m.SummaryTab })));
+const ExportTab = lazyPanel(() => import('./tabs/ExportTab').then((m) => ({ default: m.ExportTab })));
 
 const TAB_VIEW: Record<TabId, () => preact.JSX.Element> = {
   body: BodyTab,

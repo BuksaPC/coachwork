@@ -18,7 +18,7 @@ import { currentDyno, detailedExportSpec } from '../engine/cycle/stored';
 import { BODY_TYPES, bodyParamDefs, bodyPreset, buildBody } from '../body';
 import { chassisParamDefs, drivetrainParamDefs, buildVehicle, loadVehicle } from '../beamng';
 import { ENGINE_PRESETS, buildEngineMeshes, engineParamDefs, simulateEngine } from '../engine';
-import { buildFixtures, buildInterior, buildWheels, interiorParamDefs, paintParamDefs, wheelParamDefs } from '../parts';
+import { buildFixtures, buildInterior, buildWheels, defaultFixtures, interiorParamDefs, paintParamDefs, wheelParamDefs } from '../parts';
 import type { BodySurface, BuiltCar, CarLayout, EngineSpec } from './contracts';
 import { DESIGN_FORMAT, DESIGN_VERSION, type CarDesign, type ReferenceImage } from './design';
 import { transformMesh, type MeshData, type Vec3 } from './mesh';
@@ -69,7 +69,10 @@ export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): Ca
     format: DESIGN_FORMAT,
     version: DESIGN_VERSION,
     meta: { name: 'Untitled Coupe', brand: 'Coachwork', vehicleId: 'cw_untitled', author: '', year: 2026, bodyStyle: 'Coupe' },
-    body: { template, values: { ...defaultsOf(bodyParamDefs), ...bodyPreset(template) }, sculpt: { topology: '', offsets: {} }, cuts: [], removedPanels: [], holes: [] },
+    // Catalogue grilles replace the two old, flat black holes cut directly into the nose.
+    // Keeping those legacy openings as well as a grille fixture produced a stacked pair of
+    // featureless slots on a new car.
+    body: { template, values: { ...defaultsOf(bodyParamDefs), ...bodyPreset(template), 'nose.grilleSize': 0, 'nose.intakeSize': 0 }, sculpt: { topology: '', offsets: {} }, cuts: [], removedPanels: [], holes: [] },
     fixtures: [],
     wheels: { ...defaultsOf(wheelParamDefs), ...classWheelValues(template) },
     chassis: defaultsOf(chassisParamDefs),
@@ -86,8 +89,9 @@ export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): Ca
     ...ENGINE_PRESETS
   ];
   let chosen = candidates[0];
+  let starterBody: ReturnType<typeof buildBody> | undefined;
   if (candidates.length) {
-    const body = (buildBody as (d: CarDesign, o?: { quality: 'preview' | 'export' }) => ReturnType<typeof buildBody>)(design, { quality: 'preview' });
+    const body = starterBody = (buildBody as (d: CarDesign, o?: { quality: 'preview' | 'export' }) => ReturnType<typeof buildBody>)(design, { quality: 'preview' });
     const transverse = drivetrain['engine.orientation'] === 'transverse';
     for (const preset of candidates.slice(0, 8)) {
       const values = { ...defaultsOf(engineParamDefs), ...preset.values };
@@ -100,7 +104,12 @@ export function createDefaultDesign(template = BODY_TYPES[0]?.id ?? 'coupe'): Ca
     }
   }
   design.engines = [{ id: 'engine_a', name: chosen?.label ?? 'Engine', values: { ...defaultsOf(engineParamDefs), ...(chosen?.values ?? {}) } }];
-  // New cars start bare: the user installs fixtures from the catalogue (src/parts catalog.ts).
+  // A deterministic, body-fitted fixture set makes a new template read as a finished car.
+  // Reuse the body already made for engine fit so this adds no second startup body build.
+  starterBody ??= (buildBody as (d: CarDesign, o?: { quality: 'preview' | 'export' }) => ReturnType<typeof buildBody>)(design, { quality: 'preview' });
+  // Catalogue wings are optional styling and add a large breakable aero part to the physics
+  // model. Keep the starter car neutral and stable; the remaining fitted fixtures are trim.
+  design.fixtures = defaultFixtures(template, starterBody.surface).filter((fixture) => fixture.id !== 'spoiler');
   return design;
 }
 

@@ -390,7 +390,7 @@ export function defaultFixtures(template: string, surface?: BodySurface): Fixtur
   const sporty = /coupe|sport|super|proto|roadster|convertible|gt|race/.test(t);
   const exotic = /super|proto/.test(t);
   const tall = /suv|truck|pickup|van|off|kei/.test(t);
-  const open = /convertible|roadster/.test(t);
+  const open = /convertible|roadster|formula|buggy|hotrod/.test(t);
   const inst = (id: string, type: string, a: { u: number; v: number }, o: Partial<FixtureInstance> = {}): FixtureInstance => ({
     id,
     type,
@@ -404,12 +404,12 @@ export function defaultFixtures(template: string, surface?: BodySurface): Fixtur
   if (!surface) {
     const A = (u: number, v: number) => ({ u, v });
     return [
-      inst('headlight', 'headlight', A(0.012, 0.3), { mirror: true }),
-      inst('taillight', 'taillight', A(0.988, 0.3), { mirror: true }),
-      inst('grille', 'grille', A(0.003, 0.08)),
+      inst('headlight', 'modern_headlight', A(0.012, 0.3), { mirror: true, values: { style: 'projector', drlShape: 'l', width: 0.28, height: 0.09, _variant: 'hl_mod_projector_l' } }),
+      inst('taillight', 'modern_taillight', A(0.988, 0.3), { mirror: true, values: { style: 'c', width: 0.27, height: 0.09, indicator: true, _variant: 'tl_mod_c' } }),
+      inst('grille', 'grille', A(0.003, 0.08), { values: { style: 'honeycomb', shape: 'trapezoid', finish: 'black', count: 14, width: 0.54, height: 0.14, _variant: 'grille_honeycomb' } }),
       inst('plate_front', 'license_plate', A(0.0, 0.0)),
       inst('plate_rear', 'license_plate', A(1.0, 0.0)),
-      inst('mirror', 'mirror', A(0.36, 0.38), { mirror: true }),
+      inst('mirror', 'mirror', A(0.36, 0.38), { mirror: true, values: { style: 'aero', housing: 'body', doorFrame: true, _variant: 'mirror_aero' } }),
       inst('door_handle', 'door_handle', A(0.43, 0.3), { mirror: true }),
       inst('exhaust', 'exhaust_tip', A(0.995, 0.03), { mirror: true })
     ];
@@ -436,10 +436,19 @@ export function defaultFixtures(template: string, surface?: BodySurface): Fixtur
       const a = front.at(x, z);
       if (a) list.push(inst(id, type, a, o));
     };
-    put('headlight', 'headlight', 0.68, 0.72, { mirror: true, values: { style: exotic ? 'led_strip' : sporty ? 'projector' : /kei|hatch/.test(t) ? 'round' : 'rectangular', width: lampW, height: exotic ? 0.06 : /kei|hatch/.test(t) && !sporty ? lampW : lampW * 0.45 } });
+    put('headlight', 'modern_headlight', 0.68, 0.72, { mirror: true, values: {
+      style: exotic ? 'split' : /truck|pickup|van|off/.test(t) ? 'matrix' : 'projector',
+      drlShape: sporty ? 'l' : 'eyebrow', cells: tall ? 6 : 5,
+      width: lampW, height: clamp(lampW * (exotic ? 0.28 : tall ? 0.42 : 0.34), 0.055, 0.13),
+      _variant: exotic ? 'hl_mod_split' : tall ? 'hl_mod_matrix' : 'hl_mod_projector_l'
+    } });
     put('indicator_f', 'indicator', 0.82, 0.42, { mirror: true });
     put('foglight', 'foglight', 0.6, 0.18, { mirror: true });
-    put('grille', 'grille', 0, 0.66, { offset: 0.006, values: { style: sporty ? 'honeycomb' : 'bars', width: clamp(bw * 0.3, 0.3, 0.7), height: clamp(rg * 0.28, 0.07, 0.18) } }, 0);
+    put('grille', 'grille', 0, 0.52, { offset: 0.006, values: {
+      style: sporty ? 'honeycomb' : 'bars', shape: sporty ? 'trapezoid' : 'rect', finish: sporty ? 'black' : 'chrome',
+      width: clamp(bw * (tall ? 0.38 : 0.3), 0.3, 0.74), height: clamp(rg * (tall ? 0.34 : 0.28), 0.07, 0.2),
+      _variant: sporty ? 'grille_honeycomb' : 'grille_bars'
+    } }, 0);
     put('badge_front', 'badge', 0, 0.88, { values: { shape: 'ring', size: 0.08 } }, 0);
     put('plate_front', 'license_plate', 0, 0.24, { offset: 0.045 }, 0);
     if (/pickup|suv/.test(t)) put('tow_hook', 'tow_hook', 0.35, 0.05, {});
@@ -448,7 +457,7 @@ export function defaultFixtures(template: string, surface?: BodySurface): Fixtur
     const rg = rear.zHi - rear.zLo;
     const zAt = (f: number) => rear.zLo + f * rg;
     const put = (id: string, type: string, xf: number, zf: number, o: Partial<FixtureInstance> = {}, absX?: number) => {
-      const z = Math.min(zAt(zf), rear.zLo + (type === 'taillight' ? 0.42 : 0.4));
+      const z = Math.min(zAt(zf), rear.zLo + (/taillight/.test(type) ? 0.42 : 0.4));
       const vals = o.values ?? {};
       if (typeof vals.height === 'number') vals.height = Math.min(vals.height, rg * 0.65);
       if (typeof vals.width === 'number') vals.width = Math.min(vals.width, Math.max(0.06, rear.halfWidth(z) * (o.mirror ? 0.72 : 1.8)));
@@ -457,7 +466,11 @@ export function defaultFixtures(template: string, surface?: BodySurface): Fixtur
       const a = rear.at(x, z);
       if (a) list.push(inst(id, type, a, o));
     };
-    put('taillight', 'taillight', 0.72, 0.62, { mirror: true, values: exotic ? { style: 'strip', width: lampW * 1.2, height: 0.07 } : sporty ? { style: 'strip', width: lampW * 1.3, height: 0.08 } : { style: 'cluster', width: lampW * 0.9, height: lampW * 0.4 } });
+    put('taillight', 'modern_taillight', 0.72, 0.62, { mirror: true, values: {
+      style: exotic ? 'blades' : sporty ? 'c' : tall ? 'l' : 'smoked',
+      width: clamp(lampW * (sporty ? 1.15 : 0.95), 0.14, 0.38), height: clamp(lampW * 0.35, 0.055, 0.12),
+      blades: 6, indicator: true, _variant: exotic ? 'tl_mod_blades' : sporty ? 'tl_mod_c' : tall ? 'tl_mod_l' : 'tl_mod_smoked'
+    } });
     put('plate_rear', 'license_plate', 0, 0.24, { offset: 0.045 }, 0);
     put('exhaust', 'exhaust_tip', exotic ? 0.35 : 0.6, 0.0, { mirror: true, values: { style: sporty ? 'oval' : 'round' } });
   }
@@ -484,7 +497,7 @@ export function defaultFixtures(template: string, surface?: BodySurface): Fixtur
     if (mh) break;
     mh = side(yBase + 0.3, belt + 0.02 - dz);
   }
-  if (mh) list.push(inst('mirror', 'mirror', { u: mh.u, v: mh.v }, { mirror: true, values: { style: sporty ? 'aero' : 'classic', doorFrame: true } }));
+  if (mh) list.push(inst('mirror', 'mirror', { u: mh.u, v: mh.v }, { mirror: true, values: { style: sporty ? 'aero' : 'door', housing: 'body', doorFrame: true, _variant: sporty ? 'mirror_aero' : 'mirror_door' } }));
   const hy = (lay.seats[0]?.[1] ?? 0.2) + 0.3;
   const hh = side(hy, belt - 0.08);
   if (hh) list.push(inst('door_handle', 'door_handle', { u: hh.u, v: hh.v }, { mirror: true }));
