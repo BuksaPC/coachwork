@@ -656,6 +656,11 @@ export class SceneController {
       this.refreshMaterials();
     } else this.updateOverlay();
     this.shadow.visible = !o.engineView;
+    // the engine view hides the body: aim at the engine, not the (now invisible) car's centre
+    if (prev.engineView !== o.engineView) {
+      if (o.engineView) this.frameEngine();
+      else this.setView('front34');
+    }
     this.photo.suppress();
     this.invalidate();
   }
@@ -855,7 +860,10 @@ export class SceneController {
       fit = Math.max(w * 1.12 / (2 * k * Math.max(0.5, this.camera.aspect)), h * 1.2 / (2 * k)) + depth / 2;
       if (this.blankMode !== 'off') fit *= 1.15;
     }
-    const toPos = c.clone().addScaledVector(d, axisView ? fit : dist);
+    // angled views: the distance above frames the car's height; a tall, narrow canvas (tablet/phone, wide settings
+    // panel) also needs its width to fit, or the nose and tail are cropped
+    if (!axisView) fit = dist * Math.max(1, 1.3 / Math.max(0.2, this.camera.aspect));
+    const toPos = c.clone().addScaledVector(d, fit);
     this.startTween(toPos, c, instant);
   }
 
@@ -1054,6 +1062,19 @@ export class SceneController {
 
   frame() {
     this.setView('front34');
+  }
+
+  /** Frames the engine meshes along the current viewing direction (falls back to the whole car if none). */
+  private frameEngine() {
+    const box = new THREE.Box3();
+    for (const mesh of this.meshes.values()) if (mesh.userData.part === 'engine') box.expandByObject(mesh);
+    if (box.isEmpty()) return;
+    const c = box.getCenter(new THREE.Vector3()), r = Math.max(0.25, box.getSize(new THREE.Vector3()).length() / 2);
+    const dir = this.camera.position.clone().sub(this.controls.target);
+    if (dir.lengthSq() < 1e-9) dir.set(0.72, -0.85, 0.42);
+    const k = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const dist = (r * 1.25) / (k * Math.min(1, this.camera.aspect));
+    this.startTween(c.clone().addScaledVector(dir.normalize(), dist), c, false);
   }
 
   private startTween(toPos: THREE.Vector3, toT: THREE.Vector3, instant: boolean) {
