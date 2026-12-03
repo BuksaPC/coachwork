@@ -611,8 +611,10 @@ input[type='checkbox'] { accent-color: var(--accent); }
   .rail button svg { width: 18px; height: 18px; }
 }
 .stage { container-type: inline-size; container-name: stage; }
+/* size containment makes .stage the containing block for position:fixed children: release it while photo mode goes fullscreen */
+.stage:has(.viewport.photo) { container-type: normal; isolation: auto; overflow: visible; position: relative; z-index: 900; }
 .vp-bar { max-width: calc(100% - 24px); flex-wrap: wrap; }
-@container stage (max-width: 920px) {
+@container stage (max-width: 600px) {
   .vp-toggles { top: 52px; right: auto; left: 12px; }
 }
 .tiles.gb-tiles { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
@@ -1021,7 +1023,7 @@ html, body, #app { width: 100%; max-width: 100%; overflow: hidden; }
 
 /* The toolbar changes to compact menus whenever the usable 3D canvas is narrow,
    including a desktop window with an extra-wide settings panel. */
-@container stage (max-width: 920px) {
+@container stage (max-width: 600px) {
   .vp-full-controls { display: none; }
   .vp-compact-controls { display: flex; }
 }
