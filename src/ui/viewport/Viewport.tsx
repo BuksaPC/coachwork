@@ -249,14 +249,14 @@ export function Viewport() {
         />
       )}
       {!photo && <>
-      <div class="vp-bar vp-views" role="toolbar" aria-label="Camera views">
+      <div class="vp-bar vp-views vp-full-controls" role="toolbar" aria-label="Camera views">
         {VIEWS.map(([id, label]) => (
           <button key={id} onClick={() => requestView(id)}>
             {label}
           </button>
         ))}
       </div>
-      <div class="vp-bar vp-toggles" role="toolbar" aria-label="Display options">
+      <div class="vp-bar vp-toggles vp-full-controls" role="toolbar" aria-label="Display options">
         <Toggle k="wireframe" label="Wire" />
         <button class={st.surfaceView === 'zebra' ? 'on' : ''} aria-pressed={st.surfaceView === 'zebra'} title="Reflection lines: inspect dents and waviness" onClick={() => ui.patch({ surfaceView: st.surfaceView === 'zebra' ? 'paint' : 'zebra' })}>Zebra</button>
         <button class={st.surfaceView === 'curvature' ? 'on' : ''} aria-pressed={st.surfaceView === 'curvature'} title="Normal-change curvature estimate: blue flat, red tight" onClick={() => ui.patch({ surfaceView: st.surfaceView === 'curvature' ? 'paint' : 'curvature' })}>Curvature</button>
@@ -267,6 +267,31 @@ export function Viewport() {
         <Toggle k="ortho" label="Ortho" />
         <Toggle k="referenceOpen" label="Reference" />
         <button type="button" onClick={enterPhoto} title="Photo mode: hide the editor and render a PNG">Photo</button>
+      </div>
+      <div class="vp-compact-controls" aria-label="Viewport tools">
+        <details class="vp-menu">
+          <summary>View <span aria-hidden="true">▾</span></summary>
+          <div class="vp-menu-popover" role="toolbar" aria-label="Camera views">
+            {VIEWS.map(([id, label]) => (
+              <button key={id} onClick={() => requestView(id)}>{label}</button>
+            ))}
+          </div>
+        </details>
+        <details class="vp-menu">
+          <summary>Display <span aria-hidden="true">▾</span></summary>
+          <div class="vp-menu-popover vp-display-menu" role="toolbar" aria-label="Display options">
+            <Toggle k="wireframe" label="Wire" />
+            <button class={st.surfaceView === 'zebra' ? 'on' : ''} aria-pressed={st.surfaceView === 'zebra'} title="Reflection lines: inspect dents and waviness" onClick={() => ui.patch({ surfaceView: st.surfaceView === 'zebra' ? 'paint' : 'zebra' })}>Zebra</button>
+            <button class={st.surfaceView === 'curvature' ? 'on' : ''} aria-pressed={st.surfaceView === 'curvature'} title="Normal-change curvature estimate: blue flat, red tight" onClick={() => ui.patch({ surfaceView: st.surfaceView === 'curvature' ? 'paint' : 'curvature' })}>Curvature</button>
+            <Toggle k="cage" label="Cage" />
+            <Toggle k="xray" label="X-ray" />
+            <Toggle k="wheels" label="Wheels" />
+            <Toggle k="grid" label="Grid" />
+            <Toggle k="ortho" label="Ortho" />
+            <Toggle k="referenceOpen" label="Reference" />
+            <button type="button" onClick={enterPhoto} title="Photo mode: hide the editor and render a PNG">Photo</button>
+          </div>
+        </details>
       </div>
       {st.referenceOpen && <ReferencePanel />}
       {st.tab === 'blueprint' && viewerDraw && <BlueprintViewerDraw scene={sc.current} host={host} />}
