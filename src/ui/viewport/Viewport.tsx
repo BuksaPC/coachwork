@@ -1,7 +1,7 @@
 import { paramFocus, regionForParam } from './param-region';
 import { attachPaintEditor } from './paint-editor';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { lazy, Suspense } from 'preact/compat';
+import { useLazy } from '../lazy-panel';
 import { editSelection } from '../../body/select-morph';
 import type { BrushStroke } from '../../body';
 import type { Vec3 } from '../../core/mesh';
@@ -19,7 +19,14 @@ import { useSession } from '../state/blueprint-session';
 import { useBlankBuild } from '../state/blueprint-blank';
 import { humanizeIdentifier } from '../components/display-labels';
 
-const PhotoPanel = lazy(() => import('./PhotoPanel').then((m) => ({ default: m.PhotoPanel })));
+const loadPhotoPanel = () => import('./PhotoPanel').then((m) => ({ default: m.PhotoPanel }));
+type PhotoPanelProps = Parameters<typeof import('./PhotoPanel').PhotoPanel>[0];
+/** Photo mode's panel is fetched the first time photo mode opens. */
+function PhotoPanel(props: PhotoPanelProps) {
+  const { Comp, error } = useLazy(loadPhotoPanel);
+  if (error) return <div class="photo-loading" role="alert">Photo mode could not load: {error}</div>;
+  return Comp ? <Comp {...props} /> : <div class="photo-loading" role="status">Opening photo mode…</div>;
+}
 
 const VIEWS = [
   ['front34', '3/4'],
@@ -241,7 +248,6 @@ export function Viewport() {
       <div class="gl-host" ref={host} />
       {glError && <div class="gl-error">3D view unavailable: {glError}</div>}
       {photo && (
-        <Suspense fallback={<div class="photo-loading" role="status">Opening photo mode…</div>}>
           <PhotoPanel
             settings={photo}
             status={photoStatus}
@@ -251,7 +257,6 @@ export function Viewport() {
             onSave={savePhoto}
             onExit={exitPhoto}
           />
-        </Suspense>
       )}
       {!photo && <>
       <div class="vp-bar vp-views vp-full-controls" role="toolbar" aria-label="Camera views">

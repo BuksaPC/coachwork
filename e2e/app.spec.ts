@@ -9,6 +9,11 @@ async function load(page: Page) {
   await expect(page.getByTestId('build-time')).toContainText('built in', { timeout: 20000 });
   return errors;
 }
+/** New cars come with a fitted fixture set; tests about installing start from a bare body. */
+async function bare(page: Page) {
+  await page.evaluate(() => (window as any).__coachwork.designStore.update((d: any) => ({ ...d, fixtures: [] })));
+  await expect.poll(() => page.evaluate(() => (window as any).__coachwork.designStore.design.fixtures.length)).toBe(0);
+}
 const builds = async (page: Page) => Number(await page.locator('.statusbar').getAttribute('data-build-count'));
 
 test('app loads and renders the viewport', async ({ page }) => {
@@ -66,10 +71,11 @@ test('every tab switches', async ({ page }) => {
 
 test('installing a fixture from the catalogue', async ({ page }) => {
   await load(page);
+  await bare(page);
   await page.getByRole('tab', { name: 'Fixtures' }).click();
   const list = page.getByTestId('fixture-list').locator('li');
-  await expect(list).toHaveCount(0); // new cars start bare
-  await expect(page.getByText('Nothing installed yet')).toBeVisible();
+  await expect(list).toHaveCount(0);
+  await expect(page.getByText('No fixtures installed')).toBeVisible();
   const install = page.locator('[data-testid^="install-"]').first();
   if ((await page.getByTestId('fixture-categories').count()) > 0 && (await install.count()) > 0) {
     await install.click();
@@ -221,6 +227,7 @@ test('front light variants allow another installation', async ({ page }) => {
 
 test('dragging a catalogue card onto the car installs it at the drop point (one undo step, Escape cancels)', async ({ page }) => {
   await load(page);
+  await bare(page);
   await page.getByRole('tab', { name: 'Fixtures' }).click();
   await page.getByTestId('fixture-categories').locator('[data-cat="front_lights"]').click();
   const card = page.locator('[data-variant="hl_rect"]');
