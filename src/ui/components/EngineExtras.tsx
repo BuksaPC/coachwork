@@ -4,11 +4,12 @@ import { meshBounds } from '../../core/mesh';
 import { buildEngineMeshes } from '../../engine';
 import { engineSizeReadout } from '../engine-size';
 import { setTab } from '../state/app';
+import { humanizeIdentifier } from './display-labels';
 
 export const ENGINE_ESSENTIALS = ['layout.type', 'layout.cylinders', 'bottom.sizing', 'bottom.displacement', 'bottom.ratio', 'bottom.bore', 'bottom.stroke', 'bottom.compression', 'ind.aspiration', 'ind.boost', 'misc.redline', 'fuel.type'];
 
 const GEARBOX_NAMES: Record<string, string> = { manual: 'Manual', sequential: 'Sequential', dct: 'Dual-clutch (DCT)', automatic: 'Automatic', cvt: 'CVT' };
-export const gearboxName = (t: unknown) => GEARBOX_NAMES[String(t)] ?? String(t ?? 'manual');
+export const gearboxName = (t: unknown) => GEARBOX_NAMES[String(t)] ?? humanizeIdentifier(String(t ?? 'manual'));
 
 /** Always-visible one-line summary: layout, cylinders, displacement, power, torque, redline, and the gearbox with a link. */
 export function EngineSummary({ spec, layout, gearbox }: { spec: EngineSpec; layout: string; gearbox: string }) {

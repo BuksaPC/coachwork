@@ -15,6 +15,7 @@ import { OpeningsBar } from './OpeningsBar';
 import { baseForInstall, withInstalled } from '../state/fixture-install';
 import { beginCardDrag, dragStore } from '../state/fixture-drag';
 import { blendDefault } from '../../parts/fixture-blend';
+import { fixtureName, humanizeIdentifier } from '../components/display-labels';
 
 const DROP_HINT = { none: '', 'off-canvas': 'Drag onto the car', 'off-body': 'Not on body', body: 'Release to install' } as const;
 
@@ -79,7 +80,7 @@ export function FacePlacementControls({ fixture }: { fixture: FixtureInstance })
     }), `fx-face:${fixture.id}`);
   };
   return <div data-testid="face-local-placement">
-    <p class="muted">{end ? `${local.face} face · positive across = car left` : `${local.face} side · along = rearward from front axle`}</p>
+    <p class="muted">{end ? `${humanizeIdentifier(local.face)} face · positive across = car left` : `${humanizeIdentifier(local.face)} side · along = rearward from front axle`}</p>
     <Slider id="face-horizontal" label={end ? 'Across' : 'Along'} value={local.horizontal} min={end ? min[0] : min[1] - car.body.layout.frontAxleY} max={end ? max[0] : max[1] - car.body.layout.frontAxleY} step={0.005} unit="m" onChange={(horizontal) => void move({ ...local, horizontal })} />
     <Slider id="face-height" label="Height above ground" value={local.height} min={min[2]} max={max[2]} step={0.005} unit="m" onChange={(height) => void move({ ...local, height })} />
   </div>;
@@ -121,7 +122,7 @@ export function FixturesTab() {
   const variants = FIXTURE_VARIANTS.filter((v) => v.category === catId);
   const installedBy = (id: string) => design.fixtures.filter((f) => safeCat(f) === id);
   const variantOf = (f: FixtureInstance) => FIXTURE_VARIANTS.find((v) => v.type === f.type && Object.entries(v.values).every(([k, x]) => f.values[k] === x));
-  const nameOf = (f: FixtureInstance) => variantOf(f)?.label ?? FIXTURE_TYPES.find((t) => t.id === f.type)?.label ?? f.type;
+  const nameOf = (f: FixtureInstance) => variantOf(f)?.label ?? fixtureName(f);
 
   const install = async (v: FixtureVariant) => {
     setBusy(v.id);
@@ -207,17 +208,17 @@ export function FixturesTab() {
       )}
 
       <h3 class="sub">On this car ({design.fixtures.length})</h3>
-      {design.fixtures.length === 0 && <div class="empty">Nothing installed yet. The car is bare.</div>}
+      {design.fixtures.length === 0 && <div class="empty">No fixtures installed. Choose a category and select Install, or drag a catalogue card onto the body.</div>}
       <div data-testid="fixture-list">
         {groups.map((g) => (
           <div key={g.name} class="cat">
             <div class="cat-name">{g.name}</div>
             <ul class="list">
-              {g.items.map((f) => (
+              {g.items.map((f, index) => (
                 <li key={f.id} class={selected?.id === f.id ? 'sel' : ''} onMouseEnter={() => ui.patch({ hoverFixture: f.id })} onMouseLeave={() => ui.patch({ hoverFixture: null })}>
                   <button class="list-main" onClick={() => ui.patch({ selection: { kind: 'fixture', id: f.id } })}>
                     <span class="name">{nameOf(f)}</span>
-                    <span class="muted mono">{f.id}</span>
+                    <span class="muted">Instance {index + 1}</span>
                   </button>
                 </li>
               ))}
@@ -252,7 +253,7 @@ export function FixturesTab() {
           {(['X', 'Y', 'Z'] as const).map((axis, i) => <Slider key={`rotation${axis}`} id={`rotation${axis}`} label={`Rotation ${axis}`} value={fixtureRotation(selected)[i]} min={-180} max={180} step={1} unit="°"
             onChange={(v) => { const r = fixtureRotation(selected).map((x, k) => k === i ? v : x) as [number, number, number]; patch({ rotation3: r, rotation: r[2] }, `fx-r${i}`); }} />)}
           {(['X', 'Y', 'Z'] as const).map((axis, i) => (
-            <Slider key={axis} id={`scale${axis}`} label={`Scale ${axis}`} value={selected.scale[i]} min={0.01} max={10} step={0.01} unit="x"
+            <Slider key={axis} id={`scale${axis}`} label={`Scale ${axis}`} value={selected.scale[i]} min={0.01} max={10} step={0.01} unit="×"
               onChange={(s) => patch({ scale: selected.scale.map((x, k) => (k === i ? s : x)) as [number, number, number] }, `fx-s${i}`)} />
           ))}
           <HousingPolygon fixture={selected} />

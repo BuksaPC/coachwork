@@ -1,6 +1,6 @@
 /** Pointer adapter tested without a browser/dev server or WebGL. */
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
-import { attachPaintEditor } from '../src/ui/viewport/paint-editor';
+import { attachPaintEditor, relocatePaintPoints } from '../src/ui/viewport/paint-editor';
 import type { SceneController } from '../src/ui/viewport/scene';
 import { designStore, ui } from '../src/ui/state/app';
 import { paintTool } from '../src/ui/state/paint';
@@ -88,4 +88,9 @@ it('stores a stripe as two endpoints, not a brush polyline', () => {
   pointer('pointermove', .6);
   pointer('pointerup', .8);
   expect(designStore.design.artwork?.layers[0].points).toEqual([[.2, .5], [.8, .5]]);
+});
+it('keeps moved artwork inside its panel without distorting the shape', () => {
+  const moved=relocatePaintPoints([[.2,.3],[.6,.7]], [.9,.9]);
+  expect(moved[0][0]).toBeCloseTo(.6); expect(moved[0][1]).toBeCloseTo(.6); expect(moved[1]).toEqual([1,1]);
+  expect(relocatePaintPoints([], [2,-1])).toEqual([[1,0]]);
 });

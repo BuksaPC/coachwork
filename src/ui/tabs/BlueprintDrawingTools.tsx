@@ -10,6 +10,8 @@ import { bodyStyleOf, fitDesign, lineStyleOf, packageFloors, patchBlueprint, set
 import { useStore } from '../state/store';
 import { Hint } from './BlueprintRoles';
 import type { PackageFloor } from '../../body/blueprint';
+import { bodyParamDefs } from '../../body';
+import { formatParamValue } from '../components/display-labels';
 
 /** Straight line (L), arc (A), tangent grips (T) and conflict markers (K): the same buttons in the panel and full-screen editors. */
 export function ToolButtons({ draw, tangents, markers, onTool, setTangents, setMarkers, testPrefix = '' }: { draw: DrawState | null; tangents: boolean; markers: boolean; onTool(t: 'line' | 'arc'): void; setTangents(b: boolean): void; setMarkers(b: boolean): void; testPrefix?: string }) {
@@ -79,7 +81,7 @@ export function InferenceReport({ result }: { result: import('../../body/bluepri
   if (!result?.inferred.length) return null;
   return <details data-testid="blueprint-inference-report">
     <summary>{result.inferred.length} global settings inferred / estimated<Hint id="blueprint.inferGlobals" /></summary>
-    <ul>{result.inferred.map((s, i) => <li key={`${s.id}-${i}`}><strong>{s.id}</strong> = {typeof s.value === 'number' ? s.value.toFixed(3) : String(s.value)}{s.approximate ? ' (estimate)' : ''} — {s.source}</li>)}</ul>
+    <ul>{result.inferred.map((s, i) => { const shown=formatParamValue(bodyParamDefs,s.id,s.value); return <li key={`${s.id}-${i}`}><strong>{shown.label}</strong>: {shown.value}{s.approximate ? ' (estimate)' : ''} — {s.source}</li>; })}</ul>
     <p class="muted">Unobserved settings retain their defaults. Check built-car fidelity and renders: a small cage residual does not rule out dents or conflicting views.</p>
   </details>;
 }

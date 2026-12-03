@@ -27,6 +27,7 @@ import { uniqueId } from '../state/design-ops';
 import { withValue } from '../state/design-ops';
 import { useStore } from '../state/store';
 import { optionalExport } from '../state/optional';
+import { humanizeIdentifier } from '../components/display-labels';
 
 /** Settings sub-tabs, most used first. Groups not listed here (Calibration) stay hidden. */
 const SECTIONS = [
@@ -366,7 +367,7 @@ function Stats({ spec, unit }: { spec: EngineSpec; unit: 'kW' | 'hp' }) {
     const u = spec.fuel === 'cng' ? 'kg/100 km' : 'L/100 km';
     cards.push(['Fuel use', `${spec.fuelUse.cruise100.toFixed(1)} ${u}`, `100 km/h cruise, mixed ${spec.fuelUse.mixed.toFixed(1)}`]);
   }
-  if (spec.nitrous) cards.push(['Nitrous', `+${spec.nitrous.shotKw.toFixed(0)} kW`, `${spec.nitrous.kind.replace('_', ' ')}, ${spec.nitrous.bottleKg.toFixed(1)} kg bottle`]);
+  if (spec.nitrous) cards.push(['Nitrous', `+${spec.nitrous.shotKw.toFixed(0)} kW`, `${humanizeIdentifier(spec.nitrous.kind)}, ${spec.nitrous.bottleKg.toFixed(1)} kg bottle`]);
   if (spec.ecu) cards.push(['ECU', `${spec.ecu.revLimiter} limiter`, [spec.ecu.launchControlRpm > 0 ? `launch ${Math.round(spec.ecu.launchControlRpm)} rpm` : 'no launch control', spec.ecu.antiLag ? 'anti-lag' : ''].filter(Boolean).join(', ')]);
   if (spec.inertia > 0) cards.push([spec.electric ? 'Rotor inertia' : 'Flywheel inertia', `${spec.inertia.toFixed(3)} kg·m²`]);
   if (spec.hybrid) cards.push(

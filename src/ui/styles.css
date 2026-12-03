@@ -775,3 +775,9 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .panel.xwide .handling-panel > :not(details) { grid-column: 1 / -1; }
 .feas-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
 .feas-apply { border-color: var(--accent); }
+
+/* Long user names, extension labels and build messages stay inside the side panel. */
+.summary-head > div { min-width: 0; overflow-wrap: anywhere; }
+.summary .spec-table td, .summary .spec-table th, .vlabel, .vdesc, .issues li, .empty, .settle { overflow-wrap: anywhere; }
+.paint-layer-row { min-width: 0; }
+.paint-layer-row .btn:first-child { flex: 1; min-width: 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }

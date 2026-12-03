@@ -19,7 +19,9 @@ const FIELDS: { key: Key; label: string; range: [number, number]; step: number; 
 
 export const setProportion = (key: Key, v: number) => {
   if (!Number.isFinite(v)) return;
-  designStore.update((d) => applyProportions(d, { ...proportionsOf(d), [key]: v }), `bp:setup:${key}`);
+  const field=FIELDS.find((f)=>f.key===key);
+  const next=field?Math.max(field.range[0],Math.min(field.range[1],v)):v;
+  designStore.update((d) => applyProportions(d, { ...proportionsOf(d), [key]: next }), `bp:setup:${key}`);
 };
 export const setPreset = (p: Proportions) => { designStore.update((d) => applyProportions(d, p)); designStore.endCoalesce(); };
 
@@ -48,10 +50,10 @@ export function SetupCard({ onContinue, onReseed }: { onContinue(): void; onRese
           return <label key={f.key} class="bp-setup-field" title={f.help}>
             <span class="bp-setup-label">{f.label}</span>
             <input class="numeric mono" type="number" data-testid={`setup-${f.key}`} min={f.range[0] * unit} max={f.range[1] * unit} step={f.step * unit} value={show}
-              onChange={(e) => { setProportion(f.key, +e.currentTarget.value / unit); designStore.endCoalesce(); }} />
+              onChange={(e) => { const n=e.currentTarget.valueAsNumber; if(Number.isFinite(n))setProportion(f.key, n / unit); designStore.endCoalesce(); }} />
             <span class="muted bp-setup-unit">{unit === 1 ? 'm' : 'mm'}</span>
             <input type="range" aria-label={f.label} data-testid={`setup-${f.key}-slider`} min={f.range[0]} max={f.range[1]} step={f.step} value={Math.min(f.range[1], Math.max(f.range[0], p[f.key]))}
-              onInput={(e) => setProportion(f.key, +e.currentTarget.value)} onChange={() => designStore.endCoalesce()} />
+              onInput={(e) => setProportion(f.key, e.currentTarget.valueAsNumber)} onChange={() => designStore.endCoalesce()} />
           </label>;
         })}
       </div>

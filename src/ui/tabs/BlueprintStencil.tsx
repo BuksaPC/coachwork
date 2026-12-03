@@ -9,7 +9,7 @@ import { removeReference, updateReference } from '../reference/reference';
 import { setupGuides } from '../../body/blueprint-setup';
 import { addStencil, calibrateStencil, calibrateStencilToWheels, readStencilFile, stencilOf } from '../reference/stencil';
 
-const NAMES: Record<ReferenceView, string> = { side: 'side', top: 'top', front: 'front', rear: 'rear' };
+const NAMES: Record<ReferenceView, string> = { side: 'Side', top: 'Top', front: 'Front', rear: 'Rear' };
 
 export function StencilBar({ view }: { view: ReferenceView }) {
   const refs = useStore(designStore.state, (s) => s.design.references);
@@ -28,7 +28,7 @@ export function StencilBar({ view }: { view: ReferenceView }) {
       const id = `ref_${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
       designStore.update((d) => addStencil(d, view, { name: f.name, ...img }, id));
       setOpen(true);
-      notify(`${f.name} loaded as the ${NAMES[view]} stencil. Calibrate it with two points of known distance, e.g. the wheelbase.`);
+      notify(`${f.name} loaded as the ${NAMES[view].toLowerCase()} stencil. Calibrate it with two points of known distance, e.g. the wheelbase.`);
     } catch (e) { notify(e instanceof Error ? e.message : String(e), 'error'); }
   };
   const apply = () => {
@@ -55,9 +55,9 @@ export function StencilBar({ view }: { view: ReferenceView }) {
       </div>
       {r && open && <div class="stack">
         <div class="ref-grid">
-          <label>Width (m) <input class="numeric mono" type="number" min={0.1} step={0.05} data-testid="stencil-width" value={+widthM.toFixed(3)} onChange={(e) => { const w = +(e.target as HTMLInputElement).value; if (w > 0) { const k = w / r.width; set({ scale: k, scaleX: k, scaleY: k * (referenceScales(r).y / referenceScales(r).x) }); } }} /></label>
-          <label>Offset H (cm) <input class="numeric mono" type="number" step={1} data-testid="stencil-off-h" value={Math.round(r.offset[0] * 100)} onChange={(e) => set({ offset: [+(e.target as HTMLInputElement).value / 100, r.offset[1]] })} /></label>
-          <label>Offset V (cm) <input class="numeric mono" type="number" step={1} data-testid="stencil-off-v" value={Math.round(r.offset[1] * 100)} onChange={(e) => set({ offset: [r.offset[0], +(e.target as HTMLInputElement).value / 100] })} /></label>
+          <label>Width (m) <input class="numeric mono" type="number" min={0.1} step={0.05} data-testid="stencil-width" value={+widthM.toFixed(3)} onChange={(e) => { const w = (e.target as HTMLInputElement).valueAsNumber; if (Number.isFinite(w) && w > 0) { const k = w / r.width; set({ scale: k, scaleX: k, scaleY: k * (referenceScales(r).y / referenceScales(r).x) }); } }} /></label>
+          <label>Offset H (cm) <input class="numeric mono" type="number" step={1} data-testid="stencil-off-h" value={Math.round(r.offset[0] * 100)} onChange={(e) => { const n=(e.target as HTMLInputElement).valueAsNumber; if(Number.isFinite(n))set({ offset: [n / 100, r.offset[1]] }); }} /></label>
+          <label>Offset V (cm) <input class="numeric mono" type="number" step={1} data-testid="stencil-off-v" value={Math.round(r.offset[1] * 100)} onChange={(e) => { const n=(e.target as HTMLInputElement).valueAsNumber; if(Number.isFinite(n))set({ offset: [r.offset[0], n / 100] }); }} /></label>
         </div>
         <div class="row-actions wrap">
           <button class={`btn small ${pts ? 'on' : ''}`} data-testid="stencil-calibrate" aria-pressed={!!pts} onClick={() => session.patch({ stencilPts: pts ? null : [], draw: null })} title="Click two points on the picture whose real distance you know (e.g. the wheel centres), then enter it">{pts ? 'Cancel calibration' : 'Calibrate: 2 points'}</button>

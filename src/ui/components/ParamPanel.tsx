@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { helpFor } from '../help-text';
 import type { ChoiceParam, GroupPreset, NumberParam, ParamDef, ParamValue } from '../../core/params';
 import { CHOICE_TILES } from './choice-tiles';
@@ -94,6 +94,13 @@ export function decimalsFor(step: number, scale = 1): number {
   return Math.max(0, Math.min(4, Math.ceil(-Math.log10(s) - 1e-9)));
 }
 export const fmt = (v: number, d: number) => v.toFixed(d);
+/** Strict decimal parsing for editable readouts; unlike parseFloat, rejects partial values such as "12mm". */
+export function parseDisplayNumber(text: string): number | null {
+  const normalized = text.trim().replace(',', '.');
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(normalized)) return null;
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : null;
+}
 
 export function ParamPanel({ defs: rawDefs, essentials, values, onChange, onEnd, empty, searchFrom = 8, id = 'params', openFirst = Infinity, derived, groupPresets, onChangeMany, afterParam, onFocusParam }: Props) {
   const defs = useMemo(() => withEssentials(rawDefs, essentials), [rawDefs, essentials]);
@@ -195,6 +202,8 @@ function ParamRow({ def, value, derived, onChange, onEnd, onFocusParam }: { onFo
   const tip = helpFor(def);
   // Hover, keyboard focus and drags all report the row; a drag keeps it until the pointer is released.
   const state = useRef({ over: false, focus: false, drag: false });
+  const releaseRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { releaseRef.current?.(); releaseRef.current = null; onFocusParam?.(null); }, []);
   const report = () => { const s = state.current; onFocusParam?.(s.over || s.focus || s.drag ? def.id : null); };
   const track = onFocusParam ? {
     onPointerEnter: () => { state.current.over = true; report(); },
@@ -202,8 +211,10 @@ function ParamRow({ def, value, derived, onChange, onEnd, onFocusParam }: { onFo
     onFocusIn: () => { state.current.focus = true; report(); },
     onFocusOut: () => { state.current.focus = false; report(); },
     onPointerDown: () => {
+      releaseRef.current?.();
       state.current.drag = true; report();
-      const up = () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); state.current.drag = false; report(); };
+      const up = () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); state.current.drag = false; releaseRef.current = null; report(); };
+      releaseRef.current = up;
       window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     }
   } : {};
@@ -246,9 +257,9 @@ function ParamRow({ def, value, derived, onChange, onEnd, onFocusParam }: { onFo
         </div>
       )}
       {def.kind === 'number' && <NumberControl def={def} value={typeof v === 'number' ? v : v === 'auto' && def.auto ? 'auto' : def.default} derived={derived} onChange={onChange} onEnd={onEnd} />}
-      {def.kind === 'choice' && <ChoiceControl def={def} value={String(v)} onChange={onChange} />}
+      {def.kind === 'choice' && <ChoiceControl def={def} value={String(v)} onChange={onChange} onEnd={onEnd} />}
       {def.kind === 'boolean' && (
-        <button id={`p-${def.id}`} role="switch" aria-checked={!!v} class={`switch ${v ? 'on' : ''}`} onClick={() => onChange(def.id, !v)}>
+        <button id={`p-${def.id}`} role="switch" aria-checked={!!v} class={`switch ${v ? 'on' : ''}`} onClick={() => { onChange(def.id, !v); onEnd?.(); }}>
           <span class="knob" />
           <span class="switch-text">{v ? 'On' : 'Off'}</span>
         </button>
@@ -283,8 +294,8 @@ function NumberControl({ def, value, derived, onChange, onEnd }: { def: NumberPa
   const clamp = (n: number) => Math.min(def.max, Math.max(def.min, n));
   const commit = (text: string) => {
     setDraft(null);
-    const n = parseFloat(text.replace(',', '.'));
-    if (Number.isFinite(n)) onChange(def.id, clamp(n / scale));
+    const n = parseDisplayNumber(text);
+    if (n !== null) onChange(def.id, clamp(n / scale));
     onEnd?.();
   };
   const marks = markLayout(def);
@@ -364,13 +375,14 @@ function NumberControl({ def, value, derived, onChange, onEnd }: { def: NumberPa
   );
 }
 
-function ChoiceControl({ def, value, onChange }: { def: ChoiceParam; value: string; onChange(id: string, v: ParamValue): void }) {
+function ChoiceControl({ def, value, onChange, onEnd }: { def: ChoiceParam; value: string; onChange(id: string, v: ParamValue): void; onEnd?(): void }) {
   const tiles = CHOICE_TILES[def.id];
+  const pick = (next: string) => { onChange(def.id, next); onEnd?.(); };
   if (tiles)
     return (
       <div class="tiles" role="radiogroup" aria-label={def.label} data-testid={`tiles-${def.id}`}>
         {def.options.map((o) => (
-          <button key={o.value} role="radio" aria-checked={o.value === value} class={`tile ${o.value === value ? 'on' : ''}`} title={o.label} onClick={() => onChange(def.id, o.value)}>
+          <button key={o.value} role="radio" aria-checked={o.value === value} class={`tile ${o.value === value ? 'on' : ''}`} title={o.label} onClick={() => pick(o.value)}>
             {tiles[o.value]?.()}
             <span>{o.label}</span>
           </button>
@@ -382,14 +394,14 @@ function ChoiceControl({ def, value, onChange }: { def: ChoiceParam; value: stri
     return (
       <div class="seg" role="radiogroup" aria-label={def.label}>
         {def.options.map((o) => (
-          <button key={o.value} role="radio" aria-checked={o.value === value} class={o.value === value ? 'on' : ''} onClick={() => onChange(def.id, o.value)}>
+          <button key={o.value} role="radio" aria-checked={o.value === value} class={o.value === value ? 'on' : ''} onClick={() => pick(o.value)}>
             {o.label}
           </button>
         ))}
       </div>
     );
   return (
-    <select id={`p-${def.id}`} value={value} onChange={(e) => onChange(def.id, (e.target as HTMLSelectElement).value)}>
+    <select id={`p-${def.id}`} value={value} onChange={(e) => pick((e.target as HTMLSelectElement).value)}>
       {def.options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}

@@ -7,6 +7,7 @@ import { measurementMaskPreview, referenceRaster } from '../reference/reference-
 import { MeasurementHint } from '../reference/ReferenceMeasurement';
 import { designStore } from '../state/app';
 import { useStore } from '../state/store';
+import { humanizeIdentifier } from '../components/display-labels';
 
 const cache = new WeakMap<CarDesign, DefectReport>();
 const defectsFor = (design: CarDesign) => {
@@ -40,7 +41,7 @@ export function BlueprintDefectBadge({ compact = false }: { compact?: boolean })
     {!compact && report && <>
       <p class="muted">Conservative skin diagnostic; openings, arch liners, underfloor and singular cap cells excluded (cap slits checked separately). {report.checkedVertices} checked / {report.excludedVertices} excluded vertices. Intersections sampled at {report.intersectionStride} grid steps; not a solid certificate.</p>
       {report.defects.map((d, i) => <div key={i} class="muted">
-        {d.kind}: {d.area} · {d.position.map((x) => Math.round(x * 1000)).join(', ')} mm
+        {humanizeIdentifier(d.kind)}: {d.area} · {d.position.map((x) => Math.round(x * 1000)).join(', ')} mm
         {d.kind === 'intersection' ? '' : ` · ${mm(d.magnitude)} ${d.kind === 'fold' || d.kind === 'crease' ? '°' : 'mm'}`} · {d.cells} cells
       </div>)}
     </>}
@@ -53,7 +54,7 @@ export function BlueprintDefectMarkers({ view }: { view: ReferenceView }) {
     {report?.defects.map((d, i) => {
       const [h, v] = defectPlane(d.position, view);
       return <g key={i} transform={`translate(${h},${-v})`}>
-        <title>{d.kind}: {d.area}</title>
+        <title>{humanizeIdentifier(d.kind)}: {d.area}</title>
         <circle r="0.027" fill="#ff3255" fill-opacity="0.35" stroke="#ff3255" stroke-width="0.005" />
         <path d="M-.04,0H.04M0,-.04V.04" stroke="#ff3255" stroke-width="0.004" />
       </g>;
@@ -90,14 +91,14 @@ export function BlueprintImageFidelity() {
     <span class="field-label">Fit to reference pixels (mm)<MeasurementHint id="blueprint.imageFidelity" /></span>
     <div class="row-actions"><button class="btn small" onClick={() => { setState({ rows: [] }); setRun(run + 1); }}>Measure images again</button></div>
     {!design.references?.length ? <p class="muted">No reference images: image fidelity unchecked.</p> : state.design !== design ? <p role="status">Measuring reference pixels…</p> : state.rows.map((r, i) => <details key={i} open>
-      <summary>{r.name} · {r.report?.view ?? 'error'}</summary>
+      <summary>{r.name} · {r.report ? `${humanizeIdentifier(r.report.view)} view` : 'Measurement error'}</summary>
       {r.error && <p role="alert">{r.error}</p>}
       {r.report && <>
         <p class="muted">Built→image / image→built RMS · symmetric RMS / chamfer / max. {r.report.darkPixels} retained dark pixels.</p>
         {r.report.rows.map((f) => <div key={f.feature} class="row-actions" data-grade={f.grade}>
-          <span style={{ color: f.grade === 'good' ? '#3aa757' : f.grade === 'fair' ? '#e0a526' : '#d9534f' }}>● {f.feature === 'cut' ? 'panel seams' : f.feature}</span>
+          <span style={{ color: f.grade === 'good' ? '#3aa757' : f.grade === 'fair' ? '#e0a526' : '#d9534f' }}>● {f.feature === 'cut' ? 'Panel seams' : humanizeIdentifier(f.feature)}</span>
           <span class="mono">{mm(f.builtToImage.rms)} / {mm(f.imageToBuilt.rms)} · {mm(f.rms)} / {mm(f.chamfer)} / {mm(f.max)}</span>
-          {f.status !== 'measured' && <span class="warn-text">{f.status}</span>}
+          {f.status !== 'measured' && <span class="warn-text">{humanizeIdentifier(f.status)}</span>}
         </div>)}
         <details><summary>Inspect retained reference pixels</summary>
           <p class="muted">Black = measured ink; white = included background; grey = excluded. Adjust crop/exclusions in Reference images.</p>

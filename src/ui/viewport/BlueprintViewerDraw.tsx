@@ -16,6 +16,7 @@ import { useStore } from '../state/store';
 import type { SceneController } from './scene';
 import { setupGuides } from '../../body/blueprint-setup';
 import { drawingMeasurement, mirrorHandles, snapDrawingPoint, type DrawingSnapCandidate, type DrawingSnapResult } from '../../body/blueprint-draw';
+import { humanizeIdentifier } from '../components/display-labels';
 
 /** Plane coordinates of a stored handle: the rear view looks along -x, so its handles hold the negated plane value. */
 const planeH = (view: ReferenceView, h: number) => (view === 'rear' ? -h : h);
@@ -90,7 +91,7 @@ export function BlueprintViewerDraw({ scene, host }: { scene: SceneController | 
       if (e.altKey || !session.get().precisionSnap) return { point: raw, kind: null };
       const p12 = scene.viewPlanePoint(v, e.clientX + 12, e.clientY), radius = p12 ? Math.max(0.005, Math.hypot(p12[0] - p[0], p12[1] - p[1])) : 0.05;
       const d = designStore.design, b = d.body.blueprint, g = setupGuides(d);
-      const candidates: DrawingSnapCandidate[] = (b ? allCurves(b) : []).filter((c) => c.view === v).flatMap((c) => c.points.map((q, i) => ({ h: planeH(v, q.h), v: q.v, kind: 'point' as const, label: `${roleInfo(c.id)?.short ?? c.id} #${i + 1}` })));
+      const candidates: DrawingSnapCandidate[] = (b ? allCurves(b) : []).filter((c) => c.view === v).flatMap((c) => c.points.map((q, i) => ({ h: planeH(v, q.h), v: q.v, kind: 'point' as const, label: `${roleInfo(c.id)?.short ?? humanizeIdentifier(c.id)} #${i + 1}` })));
       if (v === 'side') candidates.push({ h: g.wheelF.h, v: g.wheelF.r, kind: 'anchor', label: 'front wheel centre' }, { h: g.wheelR.h, v: g.wheelR.r, kind: 'anchor', label: 'rear wheel centre' });
       const previous = session.get().draw?.stage === 'place' ? session.get().draw!.pts.at(-1) : undefined;
       return snapDrawingPoint(raw, { previous, candidates, radius, grid: 0.01, axes: v === 'side' ? { v: [0] } : { h: [0], v: v === 'top' ? [] : [0] }, angleSnap: e.shiftKey });
@@ -156,7 +157,7 @@ export function BlueprintViewerDraw({ scene, host }: { scene: SceneController | 
         </g>}
         {draw?.stage === 'place' && cursor && <g class="bp-viewer-preview">
           {draw.pts.length > 0 && <path d={`M${pt(draw.pts[draw.pts.length - 1].h, draw.pts[draw.pts.length - 1].v)}L${pt(cursor.point.h, cursor.point.v)}`} />}
-          {(() => { const [x, y] = pt(cursor.point.h, cursor.point.v).split(','); return <circle cx={x} cy={y} r={cursor.kind ? 7 : 4} data-snap={cursor.kind ?? undefined}><title>{cursor.label ?? cursor.kind ?? ''}</title></circle>; })()}
+          {(() => { const [x, y] = pt(cursor.point.h, cursor.point.v).split(','); return <circle cx={x} cy={y} r={cursor.kind ? 7 : 4} data-snap={cursor.kind ?? undefined}><title>{cursor.label ?? (cursor.kind ? humanizeIdentifier(cursor.kind) : '')}</title></circle>; })()}
         </g>}
       </svg>
       <div class="bp-viewer-hint" role="status">

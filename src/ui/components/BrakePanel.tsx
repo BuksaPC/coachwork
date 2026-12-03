@@ -2,8 +2,9 @@ import { useMemo } from 'preact/hooks';
 import { brakeFade, specOf, type VehicleInput } from '../../analysis';
 import { LineChart } from './handling-charts';
 import { designStore } from '../state/app';
+import { humanizeIdentifier } from './display-labels';
 
-const kind = (a: { kind: string; rotor: string; pistons: number }) => (a.kind === 'drum' ? 'drum' : `${a.rotor.replace('_', '-')} disc, ${a.pistons}-piston`);
+const kind = (a: { kind: string; rotor: string; pistons: number }) => (a.kind === 'drum' ? 'Drum' : `${humanizeIdentifier(a.rotor)} disc, ${a.pistons}-piston`);
 
 /** Brake hardware readout: torque, balance, thermal capacity, and fade over ten repeated 100-0 km/h stops. */
 export function BrakePanel({ input, editable = false }: { input: VehicleInput; editable?: boolean }) {

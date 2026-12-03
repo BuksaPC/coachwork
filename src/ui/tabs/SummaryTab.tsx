@@ -12,44 +12,55 @@ import { specSheetText } from '../../analysis/spec-sheet';
 import { TrimCompare } from '../components/TrimCompare';
 import { ChassisSummary } from '../components/ChassisSummary';
 import { StatsPanel, useStats } from '../components/StatsPanel';
+import { engineParamDefs } from '../../engine';
+import { chassisParamDefs, drivetrainParamDefs } from '../../beamng';
+import { choiceLabel, humanizeIdentifier } from '../components/display-labels';
 
-const mm = (m: number) => `${Math.round(m * 1000)} mm`;
+const finite = (value: unknown, digits?: number): string => {
+  const n = Number(value);
+  return Number.isFinite(n) ? (digits === undefined ? String(n) : n.toFixed(digits)) : '—';
+};
+const mm = (m: number) => Number.isFinite(m) ? `${Math.round(m * 1000)} mm` : '—';
 
 export function SummaryTab() {
   const design = useStore(designStore.state, (s) => s.design);
   const rev = useStore(designStore.state, (s) => s.rev);
   const car = useStore(buildStore, (s) => s.car);
+  const buildError = useStore(buildStore, (s) => s.error);
   const buildRev = useStore(buildStore, (s) => s.rev);
   const fresh = car !== null && buildRev === rev;
   const a = useAnalysis(car);
   const stats = useStats(car as never, a, design);
   const [img, setImg] = useState<string | null>(null);
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
+  const [previewError, setPreviewError] = useState('');
   useEffect(() => {
-    if (!fresh) return;
+    setPreviewError('');
+    if (!fresh) { setImg(null); setBytes(null); return; }
     let url: string | null = null;
     let live = true;
     service
       .preview(design, rev)
       .then((b) => {
-        if (!live || !b) return setImg(null);
+        if (!live) return;
+        if (!b) { setImg(null); setBytes(null); setPreviewError('A preview image is not available for this build.'); return; }
         setBytes(b);
         url = URL.createObjectURL(new Blob([b as BlobPart], { type: 'image/png' }));
         setImg(url);
       })
-      .catch(() => setImg(null));
+      .catch((e) => { if (live) { setImg(null); setBytes(null); setPreviewError(`Preview render failed: ${e instanceof Error ? e.message : String(e)}`); } });
     return () => {
       live = false;
       if (url) URL.revokeObjectURL(url);
     };
   }, [fresh, rev]);
 
-  if (!car || !a) return <div class="empty" data-testid="summary-tab">Waiting for the first build.</div>;
+  if (!car || !a) return <div class="empty" data-testid="summary-tab">{buildError ? `The car preview could not be built: ${buildError}` : 'Preparing the first car build. Summary figures and the preview will appear here when it is ready.'}</div>;
   const L = car.body.layout;
   const e = car.engine;
   const meta = design.meta;
   const variant = design.engines.find((v) => v.id === design.activeEngine) ?? design.engines[0];
-  const body = BODY_TYPES.find((b) => b.id === design.body.template)?.label ?? design.body.template;
+  const body = BODY_TYPES.find((b) => b.id === design.body.template)?.label ?? humanizeIdentifier(design.body.template);
   const v = car.vehicle;
   const ff = v.frontWeightFraction ?? a.input.frontFrac;
   const ch = design.chassis as Record<string, unknown>;
@@ -62,7 +73,7 @@ export function SummaryTab() {
     }
   })();
   const issues = [...v.issues, ...lint].filter((i) => i.level === 'error' || i.level === 'warning');
-  const induction = e.electric ? `electric (${e.electric.motorCount} motor${e.electric.motorCount > 1 ? 's' : ''})` : e.turbo ? `${e.turbo.count}x turbo, ${e.turbo.maxBoostBar.toFixed(2)} bar` : e.supercharger ? `${e.supercharger.type} supercharger` : 'naturally aspirated';
+  const induction = e.electric ? `electric (${e.electric.motorCount} motor${e.electric.motorCount > 1 ? 's' : ''})` : e.turbo ? `${e.turbo.count}× turbo, ${e.turbo.maxBoostBar.toFixed(2)} bar` : e.supercharger ? `${humanizeIdentifier(e.supercharger.type)} supercharger` : 'naturally aspirated';
   const sheet = () => specSheetText({ meta, body, layout: L, mass: v.massKg, frontFraction: ff, engine: e, engineName: variant?.name ?? 'Engine', induction, drivetrain: dt, chassis: ch, analysis: a, warnings: [...car.warnings, ...issues.map((i) => i.message)] });
   const copy = async () => {
     try {
@@ -72,12 +83,13 @@ export function SummaryTab() {
       downloadBlob(sheet(), `${meta.vehicleId}-spec.txt`, 'text/plain');
     }
   };
-  const susp = (axle: 'front' | 'rear') => `${String(ch[`${axle}.suspension`] ?? '').replace(/_/g, ' ')}, ${ch[`${axle}.springRate`]} N/mm, ARB ${ch[`${axle}.antiRollBarOn`] === false ? 'off' : `${ch[`${axle}.antiRollBar`]} N/mm`}`;
+  const susp = (axle: 'front' | 'rear') => `${choiceLabel(chassisParamDefs, `${axle}.suspension`, ch[`${axle}.suspension`])}, ${finite(ch[`${axle}.springRate`])} N/mm, anti-roll bar ${ch[`${axle}.antiRollBarOn`] === false ? 'off' : `${finite(ch[`${axle}.antiRollBar`])} N/mm`}`;
 
   return (
     <div class="summary" data-testid="summary-tab">
+      {!fresh && <div class="empty" role="status">Updating the summary after your latest change…</div>}
       <div class="summary-head">
-        {img ? <img src={img} alt={`${meta.name} render`} data-testid="summary-image" /> : <div class="empty">No preview yet</div>}
+        {img ? <img src={img} alt={`${meta.name} render`} data-testid="summary-image" /> : <div class="empty">{previewError || 'Preview is being rendered. The specification below is already available.'}</div>}
         <div>
           <h2>{meta.brand} {meta.name}</h2>
           <div class="muted">{body} · {meta.year}{meta.author ? ` · ${meta.author}` : ''}</div>
@@ -100,7 +112,6 @@ export function SummaryTab() {
       })()}
       {stats && <StatsPanel stats={stats} design={design} />}
 
-      <BlueprintDefectBadge compact />
       <div class="summary-grid">
         <div>
           <h3 class="sub">Dimensions and mass</h3>
@@ -119,12 +130,12 @@ export function SummaryTab() {
           <h3 class="sub">Engine and drivetrain</h3>
           <table class="spec-table">
             <tbody>
-              <tr><th scope="row">Engine</th><td>{variant?.name}</td></tr>
-              <tr><th scope="row">Layout</th><td>{e.electric ? 'electric' : `${String(variant?.values['layout.type'] ?? '')} ${e.cylinders}-cyl`}, {e.displacementL ? `${e.displacementL.toFixed(2)} L, ` : ''}{induction}</td></tr>
+              <tr><th scope="row">Engine</th><td>{variant?.name || 'Unnamed engine'}</td></tr>
+              <tr><th scope="row">Layout</th><td>{e.electric ? 'Electric' : `${choiceLabel(engineParamDefs, 'layout.type', variant?.values['layout.type'])} ${e.cylinders}-cylinder`}, {e.displacementL ? `${e.displacementL.toFixed(2)} L, ` : ''}{induction}</td></tr>
               <tr><th scope="row">Output</th><td>{e.peakPower.kw.toFixed(0)} kW @ {Math.round(e.peakPower.rpm)} rpm, {e.peakTorque.nm.toFixed(0)} Nm @ {Math.round(e.peakTorque.rpm)}{e.hybrid ? `; with motor ${e.hybrid.systemPeakKw.toFixed(0)} kW, ${e.hybrid.systemPeakNm.toFixed(0)} Nm` : ''}</td></tr>
-              <tr><th scope="row">Redline</th><td>{Math.round(e.redlineRPM)} rpm</td></tr>
+              <tr><th scope="row">{e.electric ? 'Maximum motor speed' : 'Redline'}</th><td>{Math.round(e.redlineRPM)} rpm</td></tr>
               <tr><th scope="row">Reliability</th><td>{e.reliability.toFixed(0)} / 100{e.warnings.length ? ` (${e.warnings.length} warning${e.warnings.length > 1 ? 's' : ''})` : ''}</td></tr>
-              <tr><th scope="row">Drive</th><td>{a.input.drive}, {String(dt['gearbox.type'] ?? '')}{e.electric ? ', single speed' : `, ${a.input.gearRatios.length} gears`}</td></tr>
+              <tr><th scope="row">Drive</th><td>{a.input.drive}, {e.electric ? 'single-speed reduction' : `${choiceLabel(drivetrainParamDefs, 'gearbox.type', dt['gearbox.type'])}, ${a.input.gearRatios.length} gears`}</td></tr>
             </tbody>
           </table>
         </div>
@@ -134,9 +145,9 @@ export function SummaryTab() {
             <tbody>
               <tr><th scope="row">Front</th><td>{susp('front')}</td></tr>
               <tr><th scope="row">Rear</th><td>{susp('rear')}</td></tr>
-              <tr><th scope="row">Brakes</th><td>{String(ch['brakes.torque'])} Nm total, {Math.round(Number(ch['brakes.bias']) * 100)} % front{ch['brakes.abs'] === false ? '' : ', ABS'}</td></tr>
-              <tr><th scope="row">Steering</th><td>{String(ch['steering.ratio'])}:1, {String(ch['steering.lock'])} deg lock</td></tr>
-              <tr><th scope="row">Balance</th><td>{balanceWord(a.handling.kLow)} ({a.handling.kLow.toFixed(2)} deg/g)</td></tr>
+              <tr><th scope="row">Brakes</th><td>{finite(ch['brakes.torque'])} Nm total, {finite(Number(ch['brakes.bias']) * 100, 0)} % front{ch['brakes.abs'] === false ? '' : ', ABS'}</td></tr>
+              <tr><th scope="row">Steering</th><td>{finite(ch['steering.ratio'])}:1, {finite(ch['steering.lock'])}° lock</td></tr>
+              <tr><th scope="row">Balance</th><td>{balanceWord(a.handling.kLow)} ({a.handling.kLow.toFixed(2)}°/g)</td></tr>
             </tbody>
           </table>
         </div>
