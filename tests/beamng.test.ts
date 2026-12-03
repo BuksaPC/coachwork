@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCar, createDefaultDesign } from '../src/core/pipeline';
+import { isPlateFixtureMesh } from '../src/parts/light-meshes';
 import { resolveParams } from '../src/core/params';
 import {
   buildVehicle,
@@ -78,7 +79,7 @@ describe('beamng: default design through the real pipeline', () => {
     expect(lintVehicle(v).filter((i) => i.level === 'error')).toEqual([]);
   });
   it('maps every mesh to a flexbody and every engine variant to a part', () => {
-    for (const m of car.meshes) if (!m.prop) expect(v.flexbodies[m.name], m.name).toBeTruthy(); // prop meshes are animated, not flexbodies
+    for (const m of car.meshes) if (!m.prop && !isPlateFixtureMesh(car.design.fixtures, m)) expect(v.flexbodies[m.name], m.name).toBeTruthy(); // prop meshes are animated; plates are BeamNG's own
     const lv = loadVehicle(v.files, 'default.pc');
     for (const e of car.design.engines) expect(Object.keys(lv.allParts)).toContain(`${car.design.meta.vehicleId}_engine_${e.id}`);
   });

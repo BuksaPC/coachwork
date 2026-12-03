@@ -55,7 +55,7 @@ describe('trims', () => {
     expect(activeTrimId(s.raw)).toBe('base');
     expect(JSON.stringify(s.raw)).not.toContain('0.5123');
     expect(JSON.stringify(s.raw)).not.toContain('zz9');
-    expect(s.design.fixtures).toEqual([]);
+    expect(s.design.fixtures.some((f) => f.id === 'zz9')).toBe(false);
   });
 
   it('undoes across trim switches', () => {

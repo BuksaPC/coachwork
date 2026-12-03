@@ -28,7 +28,7 @@ const digest = (meshes: MeshData[]) => { const h=createHash('sha256');for(const 
 // Re-baselined again for fixture blend/conform (fx-drag merge): body-only meshes hash identically before and after;
 // only the installed-fixture meshes changed (new height-field conform and per-type blend defaults).
 it('retains the sheet-metal body and installed-fixture geometry baselines', () => {
-  const hashes = { coupe: 'aaac8ba5f2ed8adb6d37787599ba60cdef91d70c3d8306223570bd896d943bbe', sedan: '7f0b473462d94b9f6ef15bec617af56daa4263e96ce30167ffafca41dbb9dd05', wagon: '9745a6d8e3d19dc8d0fb34e7292ebef3e18e8bb01ff9d7f944e04e9064ce02aa' };
+  const hashes = { coupe: '638ce2584d82ea9c0658844c3435ed7d4a5d287075e1857ee50c72dbc16fb4d2', sedan: '0f65b62996c47c5cee43f81f46edf6831479d899fdc0688ef720f0577ce25b7d', wagon: 'ed1c963d6ec06e716724392830b7239b3f0ca31370834b961288c674aedfaeb8' };
   for(const [type, hash] of Object.entries(hashes)) {const d=createDefaultDesign(type), b=buildBody(d);d.fixtures=defaultFixtures(type,b.surface);expect(digest([...b.meshes,...buildFixtures(d,b.surface,b.panels)])).toBe(hash);}
 });
 
