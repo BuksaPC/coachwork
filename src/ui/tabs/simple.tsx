@@ -19,9 +19,19 @@ import { chassisParamDefs } from '../../beamng';
 import { turningDiameter } from '../../analysis';
 
 export { BodyTab } from './BodyTab';
-export const WheelsTab = () => <div class="stack"><div class="row-actions wrap" aria-label="Wheel era presets">
-  {WHEEL_ERA_PRESETS.map((p) => <button class="btn" key={p.id} onClick={() => designStore.update((d) => ({ ...d, wheels: { ...d.wheels, ...p.values } }))}>{p.label}</button>)}
-  </div><ValuesPanel essentials={['rim.style', 'front.rimDiameterIn', 'front.tireWidthMm', 'front.aspect']} defs={wheelParamDefs} target={{ kind: 'wheels' }} id="wheels-params" empty="The parts module does not define wheel parameters yet." /><CompoundNotes /></div>;
+const isBrakeLook = (d: { id: string }) => d.id.startsWith('brake.');
+const COMPOUND_ID = 'tire.compound';
+export const WheelsTab = () => (
+  <div class="stack">
+    <section class="wheel-presets" aria-label="Wheel era presets">
+      <h3 class="sub">Presets</h3>
+      <div class="chips wrap">
+        {WHEEL_ERA_PRESETS.map((p) => <button class="chip" type="button" key={p.id} onClick={() => designStore.update((d) => ({ ...d, wheels: { ...d.wheels, ...p.values } }))}>{p.label}</button>)}
+      </div>
+    </section>
+    <ValuesPanel defs={wheelParamDefs} filter={(d) => !isBrakeLook(d)} afterParam={(d) => (d.id === COMPOUND_ID ? <CompoundNotes /> : null)} target={{ kind: 'wheels' }} id="wheels-params" empty="The parts module does not define wheel parameters yet." />
+  </div>
+);
 export const InteriorTab = () => <ValuesPanel defs={interiorParamDefs} target={{ kind: 'interior' }} id="interior-params" empty="The parts module does not define interior parameters yet." />;
 export { PaintTab } from './PaintTab';
 
@@ -84,6 +94,7 @@ export function ChassisTab() {
       {section === 'brakes' && (
         <section class="stack" data-section="brakes">
           <ValuesPanel defs={sectionDefs('brakes')} target={{ kind: 'chassis' }} id="chassis-brakes" openFirst={1} />
+          <ValuesPanel defs={wheelParamDefs.filter(isBrakeLook).map((d) => ({ ...d, group: 'Discs and calipers (look and analysis)' }))} target={{ kind: 'wheels' }} id="chassis-brake-look" />
           {a && <BrakePanel input={a.input} editable />}
         </section>
       )}

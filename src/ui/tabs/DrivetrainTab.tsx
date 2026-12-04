@@ -35,9 +35,11 @@ export function findGears(values: Values): { gears: { label: string; ratio: numb
   return { gears, finalDrive };
 }
 
-const OPTION_IDS = ['clutch.type', 'clutch.capacity', 'converter.stall', 'converter.torqueRatio', 'converter.lockup', 'gearbox.shiftTime', 'driveline.flywheel'];
+const OPTION_IDS = ['clutch.type', 'clutch.capacity', 'converter.stall', 'converter.torqueRatio', 'converter.lockup', 'gearbox.shiftTime', 'driveline.flywheel', 'gearbox.friction', 'gearbox.lossCoef'];
 const LAYOUT_IDS = ['drive', 'engine.orientation'];
 const RATIO_IDS = ['gearbox.finalDrive'];
+/** Gear count, each forward ratio and reverse: the per-gear sliders next to the ratio helper. */
+const GEAR_PARAM = /^gearbox\.(gears|gear\d+|reverse)$/;
 const CVT_RATIO_IDS = ['gearbox.cvtLow', 'gearbox.cvtHigh', 'gearbox.finalDrive'];
 const DIFF_PARAM = /^(diff\.|awd\.|transfer\.)/;
 
@@ -186,6 +188,7 @@ export function DrivetrainTab() {
                 <RatioHelper key={`${type}-${values['gearbox.gears']}`} input={sim.input} values={values} redline={spec.redlineRPM} peakPowerRpm={peakPowerRpm} />
               </div>
               <ValuesPanel defs={drivetrainParamDefs.map((d) => (RATIO_IDS.includes(d.id) ? { ...d, group: 'Final drive' } : d))} target={{ kind: 'drivetrain' }} id="drivetrain-ratios" filter={(d) => RATIO_IDS.includes(d.id)} />
+              <ValuesPanel defs={drivetrainParamDefs.map((d) => (GEAR_PARAM.test(d.id) ? { ...d, group: 'Gear ratios' } : d))} target={{ kind: 'drivetrain' }} id="drivetrain-gear-ratios" filter={(d) => GEAR_PARAM.test(d.id)} openFirst={1} />
             </>
           )}
           {!electric && type === 'cvt' && (
@@ -229,10 +232,6 @@ export function DrivetrainTab() {
           ) : <div class="empty">The test track appears once the car has built.</div>}
         </section>
       )}
-      <details class="chart-wrap" data-testid="drivetrain-advanced">
-        <summary class="sub">All drivetrain settings (advanced)</summary>
-        <ValuesPanel defs={drivetrainParamDefs} target={{ kind: 'drivetrain' }} id="drivetrain-params" empty="The BeamNG module does not define drivetrain parameters yet." />
-      </details>
     </div>
   );
 }

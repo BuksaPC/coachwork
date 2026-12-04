@@ -572,8 +572,6 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .susp-note { margin: 6px 0 0; }
 .susp-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
 .susp-charts .chart-wrap .sub, .susp-pitch .sub { margin: 0 0 4px; }
-.susp-export { line-height: 1.5; margin: 0; }
-.susp-raw > summary { cursor: pointer; color: var(--text-dim); padding: 4px 0; }
 .chart .vline { stroke: var(--accent); stroke-dasharray: 3 3; opacity: 0.7; }
 .susp-tiles .tile > span:not(.t-name) { display: none; }
 .susp-tiles .tile.on > span:not(.t-name) { display: block; }
@@ -1130,3 +1128,11 @@ html, body, #app { width: 100%; max-width: 100%; overflow: hidden; }
 /* Area A: Body/Panels/Export/Sculpt/Paint tab organisation */
 .list li select { flex: 0 0 auto; min-width: 9ch; max-width: 40%; }
 .paint-editor .quick-label { font-size: var(--font-sm, 12px); margin-top: var(--space-1); }
+/* Area B: chassis / drivetrain / wheels organisation */
+.susp-both { display: grid; gap: var(--space-2); }
+.susp-both > .sub { margin: 0; }
+details.susp-export > summary { cursor: pointer; color: var(--text-dim); padding: 4px 0; }
+details.susp-export > p { margin: var(--space-2) 0 0; }
+.wheel-presets { display: grid; gap: var(--space-2); }
+.wheel-presets > .sub { margin: 0; }
+.wheel-presets .chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
