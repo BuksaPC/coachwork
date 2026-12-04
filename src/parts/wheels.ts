@@ -15,20 +15,23 @@ import {
 } from './geom';
 
 const sizeDefs = (axle: 'front' | 'rear', d: { rim: number; w: number; asp: number; rw: number }): ParamDef[] => {
-  const g = axle === 'front' ? 'Front wheels' : 'Rear wheels';
-  const vis = axle === 'rear' ? (v: Values) => v[WHEEL_SIZE_IDS.rearSameAsFront] !== true : undefined;
+  // Front values sit with the rims and tyres; rear values (shown when not "same as front") sit in "Front / rear".
+  const rear = axle === 'rear';
+  const label = (t: string) => (rear ? `Rear ${t.toLowerCase()}` : t);
+  const vis = rear ? (v: Values) => v[WHEEL_SIZE_IDS.rearSameAsFront] !== true : undefined;
   return [
-    { id: WHEEL_SIZE_IDS.rimDiameterIn(axle), label: 'Rim diameter', group: g, kind: 'number', min: 10, max: 30, step: 1, default: d.rim, unit: 'in', softMin: 13, softMax: 24, visible: vis },
-    { id: WHEEL_SIZE_IDS.tireWidthMm(axle), label: 'Tyre width', group: g, kind: 'number', min: 100, max: 500, step: 5, default: d.w, unit: 'mm', softMin: 155, softMax: 335, visible: vis },
-    { id: WHEEL_SIZE_IDS.aspect(axle), label: 'Aspect ratio', group: g, kind: 'number', min: 15, max: 100, step: 5, default: d.asp, unit: '%', softMin: 25, softMax: 75, visible: vis },
-    { id: WHEEL_SIZE_IDS.rimWidthIn(axle), label: 'Rim width', group: g, kind: 'number', min: 3, max: 18, step: 0.5, default: d.rw, unit: 'in', softMin: 5.5, softMax: 12, visible: vis }
+    { id: WHEEL_SIZE_IDS.rimDiameterIn(axle), label: label('Rim diameter'), group: rear ? WHEEL_AXLE_GROUP : 'Rims', kind: 'number', min: 10, max: 30, step: 1, default: d.rim, unit: 'in', softMin: 13, softMax: 24, visible: vis },
+    { id: WHEEL_SIZE_IDS.tireWidthMm(axle), label: label('Tyre width'), group: rear ? WHEEL_AXLE_GROUP : 'Tyres', kind: 'number', min: 100, max: 500, step: 5, default: d.w, unit: 'mm', softMin: 155, softMax: 335, visible: vis },
+    { id: WHEEL_SIZE_IDS.aspect(axle), label: label('Aspect ratio'), group: rear ? WHEEL_AXLE_GROUP : 'Tyres', kind: 'number', min: 15, max: 100, step: 5, default: d.asp, unit: '%', softMin: 25, softMax: 75, visible: vis },
+    { id: WHEEL_SIZE_IDS.rimWidthIn(axle), label: label('Rim width'), group: rear ? WHEEL_AXLE_GROUP : 'Rims', kind: 'number', min: 3, max: 18, step: 0.5, default: d.rw, unit: 'in', softMin: 5.5, softMax: 12, visible: vis }
   ];
 };
+const WHEEL_AXLE_GROUP = 'Front / rear';
 
 const opt = (...vals: [string, string][]) => vals.map(([value, label]) => ({ value, label }));
 
-export const wheelParamDefs: ParamDef[] = [
-  { id: WHEEL_SIZE_IDS.rearSameAsFront, label: 'Rear same as front', group: 'Front wheels', kind: 'boolean', default: true },
+const wheelParamDefsRaw: ParamDef[] = [
+  { id: WHEEL_SIZE_IDS.rearSameAsFront, label: 'Rear same as front', group: WHEEL_AXLE_GROUP, kind: 'boolean', default: true },
   ...sizeDefs('front', { rim: 17, w: 225, asp: 45, rw: 8 }),
   ...sizeDefs('rear', { rim: 17, w: 225, asp: 45, rw: 8 }),
   { id: 'tire.type', label: 'Tyre type', group: 'Tyres', kind: 'choice', default: 'road', options: opt(['road', 'Road'], ['sport', 'Sport'], ['slick', 'Slick'], ['allterrain', 'All-terrain'], ['offroad', 'Off-road mud']) },
@@ -44,10 +47,22 @@ export const wheelParamDefs: ParamDef[] = [
   { id: 'rim.lip', label: 'Lip height', group: 'Rims', kind: 'number', min: 0, max: 0.035, step: 0.001, default: 0.004, unit: 'mm', displayScale: 1000 },
   { id: 'rim.centerCap', label: 'Centre cap', group: 'Rims', kind: 'boolean', default: true },
   { id: 'rim.lugs', label: 'Lug nuts', group: 'Rims', kind: 'number', min: 3, max: 8, step: 1, default: 5 },
-  { id: 'brake.disc', label: 'Disc surface', group: 'Brakes (look and analysis)', kind: 'choice', help: 'Drilled and slotted discs shed heat and gas better (analysis, and the exported venting coefficient).', default: 'plain', options: opt(['plain', 'Plain'], ['drilled', 'Cross-drilled'], ['slotted', 'Slotted'], ['both', 'Drilled and slotted']) },
-  { id: 'brake.pistons', label: 'Caliper pistons', group: 'Brakes (look and analysis)', kind: 'number', min: 1, max: 8, step: 1, default: 4, help: 'Analysis uses 1, 2, 4 or 6 (nearest). More pistons: more even pad pressure and pad area.' },
-  { id: 'brake.caliperAngle', label: 'Caliper position', group: 'Brakes (look and analysis)', kind: 'number', min: -180, max: 180, step: 5, default: 30, unit: '°', help: 'Angle from the rear horizontal, positive = up.' }
+  { id: 'brake.disc', label: 'Disc surface', group: 'Brake look', kind: 'choice', help: 'Drilled and slotted discs shed heat and gas better (analysis, and the exported venting coefficient).', default: 'plain', options: opt(['plain', 'Plain'], ['drilled', 'Cross-drilled'], ['slotted', 'Slotted'], ['both', 'Drilled and slotted']) },
+  { id: 'brake.pistons', label: 'Caliper pistons', group: 'Brake look', kind: 'number', min: 1, max: 8, step: 1, default: 4, help: 'Analysis uses 1, 2, 4 or 6 (nearest). More pistons: more even pad pressure and pad area.' },
+  { id: 'brake.caliperAngle', label: 'Caliper position', group: 'Brake look', kind: 'number', min: -180, max: 180, step: 5, default: 30, unit: '°', help: 'Angle from the rear horizontal, positive = up.' }
 ];
+
+/** Panel order, top-down: rims, then tyres, then front / rear, then brakes (shown in Chassis > Brakes). Ids never change. */
+const WHEEL_ORDER = [
+  'rim.style', 'front.rimDiameterIn', 'front.rimWidthIn', 'rim.finish', 'rim.spokes', 'rim.spokeWidth', 'rim.twist', 'rim.dish', 'rim.lip', 'rim.centerCap', 'rim.lugs',
+  'front.tireWidthMm', 'front.aspect', 'tire.type', 'tire.compound', 'tire.pressure', 'tire.whitewall',
+  WHEEL_SIZE_IDS.rearSameAsFront, 'rear.rimDiameterIn', 'rear.tireWidthMm', 'rear.aspect', 'rear.rimWidthIn',
+  'brake.disc', 'brake.pistons', 'brake.caliperAngle'
+];
+export const wheelParamDefs: ParamDef[] = [...wheelParamDefsRaw].sort((x, y) => {
+  const ix = WHEEL_ORDER.indexOf(x.id), iy = WHEEL_ORDER.indexOf(y.id);
+  return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy);
+});
 
 const TYPE_GRIP: Record<string, number> = { road: 1, sport: 1.03, slick: 1, allterrain: 0.92, offroad: 0.85 };
 

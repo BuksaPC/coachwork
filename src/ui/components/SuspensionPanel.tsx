@@ -1,7 +1,7 @@
 /**
  * Chassis tab suspension section: a type picker, a front-view linkage schematic with a travel scrubber, the key options,
  * kinematic / spring / damper charts and a summary row, per axle. Everything is recomputed live from the chassis values
- * (the build supplies the layout, tyres and mass); advanced raw sliders stay reachable in a collapsible panel.
+ * (the build supplies the layout, tyres and mass); every slider lives in the per-axle panels or the both-axles group.
  */
 import { helpTitle } from '../help-text';
 import { useMemo, useState } from 'preact/hooks';
@@ -53,8 +53,6 @@ export function axleOptionDefs(axle: 'front' | 'rear'): ParamDef[] {
 }
 const sharedDefs: ParamDef[] = SHARED_IDS.map((id) => defById.get(id)!).filter(Boolean).map((d) => ({ ...d, group: 'Dampers (both axles)' }));
 const suspensionIds = new Set([...SUSP_IDS.flatMap((k) => [`front.${k}`, `rear.${k}`]), 'front.suspension', 'rear.suspension', ...SHARED_IDS]);
-/** Defs of the suspension, unchanged, for the collapsible raw-slider panel. */
-export const rawSuspensionDefs = chassisParamDefs.filter((d) => suspensionIds.has(d.id));
 /** Defs the generic chassis panel keeps (everything that is not suspension). */
 export const nonSuspensionDefs = chassisParamDefs.filter((d) => !suspensionIds.has(d.id));
 
@@ -269,14 +267,16 @@ export function SuspensionSection({ car }: { car: BuiltLite | null }) {
       <AxleSection axle="front" a={a} hidden={axle !== 'front'} chart={chart} onChart={setChart} />
       <AxleSection axle="rear" a={a} hidden={axle !== 'rear'} chart={chart} onChart={setChart} />
       <details class="chart-wrap susp-pitch"><summary class="sub">Pitch under braking and power</summary><PitchChart pitch={h.pitch} /></details>
-      <ValuesPanel defs={sharedDefs} target={{ kind: 'chassis' }} id="susp-shared-params" openFirst={1} />
-      <p class="muted susp-export" data-testid="susp-export-note">
-        <b>Exported to BeamNG:</b> arm lengths and angles, the upper/lower arm ratio and the roll-centre target (as arm mount positions), strut angle, anti-dive on the front and anti-squat on the rear (arm pivot tilt), the Panhard rod height of solid axles, spring, damper, bump-stop and rising rates, and air or hydropneumatic springs as an extra rising-rate bound.
-        <b> Analysis only:</b> damper type (seal friction), tie-rod height offset and the bump-steer curve, kingpin readouts, the gas-law wheel-rate curve (the export is a two-stage approximation), rear anti-dive, front anti-squat, the torsion-beam roll-centre target, and every handling consequence (roll stiffness, camber in roll, pitch).
-      </p>
-      <details class="susp-raw">
-        <summary>All suspension sliders (raw)</summary>
-        <ValuesPanel defs={rawSuspensionDefs} target={{ kind: 'chassis' }} id="chassis-susp-raw-params" />
+      <section class="susp-both" data-testid="susp-both-axles">
+        <h3 class="sub">Both axles</h3>
+        <ValuesPanel defs={sharedDefs} target={{ kind: 'chassis' }} id="susp-shared-params" openFirst={1} />
+      </section>
+      <details class="susp-export" data-testid="susp-export-note">
+        <summary>What is exported</summary>
+        <p class="muted">
+          <b>Exported to BeamNG:</b> arm lengths and angles, the upper/lower arm ratio and the roll-centre target (as arm mount positions), strut angle, anti-dive on the front and anti-squat on the rear (arm pivot tilt), the Panhard rod height of solid axles, spring, damper, bump-stop and rising rates, and air or hydropneumatic springs as an extra rising-rate bound.
+          <b> Analysis only:</b> damper type (seal friction), tie-rod height offset and the bump-steer curve, kingpin readouts, the gas-law wheel-rate curve (the export is a two-stage approximation), rear anti-dive, front anti-squat, the torsion-beam roll-centre target, and every handling consequence (roll stiffness, camber in roll, pitch).
+        </p>
       </details>
     </div>
   );
