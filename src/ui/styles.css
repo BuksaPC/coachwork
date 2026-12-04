@@ -1126,3 +1126,17 @@ html, body, #app { width: 100%; max-width: 100%; overflow: hidden; }
 .summary .spec-table td, .summary .spec-table th, .vlabel, .vdesc, .issues li, .empty, .settle { overflow-wrap: anywhere; }
 .paint-layer-row { min-width: 0; }
 .paint-layer-row .btn:first-child { flex: 1; min-width: 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+
+/* ---- Area C: engine readout, fixtures on-car list, summary ---- */
+.size-readout { display: block; padding: 8px 10px; }
+.size-readout .size-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px 10px; }
+.size-readout .size-stats span { display: flex; flex-direction: column; font-size: 12px; color: var(--muted, inherit); }
+.size-readout .size-stats b { font-size: 15px; font-weight: 600; white-space: nowrap; color: var(--text, inherit); }
+.size-readout .size-stats small { font-size: 11px; opacity: 0.8; }
+.size-readout .size-rule { margin: 6px 0 0; font-size: 11px; opacity: 0.75; line-height: 1.4; }
+.oncar > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.oncar .cat { margin-bottom: 4px; }
+.oncar .list li { padding-block: 0; } .oncar .list-main { padding-block: 4px; } .oncar .cat-name { margin: 6px 0 2px; }
+.vcard .row-actions { flex-wrap: wrap; }
+.vcard .row-actions .btn { padding-inline: 8px; min-width: 0; }
+.summary-head .summary-preview-ph { flex: 0 0 220px; max-width: 45%; min-height: 124px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 12px; }

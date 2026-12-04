@@ -89,7 +89,7 @@ export function SummaryTab() {
     <div class="summary" data-testid="summary-tab">
       {!fresh && <div class="empty" role="status">Updating the summary after your latest change…</div>}
       <div class="summary-head">
-        {img ? <img src={img} alt={`${meta.name} render`} data-testid="summary-image" /> : <div class="empty">{previewError || 'Preview is being rendered. The specification below is already available.'}</div>}
+        {img ? <img src={img} alt={`${meta.name} render`} data-testid="summary-image" /> : <div class="empty summary-preview-ph">{previewError || 'Preview is being rendered. The specification below is already available.'}</div>}
         <div>
           <h2>{meta.brand} {meta.name}</h2>
           <div class="muted">{body} · {meta.year}{meta.author ? ` · ${meta.author}` : ''}</div>
@@ -122,7 +122,6 @@ export function SummaryTab() {
               <tr><th scope="row">Track F / R</th><td>{mm(L.trackFront)} / {mm(L.trackRear)}</td></tr>
               <tr><th scope="row">Tyres F / R</th><td>{mm(car.wheels.front.width)} / {mm(car.wheels.rear.width)} wide, {mm(car.wheels.front.radius * 2)} / {mm(car.wheels.rear.radius * 2)} dia.</td></tr>
               <tr><th scope="row">Power to weight</th><td>{a.performance.powerToWeight.toFixed(0)} kW/t at the wheels</td></tr>
-              <tr><th scope="row">0-100 km/h / top speed</th><td>{a.performance.t0to100 ? a.performance.t0to100.toFixed(1) + ' s' : 'n/a'} / {Math.round(a.performance.topSpeed * 3.6)} km/h (drivetrain simulation)</td></tr>
             </tbody>
           </table>
         </div>
@@ -147,7 +146,6 @@ export function SummaryTab() {
               <tr><th scope="row">Rear</th><td>{susp('rear')}</td></tr>
               <tr><th scope="row">Brakes</th><td>{finite(ch['brakes.torque'])} Nm total, {finite(Number(ch['brakes.bias']) * 100, 0)} % front{ch['brakes.abs'] === false ? '' : ', ABS'}</td></tr>
               <tr><th scope="row">Steering</th><td>{finite(ch['steering.ratio'])}:1, {finite(ch['steering.lock'])}° lock</td></tr>
-              <tr><th scope="row">Balance</th><td>{balanceWord(a.handling.kLow)} ({a.handling.kLow.toFixed(2)}°/g)</td></tr>
             </tbody>
           </table>
         </div>
@@ -166,15 +164,6 @@ export function SummaryTab() {
         <div class="chart-wrap"><h3 class="sub">Acceleration</h3><AccelChart a={a} /></div>
         <div class="chart-wrap"><h3 class="sub">Tractive force</h3><TractiveChart a={a} /></div>
         <div class="chart-wrap"><h3 class="sub">g-g estimate</h3><GgChart a={a} /></div>
-        <div class="chart-wrap">
-          <h3 class="sub">Engine curves</h3>
-          <div class="cards">
-            <Stat k="Peak power" v={e.peakPower.kw.toFixed(0)} unit="kW" />
-            <Stat k="Peak torque" v={e.peakTorque.nm.toFixed(0)} unit="Nm" />
-            {e.hybrid && <Stat k="System power" v={e.hybrid.systemPeakKw.toFixed(0)} unit="kW" />}
-            {e.hybrid && <Stat k="System torque" v={e.hybrid.systemPeakNm.toFixed(0)} unit="Nm" />}
-          </div>
-        </div>
       </div>
 
       <h3 class="sub">Warnings</h3>
