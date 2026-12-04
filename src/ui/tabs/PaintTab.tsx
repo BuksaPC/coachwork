@@ -77,7 +77,7 @@ export function PaintTab(){
   const unavailable=!targets.includes(s.target);
   const canRestore=similar().some((target)=>!!d.partPaint?.[target]);
   return <div class="stack paint-editor" data-testid="paint-tab">
-    <h3 class="sub">Body paint</h3><ValuesPanel defs={paintParamDefs} target={{kind:'paint'}} id="paint-params" filter={d=>d.group==='Paint'} openFirst={Infinity}/>
+    <ValuesPanel defs={paintParamDefs} target={{kind:'paint'}} id="paint-params" filter={d=>d.group==='Paint'} openFirst={Infinity}/>
     <h3 class="sub">Paint by part</h3>
     <p class="muted">Pick a part here or use Select and click it in 3D. Unpainted parts inherit the original finish.</p>
     <label class="field"><span>Part</span><select value={s.target} onChange={e=>paintTool.patch({target:e.currentTarget.value,selectedLayer:null})}>{[...new Set([s.target,...targets])].sort((a,b)=>paintTargetLabel(a,d.fixtures).localeCompare(paintTargetLabel(b,d.fixtures))).map(t=><option value={t} disabled={!targets.includes(t)}>{paintTargetLabel(t,d.fixtures)}{!targets.includes(t)?' (not on current body)':''}</option>)}</select></label>
@@ -102,7 +102,7 @@ export function PaintTab(){
     <h3 class="sub">Editable artwork layers</h3>
     {(d.artwork?.layers??[]).map((l,i)=><div class="row-actions paint-layer-row" key={l.id}><button class={`btn ${l.id===s.selectedLayer?'primary':''}`} onClick={()=>paintTool.patch({selectedLayer:l.id,target:l.target,color:l.color,size:l.size,hardness:l.hardness,opacity:l.opacity,rotation:l.rotation,scale:l.scale,mirror:l.mirror,text:l.text??'',tool:l.kind==='text'||l.kind==='image'?'move':'select'})}>{i+1}. {humanizeIdentifier(l.kind)} — {paintTargetLabel(l.target,d.fixtures)}</button><button class="btn" aria-label={`Delete artwork layer ${i+1}`} onClick={()=>{designStore.update(d=>({...d,artwork:{layers:(d.artwork?.layers??[]).filter(x=>x.id!==l.id)}}));if(s.selectedLayer===l.id)paintTool.patch({selectedLayer:null});}}>×</button></div>)}
     {!d.artwork?.layers.length&&<div class="empty">No artwork layers. Pick Brush, Stripe, Fill, Text or Image, then work on a paintable body panel. Each gesture creates one undo step.</div>}
-    <h3 class="sub">Glass &amp; interior</h3><ValuesPanel defs={paintParamDefs} target={{kind:'paint'}} id="paint-params-other" filter={d=>d.group==='Glass & lenses'||d.group==='Interior colour'} openFirst={Infinity}/>
-    <h3 class="sub">Weathering</h3><ValuesPanel defs={paintParamDefs} target={{kind:'paint'}} id="paint-params-weathering" filter={d=>d.group==='Weathering'} openFirst={Infinity}/>
+    <ValuesPanel defs={paintParamDefs} target={{kind:'paint'}} id="paint-params-other" filter={d=>d.group==='Glass & lenses'||d.group==='Interior colour'} openFirst={Infinity}/>
+    <ValuesPanel defs={paintParamDefs} target={{kind:'paint'}} id="paint-params-weathering" filter={d=>d.group==='Weathering'} openFirst={Infinity}/>
   </div>;
 }
