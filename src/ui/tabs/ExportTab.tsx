@@ -1,4 +1,5 @@
 import { bodyParamDefs } from '../../body';
+import { paintParamDefs } from '../../parts';
 import { ValuesPanel } from '../components/ValuesPanel';
 import { useEffect, useState } from 'preact/hooks';
 import { lintVehicle, type SettleResult } from '../../beamng';
@@ -174,6 +175,7 @@ export function ExportTab() {
         <option value="high">High — L4 subdivision, 4096 px paint atlas (~4× body triangles)</option>
       </select></label>
       <ValuesPanel defs={bodyParamDefs.map((d) => (d.id === 'surface.triangleBudget' ? { ...d, label: 'Max body triangles', unit: 'tris' } : d))} target={{ kind: 'body' }} id="surface-export" filter={d => d.id === 'surface.adaptiveExport' || d.id === 'surface.triangleBudget'} />
+      <ValuesPanel defs={paintParamDefs} target={{ kind: 'paint' }} id="export-materials" filter={d => d.id === 'paint.aoQuality'} />
       <p class="muted">Adaptive export uses L3 away from features and L4 near features, within the body budget. Preview stays L2. Export geometry is bounded by the fixed cage: about 140k / 550k shell triangles before panel edges and fixtures.</p>
       <div class="row-actions wrap">
         <button class="btn primary" data-testid="download-zip" disabled={!idOk || !fresh || busy !== null || errors.length > 0} title={!idOk?'Enter a valid vehicle id':!fresh?'Wait for the latest car build to finish':errors.length?'Fix the errors above before exporting':busy?'An export is already running':''} onClick={zip}>

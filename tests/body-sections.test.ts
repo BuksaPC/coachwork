@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bodyParamDefs } from '../src/body';
-import { BODY_SECTIONS, GRILLE_IDS, sectionDefs, sectionOf } from '../src/ui/tabs/body-sections';
+import { BODY_SECTIONS, GRILLE_IDS, isPanelParam, EXPORT_IDS, SCULPT_IDS, sectionDefs, sectionOf } from '../src/ui/tabs/body-sections';
 import { regionForParam } from '../src/ui/viewport/param-region';
 
 describe('Body tab sections', () => {
@@ -8,7 +8,7 @@ describe('Body tab sections', () => {
     expect(BODY_SECTIONS[0].id).toBe('size');
     const seen = new Map<string, string>();
     for (const s of BODY_SECTIONS) for (const d of sectionDefs(bodyParamDefs, s.id)) { expect(seen.has(d.id)).toBe(false); seen.set(d.id, s.id); }
-    for (const d of bodyParamDefs) expect(seen.has(d.id)).toBe(!GRILLE_IDS.includes(d.id));
+    for (const d of bodyParamDefs) expect(seen.has(d.id)).toBe(!(GRILLE_IDS.includes(d.id) || isPanelParam(d) || EXPORT_IDS.includes(d.id) || SCULPT_IDS.includes(d.id)));
   });
   it('keeps the grille and intake sliders out of Body (they live in Panels) but still defined', () => {
     for (const id of GRILLE_IDS) { expect(bodyParamDefs.some((d) => d.id === id)).toBe(true); expect(sectionOf(bodyParamDefs.find((d) => d.id === id)!)).toBeNull(); }
