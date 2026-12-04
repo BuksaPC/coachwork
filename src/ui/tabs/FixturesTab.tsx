@@ -152,6 +152,27 @@ export function FixturesTab() {
     <div class="stack" data-testid="fixtures-tab">
       <DragChip />
       <OpeningsBar />
+      <details class="oncar" open data-testid="on-car">
+        <summary>On this car ({design.fixtures.length})</summary>
+      {design.fixtures.length === 0 && <div class="empty">No fixtures installed. Choose a category and select Install, or drag a catalogue card onto the body.</div>}
+        <div data-testid="fixture-list">
+          {groups.map((g) => (
+            <div key={g.name} class="cat">
+              <div class="cat-name">{g.name}</div>
+              <ul class="list">
+                {g.items.map((f, index) => (
+                  <li key={f.id} class={selected?.id === f.id ? 'sel' : ''} onMouseEnter={() => ui.patch({ hoverFixture: f.id })} onMouseLeave={() => ui.patch({ hoverFixture: null })}>
+                    <button class="list-main" onClick={() => ui.patch({ selection: { kind: 'fixture', id: f.id } })}>
+                      <span class="name">{nameOf(f)}</span>
+                      <span class="muted">Instance {index + 1}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </details>
       <h3 class="sub">Install fixtures</h3>
       {cats.length === 0 ? (
         <div class="empty" data-testid="fixtures-empty">No fixtures are available to install yet. The parts catalogue is empty.</div>
@@ -207,25 +228,6 @@ export function FixturesTab() {
         </>
       )}
 
-      <h3 class="sub">On this car ({design.fixtures.length})</h3>
-      {design.fixtures.length === 0 && <div class="empty">No fixtures installed. Choose a category and select Install, or drag a catalogue card onto the body.</div>}
-      <div data-testid="fixture-list">
-        {groups.map((g) => (
-          <div key={g.name} class="cat">
-            <div class="cat-name">{g.name}</div>
-            <ul class="list">
-              {g.items.map((f, index) => (
-                <li key={f.id} class={selected?.id === f.id ? 'sel' : ''} onMouseEnter={() => ui.patch({ hoverFixture: f.id })} onMouseLeave={() => ui.patch({ hoverFixture: null })}>
-                  <button class="list-main" onClick={() => ui.patch({ selection: { kind: 'fixture', id: f.id } })}>
-                    <span class="name">{nameOf(f)}</span>
-                    <span class="muted">Instance {index + 1}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
       {selected && (
         <div class="selected-box" data-testid="fixture-editor">
           <div class="row-actions wrap">

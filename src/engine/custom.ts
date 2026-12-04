@@ -4,8 +4,9 @@ type V = Record<string, ParamValue>;
 const basic = new Set(['bottom.crankPreset', 'bottom.pistonType', 'intake.coldAir', 'exh.catType', 'nitrous.kind', 'misc.oilCooler', 'misc.electricFan', 'ecu.map']);
 const n = (id: string, label: string, group: string, min: number, max: number, value: number, unit = '', visible?: (v: V) => boolean): ParamDef =>
   ({ kind: 'number', id, label, group, min, max, step: unit === 'rpm' ? 50 : (max - min) / 200, default: value, unit: unit === 'm' ? 'mm' : unit, displayScale: unit === 'm' ? 1000 : undefined, advanced: !basic.has(id), visible });
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const ch = (id: string, label: string, group: string, choices: string[], visible?: (v: V) => boolean): ParamDef =>
-  ({ kind: 'choice', id, label, group, default: choices[0], options: choices.map(value => ({ value, label: value === '4_1' ? '4-1' : value === '4_2_1' ? '4-2-1' : value === 'tri_y' ? 'Tri-Y' : value.replaceAll('_', ' ') })), advanced: !basic.has(id), visible });
+  ({ kind: 'choice', id, label, group, default: choices[0], options: choices.map(value => ({ value, label: value === '4_1' ? '4-1' : value === '4_2_1' ? '4-2-1' : value === 'tri_y' ? 'Tri-Y' : value === 'oem' ? 'OEM' : cap(value.replaceAll('_', ' ')) })), advanced: !basic.has(id), visible });
 const b = (id: string, label: string, group: string, value: boolean, visible?: (v: V) => boolean): ParamDef =>
   ({ kind: 'boolean', id, label, group, default: value, advanced: !basic.has(id), visible });
 const recip = (v: V) => v['layout.type'] !== 'rotary';
