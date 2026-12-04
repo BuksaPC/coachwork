@@ -73,7 +73,7 @@ export function App() {
       <aside class={`panel ${WIDE.includes(tab) ? 'wide' : ''}${tab === 'engine' || tab === 'chassis' ? ' xwide' : ''}`} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         <PanelResizeHandle width={panelWidth} onChange={setPanelWidth} />
         <h2 class="panel-title">{label}</h2>
-        <div class="panel-body">
+        <div class="panel-body" key={tab}>
           <TrimNotice tab={tab} />
           <View />
         </div>

@@ -39,7 +39,7 @@ export const paintParamDefs: ParamDef[] = [
     ]
   },
   { id: 'paint.aoQuality', label: 'AO bake quality', group: 'Export materials', kind: 'choice', default: 'standard', options: [{ value: 'off', label: 'Off' }, { value: 'standard', label: 'Standard · 8 rays' }, { value: 'high', label: 'High · 24 rays' }] },
-  { id: 'paint.grime', label: 'Road grime', group: 'Export materials', kind: 'number', default: 0, min: 0, max: 1, step: 0.05 },
+  { id: 'paint.grime', label: 'Road grime', group: 'Weathering', kind: 'number', default: 0, min: 0, max: 1, step: 0.05 },
   { id: 'paint.rimColor', label: 'Rim colour', group: 'Paint', kind: 'color', default: '#b8bcc4' },
   { id: 'paint.caliperColor', label: 'Brake caliper colour', group: 'Paint', kind: 'color', default: '#d4161b' },
   { id: 'paint.interiorColor', label: 'Dash / trim colour', group: 'Interior colour', kind: 'color', default: '#25272b' },

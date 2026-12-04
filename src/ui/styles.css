@@ -1126,3 +1126,7 @@ html, body, #app { width: 100%; max-width: 100%; overflow: hidden; }
 .summary .spec-table td, .summary .spec-table th, .vlabel, .vdesc, .issues li, .empty, .settle { overflow-wrap: anywhere; }
 .paint-layer-row { min-width: 0; }
 .paint-layer-row .btn:first-child { flex: 1; min-width: 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+
+/* Area A: Body/Panels/Export/Sculpt/Paint tab organisation */
+.list li select { flex: 0 0 auto; min-width: 9ch; max-width: 40%; }
+.paint-editor .quick-label { font-size: var(--font-sm, 12px); margin-top: var(--space-1); }

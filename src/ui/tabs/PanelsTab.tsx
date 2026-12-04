@@ -1,4 +1,4 @@
-import { isGrilleParam } from './body-sections';
+import { isGrilleParam, isPanelParam } from './body-sections';
 import { PocketFacePlacement } from '../components/PocketFacePlacement';
 import { useState } from 'preact/hooks';
 import { bodyParamDefs } from '../../body';
@@ -47,7 +47,7 @@ export function PanelsTab() {
           <li key={r.id} class={sel?.kind === 'panel' && sel.id === r.id ? 'sel' : ''}>
             <button class="list-main" title={r.label} onClick={() => ui.patch({ selection: { kind: 'panel', id: r.id }, holePlace: null })}><span class="name">{r.label}</span><span class="muted">{r.detail}</span></button>
             <select aria-label={`Hinge for ${r.label}`} title={r.cut ? 'The edge the panel opens from; Fixed keeps it closed.' : 'This generated panel has no editable cut.'} value={r.cut?.hinge ?? r.info.hinge ?? 'none'} disabled={!r.cut} onChange={(e) => designStore.update((d) => withCut(d, r.cut!.id, { hinge: (e.target as HTMLSelectElement).value as HingeKind }))}>
-              {(r.cut ? HINGES : [r.info.hinge ?? 'none'] as HingeKind[]).map((h) => <option key={h} value={h}>{HINGE_LABELS[h]}</option>)}
+              {(r.cut ? HINGES : [r.info.hinge ?? 'none'] as HingeKind[]).map((h) => <option key={h} value={h}>{h === 'none' ? 'Fixed' : HINGE_LABELS[h]}</option>)}
             </select>
             <button class="btn small danger" aria-label={`Remove ${r.label}`} onClick={() => { designStore.commit(setPanelRemoved(design, r.id, true)); if (sel?.kind === 'panel' && sel.id === r.id) ui.patch({ selection: null }); }}>Remove</button>
           </li>
@@ -59,7 +59,7 @@ export function PanelsTab() {
           <ul class="list">{design.body.removedPanels.map((id) => <li key={id}><span class="list-main"><span class="name">{partLabel(id)}</span><span class="muted">Removed from body</span></span><button class="btn small" aria-label={`Restore ${partLabel(id)}`} onClick={() => designStore.commit(setPanelRemoved(design, id, false))}>Restore</button></li>)}</ul>
         </div>
       )}
-      {cuts.length > 0 && <Slider id="gap-all" label="Panel gap" value={allGap} min={0} max={0.03} step={0.0005} unit="mm" scale={1000} onChange={(gap) => designStore.update((d) => ({ ...d, body: { ...d.body, cuts: effectiveCuts(d).map((c) => ({ ...c, gap })) } }), 'gap:all')} />}
+      {design.body.cuts.length > 0 && <Slider id="gap-all" label="Panel gap (all panels)" value={allGap} min={0} max={0.03} step={0.0005} unit="mm" scale={1000} onChange={(gap) => designStore.update((d) => ({ ...d, body: { ...d.body, cuts: effectiveCuts(d).map((c) => ({ ...c, gap })) } }), 'gap:all')} />}
 
       <h3 class="sub">Holes & recesses ({design.body.holes.length})</h3>
       <div class="row-actions wrap">
@@ -98,8 +98,8 @@ export function PanelsTab() {
         </div>
       )}
 
-      <h3 class="sub">Door count and panel options</h3>
-      <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="panel-body-params" filter={(d) => /door|panel|gap|hood|trunk|hatch/i.test(`${d.id} ${d.label} ${d.group}`)} empty="No door or panel options in the body module yet." />
+      <h3 class="sub">Doors and panel lines</h3>
+      <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="panel-body-params" searchFrom={Infinity} filter={(d) => isPanelParam(d) && !(d.id === 'details.panelGap' && design.body.cuts.length > 0)} empty="No door or panel options in the body module yet." />
       <h3 class="sub">Grille and intake openings</h3>
       <ValuesPanel defs={bodyParamDefs} target={{ kind: 'body' }} id="panel-grille-params" filter={isGrilleParam} />
       <p class="muted">Select a panel and press Delete to remove it; removed panels remain restorable.</p>
